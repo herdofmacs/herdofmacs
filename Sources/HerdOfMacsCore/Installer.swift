@@ -108,7 +108,7 @@ struct Installer {
         }
         let homebrewOwnsCommand = paths.app != nil
             && homebrewBin.appendingPathComponent("herd").resolvingSymlinksInPath() == paths.program.resolvingSymlinksInPath()
-        for name in ["herd", "apple-temps"] + jobs.map({ "herd-" + $0 }) {
+        for name in commandNames {
             let link = localBin.appendingPathComponent(name)
             if !homebrewOwnsCommand {
                 try action("Link \(link.path) to Swift CLI") { try replaceLink(link, destination: paths.program) }
@@ -164,6 +164,50 @@ struct Installer {
         }
         print("\(dryRun ? "Plan complete" : "Installed"). Logs: /tmp/herdofmacs-*.log; data: \(paths.data.path)")
     }
+    /// Undoes `run` for this installation only: a checkout leaves the app's jobs alone, and the reverse.
+    func uninstall() throws {
+        let fm = FileManager.default
+        guard dryRun || !Updater.running(paths) else { throw VitalsError("An update is running; run herd uninstall again when it finishes") }
+        for job in jobs {
+            let label = "\(Paths.label).\(job)"
+            let file = paths.home.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+            guard let data = try? Data(contentsOf: file) else { continue }
+            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            guard (plist?["ProgramArguments"] as? [String])?.first == jobProgram else {
+                print("Keep \(label); another installation runs it")
+                continue
+            }
+            if (try? runner.output("launchctl", ["print", "\(domain)/\(label)"])) != nil {
+                try action("Stop \(label)") { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) }
+            }
+            try action("Remove \(file.path)") { try fm.removeItem(at: file) }
+        }
+        var built = Set<String>()
+        for name in commandNames {
+            let link = paths.home.appendingPathComponent(".local/bin/\(name)")
+            if let target = try? fm.destinationOfSymbolicLink(atPath: link.path) {
+                let inCheckout = target.hasSuffix("/bin/herd") && fm.fileExists(atPath: target.dropLast("bin/herd".count) + "Package.swift")
+                guard target == paths.program.path || (paths.app == nil && inCheckout) else { continue }
+                if inCheckout { built.insert(target) }
+            } else {
+                // `make install-bin` copies the program. Another tool's `herd` lacks this name.
+                guard paths.app == nil, name == "herd", let data = try? Data(contentsOf: link, options: .mappedIfSafe),
+                      data.range(of: Data("HERDOFMACS_CONFIG_DIR".utf8)) != nil else { continue }
+            }
+            try action("Remove \(link.path)") { try fm.removeItem(at: link) }
+        }
+        for program in built.sorted() {
+            for file in [program, String(program.dropLast("herd".count)) + "apple-temps"]
+            where fm.fileExists(atPath: file) || (try? fm.destinationOfSymbolicLink(atPath: file)) != nil {
+                try action("Remove \(file)") { try fm.removeItem(atPath: file) }
+            }
+        }
+        let kept = [paths.config, paths.data, paths.home.appendingPathComponent(".config/topgrade.toml"), sudoers.appendingPathComponent("herdofmacs")]
+            .map(\.path).filter(fm.fileExists)
+        print("\(dryRun ? "Plan complete" : "Uninstalled"). Kept: \(kept.isEmpty ? "nothing" : kept.joined(separator: ", "))")
+    }
+    var commandNames: [String] { ["herd", "apple-temps"] + jobs.map { "herd-" + $0 } }
+    var jobProgram: String { paths.app == nil ? paths.home.appendingPathComponent(".local/bin/herd").path : paths.program.path }
     var hasLegacyState: Bool {
         [paths.config, paths.data].contains { $0.lastPathComponent == "macvitals" } || paths.database.lastPathComponent == "macvitals.db"
     }
@@ -212,7 +256,7 @@ struct Installer {
         var text = try String(contentsOf: file, encoding: .utf8)
         for (key, value) in settings.schedule { text = text.replacingOccurrences(of: "@UPDATE_\(key.uppercased())@", with: "\(value)") }
         guard var plist = try PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { throw VitalsError("Invalid launchd template") }
-        plist["ProgramArguments"] = [paths.app == nil ? paths.home.appendingPathComponent(".local/bin/herd").path : paths.program.path, job]
+        plist["ProgramArguments"] = [jobProgram, job]
         // System Settings then lists the jobs under the app's name.
         if paths.app != nil { plist["AssociatedBundleIdentifiers"] = "\(Paths.label).app" }
         plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path]

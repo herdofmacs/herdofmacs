@@ -30,6 +30,7 @@ public enum Application {
         ("update-log", "", "Show progress or result of the last update"),
         ("command", "<name> [arguments]", "Run a command as Telegram does\n(e.g. command update)"),
         ("install", "[--dry-run] [--from-update]", "Install links, configuration and jobs"),
+        ("uninstall", "[--dry-run]", "Remove the jobs and links;\nkeep settings, secrets and history"),
         ("version", "", "Show the version"),
         ("help", "", "Show this help"),
     ]
@@ -109,7 +110,7 @@ public enum Application {
         let command = isBotCommand ? "command" : args.removeFirst()
         let allowed: [String: Set<String>] = ["temps": [], "compact": [], "healthcheck": ["--no-notify"], "tempwatch": ["--no-notify"],
             "update": ["--dry-run", "--no-notify", "--app"], "bot": ["--print-commands"], "credentials": ["check"],
-            "install": ["--dry-run", "--from-update"], "config": ["check", "repair"], "permissions": ["--probe"]]
+            "install": ["--dry-run", "--from-update"], "uninstall": ["--dry-run"], "config": ["check", "repair"], "permissions": ["--probe"]]
         if !["command", "reboot", "connect", "new-session"].contains(command) {
             guard let flags = allowed[command], args.allSatisfy({ flags.contains($0) }) else { throw VitalsError("Unknown command or option. Run herd help.") }
         }
@@ -120,6 +121,10 @@ public enum Application {
         }
         if command == "permissions" && args == ["--probe"] { print(AppManagement.probe().rawValue); return 0 }
         let paths = try Paths()
+        if command == "uninstall" {
+            // A broken config.yaml must not block this, so it uses the default settings.
+            try Installer(paths: paths, settings: Settings.parse("{}"), runner: ProcessRunner(), dryRun: args.contains("--dry-run")).uninstall(); return 0
+        }
         if command == "permissions" {
             try platformCheck()
             let result = try AppManagement(paths: paths, runner: ProcessRunner()).request()

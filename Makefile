@@ -7,7 +7,7 @@ HERD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed '
 export HERD_VERSION
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build app test lint smoke ci ci-local clean run install install-bin install-dry-run healthcheck tempwatch bot update temps commands credentials-check reboot
+.PHONY: help deps build app test lint smoke ci ci-local clean run install install-bin install-dry-run uninstall healthcheck tempwatch bot update temps commands credentials-check reboot
 
 help: ## Show this help
 	@echo "Usage: make <target> [ARGS=\"...\"]"
@@ -80,6 +80,9 @@ install-bin: build ## Install only the CLI, without jobs or Telegram
 
 install-dry-run: build ## Show what install would do
 	bin/herd install --dry-run
+
+uninstall: build ## Remove links and jobs (ARGS=--dry-run)
+	bin/herd uninstall $(ARGS)
 
 healthcheck tempwatch bot update temps: build ## Run one herd job
 	bin/herd $@ $(ARGS)

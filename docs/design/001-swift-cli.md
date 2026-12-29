@@ -638,6 +638,7 @@ Plists live in `~/Library/LaunchAgents`. Their ProgramArguments invoke
 | `credentials-check` | Build and verify dotsecenv access without printing values |
 | `commands` | Build and print the Telegram menu |
 | `install`, `install-dry-run` | Build and install or print an installation plan |
+| `uninstall` | Build and remove the jobs, links and linked program of a source installation; keep settings, secrets and history |
 | `clean` | Clear Swift build products and generated bin entry points |
 
 `SWIFT`, `SWIFT_FLAGS`, `JOBS` (default 4), and `ARGS` are overridable. Build
