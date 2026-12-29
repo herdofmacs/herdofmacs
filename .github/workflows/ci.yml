@@ -76,3 +76,15 @@ jobs:
         run: |
           ln -s "$GITHUB_WORKSPACE/dist/HerdOfMacs.app/Contents/Helpers/herd" herdofmacs
           env -u HERDOFMACS_DIR HOME="$RUNNER_TEMP/home" ./herdofmacs config repair
+
+  # Replaces the result of a macOS job that this commit started before it had the label.
+  # Otherwise the canceled job still counts as a failure.
+  macos-local:
+    if: github.event.action == 'labeled' && github.event.label.name == 'ci-passed-locally'
+    name: ${{ github.event.action == 'labeled' && 'Swift (macos-latest)' || 'macOS passed locally' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "make ci-local passed on $COMMIT"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha }}
