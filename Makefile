@@ -4,7 +4,7 @@ JOBS ?= 4
 ARGS ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build app test lint smoke ci clean run install install-bin install-dry-run healthcheck tempwatch bot update temps commands credentials-check reboot
+.PHONY: help deps build app test lint smoke ci ci-local clean run install install-bin install-dry-run healthcheck tempwatch bot update temps commands credentials-check reboot
 
 help: ## Show this help
 	@echo "Usage: make <target> [ARGS=\"...\"]"
@@ -59,6 +59,9 @@ smoke: build ## Check the built CLI offline
 	@! bin/herd invalid-command >/dev/null 2>&1
 
 ci: lint test smoke ## Run lint, test and smoke
+
+ci-local: ## Run the macOS CI job here and label the pull request, so GitHub skips it
+	scripts/ci-local.sh
 
 run: build ## Run bin/herd with ARGS
 	bin/herd $(ARGS)
