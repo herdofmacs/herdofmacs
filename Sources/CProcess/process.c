@@ -16,6 +16,13 @@
 #include <dlfcn.h>
 #endif
 
+#ifndef HERD_VERSION
+#define HERD_VERSION development
+#endif
+#define MV_TEXT(value) #value
+#define MV_EXPAND(value) MV_TEXT(value)
+const char *mv_version(void) { return MV_EXPAND(HERD_VERSION); }
+
 static volatile sig_atomic_t cancelled = 0;
 static void stop(int signal_number) { cancelled = signal_number; }
 int mv_cancelled(void) { return cancelled; }

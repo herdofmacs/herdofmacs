@@ -98,6 +98,7 @@ restart cannot terminate an upgrade in progress.
 | `herd command <name> [arguments]` | Execute any bot command locally using the same dispatcher |
 | `herd connect [user@]host` | Open Screen Sharing to a host, with the account saved by `herd reboot setup` unless one is given |
 | `herd install [--dry-run] [--from-update]` | Install or refresh local integration, or print the plan |
+| `herd version`, `--version` | Print the release, or `git describe` for a build from a checkout |
 | `herd help`, `--help`, `-h` | Print CLI help. Subcommands also accept `--help` |
 
 Unknown commands/options fail with nonzero exit status. Runtime errors go to

@@ -3,6 +3,54 @@
 `herd` monitors an always-on Apple Silicon Mac. Run it from a terminal or use
 Telegram to check its health, update software and start Claude or Codex sessions.
 
+## Quickstart
+
+You need an Apple Silicon Mac with macOS 13 or later, and [Homebrew](https://brew.sh).
+
+1. Install the app and the `herd` command. Homebrew also installs
+   [dotsecenv](https://dotsecenv.com), which keeps the Telegram secrets encrypted, and
+   asks you to trust each cask from a third-party tap once:
+
+   ```bash
+   brew trust --cask herdofmacs/tap/herdofmacs dotsecenv/tap/dotsecenv
+   brew install --cask herdofmacs/tap/herdofmacs
+   ```
+
+2. Look at the Mac. This needs no setup:
+
+   ```bash
+   herd status
+   ```
+
+3. Create the settings file:
+
+   ```bash
+   herd config repair
+   ```
+
+   In `~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` to start without
+   Telegram, or follow [Telegram setup](#setup) to use the bot.
+
+4. Start the background jobs and the menu bar app:
+
+   ```bash
+   herd install
+   ```
+
+Homebrew links the program as `herd` and `herdofmacs`; use the second name if another
+tool owns `herd`. Agent sessions also need `brew install tmux` and the `claude` or `codex`
+command-line program.
+
+To remove the app and keep your settings and history, run
+`brew uninstall --cask herdofmacs`. Stop the jobs first:
+
+```bash
+for job in bot compact healthcheck tempwatch update; do
+  launchctl bootout "gui/$(id -u)/com.herdofmacs.$job"
+  rm -f ~/Library/LaunchAgents/com.herdofmacs.$job.plist
+done
+```
+
 ## Start an agent from your phone
 
 Send `/new_session_claude` or `/new_session_codex` to your Telegram bot and tap a
@@ -39,7 +87,7 @@ and worktrees.
 - **Features**: opt-in machine settings, e.g. `prevent_sleep` and `restart_after_power_loss`
   (`pmset -a sleep 0`).
 
-## Install
+## Build from source
 
 ```bash
 git clone https://github.com/herdofmacs/herdofmacs.git ~/git/herdofmacs/herdofmacs
@@ -88,18 +136,11 @@ legacy plaintext credential files are left untouched and are no longer read.
 ### The Mac app
 
 `HerdOfMacs.app` contains the same `herd` program, the files it needs and a menu bar
-item. From the first tagged release, Homebrew installs it without a checkout:
+item. The [Quickstart](#quickstart) installs it with Homebrew.
 
-```bash
-brew trust --cask herdofmacs/tap/herdofmacs
-brew install --cask herdofmacs/tap/herdofmacs
-herd install
-```
-
-Homebrew links the program as `herd` and `herdofmacs`; use the second name if another
-tool owns `herd`. The launchd jobs run the program inside the app, and `herd install`
-removes its own `~/.local/bin` links once Homebrew provides the command. When the
-weekly update upgrades the app, it reinstalls the jobs so they run the new version.
+The launchd jobs run the program inside the app, and `herd install` removes its own
+`~/.local/bin` links once Homebrew provides the command. When the weekly update upgrades
+the app, it reinstalls the jobs so they run the new version.
 `update.self_update` applies only to a checkout.
 
 macOS lets one app replace another only with the App Management permission. Without
@@ -185,7 +226,7 @@ make reboot                        # planned restart of this Mac that skips the 
 
 The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
 `bot`, `config check`, `config repair`, `credentials check`, `reboot`, `connect`,
-`command`, and `install`. Run `bin/herd help` for options.
+`command`, `install`, and `version`. Run `herd help` for options.
 Every Telegram command works in the terminal under the same name, with hyphens:
 `/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
 `--agent claude` or `--agent codex`, where Telegram has one command per agent, and

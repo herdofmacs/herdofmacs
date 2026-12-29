@@ -2,49 +2,75 @@ import Foundation
 import CProcess
 
 public enum Application {
-    public static let help = """
-    Usage: herd <command> [options]
+    /// The release in HerdOfMacs.app, `git describe` in a checkout.
+    public static let version = "herd " + String(cString: mv_version())
+    static let commands: [(name: String, arguments: String, text: String)] = [
+        ("temps", "", "Read Apple Silicon die temperatures as JSON"),
+        ("healthcheck", "[--no-notify]", "Collect metrics, store a check, send alerts"),
+        ("compact", "", "Summarize whole days older than a week"),
+        ("status | detail | history", "[N]", "Read health reports"),
+        ("load", "", "Show 1m, 5m and 60m load and 24-hour trends"),
+        ("cpu | memory | swap | thermal", "", "Show hourly trends for the last 24 hours"),
+        ("tempwatch", "[--no-notify]", "Sample temperatures and advance alert state"),
+        ("update", "[--dry-run] [--no-notify]", "Run topgrade, track results and restart jobs"),
+        ("update", "--app", "Upgrade only HerdOfMacs.app with Homebrew\nand restart it"),
+        ("config check", "", "Validate settings and report excluded\nmarketplace steps"),
+        ("config repair", "", "Back up settings and enable missing\nmarketplace steps"),
+        ("bot", "[--print-commands]", "Run the authorized Telegram command loop"),
+        ("credentials check", "", "Verify dotsecenv access without printing values"),
+        ("permissions", "", "Check whether macOS lets herd update other apps"),
+        ("reboot", "[--machine name] [--password-secret reference] [--dry-run]", "Reboot another Mac past FileVault once;\nasks which if not given"),
+        ("reboot setup", "user@host [--password-secret [reference]] [--dry-run]", "Deploy a restricted restart key over normal\nSSH; asks for an optional password to store,\nor reads stdin"),
+        ("connect", "[user@]host", "Open Screen Sharing to another Mac"),
+        ("new-session", "--agent claude|codex [directory] [name]", "Start an agent session to control from its\nmobile app; asks which trusted folder if no\ndirectory is given"),
+        ("list-sessions", "", "List running Claude and Codex sessions"),
+        ("kill-session", "[name]", "End an agent session"),
+        ("list-directories", "", "List the trusted folders Telegram can start\na session in"),
+        ("outdated", "", "List available updates without installing them"),
+        ("update-log", "", "Show progress or result of the last update"),
+        ("command", "<name> [arguments]", "Run a command as Telegram does\n(e.g. command update)"),
+        ("install", "[--dry-run] [--from-update]", "Install links, configuration and jobs"),
+        ("version", "", "Show the version"),
+        ("help", "", "Show this help"),
+    ]
+    typealias Paint = (_ text: String, _ code: Int) -> String
+    static func help(_ paint: Paint = { terminalColor($0, $1) }) -> String {
+        let bold = 1, green = 32, yellow = 33, cyan = 36, width = 29
+        // Options are yellow, other words take `color`, and brackets and pipes stay plain.
+        func syntax(_ text: String, _ color: Int) -> String {
+            var result = "", rest = text[...]
+            while let first = rest.first {
+                let isWord = !"[]<>| ".contains(first)
+                let part = rest.prefix { !"[]<>| ".contains($0) == isWord }
+                result += isWord ? paint(String(part), part.hasPrefix("-") ? yellow : color) : String(part)
+                rest = rest.dropFirst(part.count)
+            }
+            return result
+        }
+        let indent = String(repeating: " ", count: width + 4)
+        let rows = commands.map { name, arguments, text in
+            let length = name.count + (arguments.isEmpty ? 0 : 1 + arguments.count)
+            let usage = "  " + syntax(name, cyan) + (arguments.isEmpty ? "" : " " + syntax(arguments, green))
+            return usage + (length > width ? "\n" + indent : String(repeating: " ", count: width + 2 - length))
+                + text.replacingOccurrences(of: "\n", with: "\n" + indent)
+        }
+        return """
+        \(paint(version, bold))
+        \(paint("Usage:", bold)) herd \(syntax("<command>", cyan)) \(syntax("[options]", yellow))
 
-      temps                         Read Apple Silicon die temperatures as JSON
-      healthcheck [--no-notify]      Collect metrics, store a check, send alerts
-      compact                       Summarize whole days older than a week
-      status | detail | history [N] Read health reports
-      load                          Show 1m, 5m and 60m load and 24-hour trends
-      cpu | memory | swap | thermal Show hourly trends for the last 24 hours
-      tempwatch [--no-notify]        Sample temperatures and advance alert state
-      update [--dry-run] [--no-notify] Run topgrade, track results and restart jobs
-      update --app                  Upgrade only HerdOfMacs.app with Homebrew and restart it
-      config check                  Validate settings and report excluded marketplace steps
-      config repair                 Back up settings and enable missing marketplace steps
-      bot [--print-commands]        Run the authorized Telegram command loop
-      credentials check             Verify dotsecenv access without printing values
-      permissions                   Check whether macOS lets herd update other apps
-      reboot [--machine name] [--password-secret reference] [--dry-run]
-                                    Reboot another Mac past FileVault once; asks which if not given
-      reboot setup user@host [--password-secret [reference]] [--dry-run]
-                                    Deploy a restricted restart key over normal SSH
-                                    Prompt for an optional password to store, or read stdin
-      connect [user@]host           Open Screen Sharing to another Mac
-      new-session --agent claude|codex [directory] [name]
-                                    Start an agent session to control from its mobile app;
-                                    asks which trusted folder if no directory is given
-      list-sessions                 List running Claude and Codex sessions
-      kill-session [name]           End an agent session
-      list-directories              List the trusted folders Telegram can start a session in
-      outdated                      List available updates without installing them
-      update-log                    Show progress or result of the last update
-      command <name> [arguments]    Run a command as Telegram does (e.g. command update)
-      install [--dry-run] [--from-update] Install links, configuration and jobs
-      help                          Show this help
+        \(rows.joined(separator: "\n"))
 
-    Telegram uses these names with underscores, e.g. /list_sessions. It has one
-    command per agent: /new_session_claude and /new_session_codex.
+        Telegram uses these names with underscores, e.g. /list_sessions. It has one
+        command per agent: /new_session_claude and /new_session_codex.
 
-    Configuration: ~/.config/herdofmacs/config.yaml; Telegram secrets in dotsecenv
-    Data: ~/.local/share/herdofmacs/herdofmacs.db
-    Overrides: HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR, HERDOFMACS_DATA_DIR
-    SKIP_TELEGRAM=1 prints notifications and stops ntfy pushes; it does not disable bot polling.
-    """
+        \(paint("Configuration:", bold)) ~/.config/herdofmacs/config.yaml; Telegram secrets in dotsecenv
+        \(paint("Data:", bold))          ~/.local/share/herdofmacs/herdofmacs.db
+        \(paint("Overrides:", bold))     HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR, HERDOFMACS_DATA_DIR
+                       SKIP_TELEGRAM=1 prints notifications and stops ntfy pushes;
+                       it does not disable bot polling.
+        """
+    }
+    public static func errorText(_ error: Error) -> String { terminalColor("herd: \(error)", 31, fd: STDERR_FILENO) + "\n" }
     static func skipsNotifications(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         args.contains("--no-notify") || environment["SKIP_TELEGRAM"] == "1"
     }
@@ -72,8 +98,9 @@ public enum Application {
         var args = arguments
         let aliases = ["herd-healthcheck": "healthcheck", "herd-compact": "compact", "herd-tempwatch": "tempwatch", "herd-update": "update", "herd-bot": "bot", "apple-temps": "temps"]
         if let alias = aliases[executableName] { args.insert(alias, at: 0) }
-        if args.isEmpty || ["help", "--help", "-h"].contains(args[0]) { print(help); return 0 }
-        if args.count == 2 && args.last == "--help" { print(help); return 0 }
+        if args.isEmpty || ["help", "--help", "-h"].contains(args[0]) { print(help()); return 0 }
+        if args.count == 2 && args.last == "--help" { print(help()); return 0 }
+        if args == ["version"] || args == ["--version"] { print(version); return 0 }
         let name = ParsedCommand(args[0]).name
         if name == "new_session" { args[0] = "new-session" }
         // `herd update` does the work here; its bot command starts the update job.

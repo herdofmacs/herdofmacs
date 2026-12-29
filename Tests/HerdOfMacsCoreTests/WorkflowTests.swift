@@ -488,11 +488,31 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertFalse(launch.arguments.contains("--worktree"))
         XCTAssertFalse(runner.calls.contains { ["kill-session", "send-keys"].contains($0.arguments.first) })
     }
+    func testHelpAlignsEveryDescription() {
+        let lines = Application.help { text, _ in text }.components(separatedBy: "\n")
+        XCTAssertEqual(lines[0], Application.version)
+        XCTAssertEqual(lines[1], "Usage: herd <command> [options]")
+        for command in Application.commands {
+            XCTAssertTrue(lines.contains { $0.hasPrefix("  " + command.name) }, command.name)
+            for text in command.text.components(separatedBy: "\n") {
+                XCTAssertTrue(lines.contains { $0.dropFirst(33) == text }, "Not in column 33: \(text)")
+            }
+        }
+        for line in lines { XCTAssertLessThanOrEqual(line.count, 80, line) }
+    }
+    func testHelpColorsCommandsOptionsAndArguments() {
+        let help = Application.help { "{\($1):\($0)}" }
+        for expected in ["{36:status} | {36:detail} | {36:history} [{32:N}]", "{36:connect} [{32:user@}]{32:host}",
+                         "{36:new-session} {33:--agent} {32:claude}|{32:codex} [{32:directory}]"] {
+            XCTAssertTrue(help.contains(expected), expected)
+        }
+    }
     func testCommandNamesMatchBetweenTelegramAndTheCLI() {
+        let help = Application.help { text, _ in text }
         for command in BotCommand.all {
             XCTAssertNotNil(command.name.range(of: "^[a-z0-9_]{1,32}$", options: .regularExpression), command.name)
             let name = command.name.hasPrefix("new_session_") ? "new_session" : command.name
-            XCTAssertTrue(Application.help.contains(name.replacingOccurrences(of: "_", with: "-")), command.name)
+            XCTAssertTrue(help.contains(name.replacingOccurrences(of: "_", with: "-")), command.name)
         }
         let reply = BotReply(text: "Pick", buttons: [[.init(text: "x", data: "/new_session_claude Owner/my_repo")]])
         XCTAssertEqual(reply.plain, "Pick\n  herd command new_session_claude Owner/my_repo")

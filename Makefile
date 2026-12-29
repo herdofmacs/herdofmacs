@@ -2,6 +2,9 @@ SWIFT ?= swift
 SWIFT_FLAGS ?=
 JOBS ?= 4
 ARGS ?=
+# What `herd version` prints: v1.2.3 gives 1.2.3, and 2 commits later 1.2.3-2-gabc1234.
+HERD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
+export HERD_VERSION
 
 .DEFAULT_GOAL := help
 .PHONY: help deps build app test lint smoke ci clean run install install-bin install-dry-run healthcheck tempwatch bot update temps commands credentials-check reboot
@@ -53,6 +56,7 @@ lint: ## Check the shell scripts
 
 smoke: build ## Check the built CLI offline
 	bin/herd --help
+	@bin/herd version | grep -qx "herd $(HERD_VERSION)"
 	@bin/apple-temps --help | grep -q '^Usage: herd '
 	bin/herd bot --print-commands
 	bin/herd install --dry-run

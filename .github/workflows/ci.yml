@@ -70,4 +70,5 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           ln -s "$GITHUB_WORKSPACE/dist/HerdOfMacs.app/Contents/Helpers/herd" herdofmacs
+          ./herdofmacs version | grep -qx "herd 0.0.0"
           env -u HERDOFMACS_DIR HOME="$RUNNER_TEMP/home" ./herdofmacs config repair
