@@ -8,10 +8,11 @@ Telegram to check its health, update software and start Claude or Codex sessions
 You need an Apple Silicon Mac with macOS 13 or later, and [Homebrew](https://brew.sh).
 
 1. Install the app and the `herd` command. Homebrew also installs
-   [dotsecenv](https://dotsecenv.com), which keeps the Telegram secrets encrypted, and
-   asks you to trust each cask from a third-party tap once:
+   [dotsecenv](https://dotsecenv.com), which keeps the Telegram secrets encrypted. It
+   needs dotsecenv's tap for that, and your trust for each third-party cask:
 
    ```bash
+   brew tap dotsecenv/tap
    brew trust --cask herdofmacs/tap/herdofmacs dotsecenv/tap/dotsecenv
    brew install --cask herdofmacs/tap/herdofmacs
    ```
