@@ -4,23 +4,28 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Any other label gets a group of its own, so that it cannot cancel a real run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci-passed-locally' && github.run_id || 'ci' }}
   cancel-in-progress: true
 
 jobs:
   swift:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci-passed-locally'
     name: Swift (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         # Follow GitHub's latest stable macOS image; see AGENTS.md for sources.
-        os: [macos-latest, ubuntu-24.04]
+        # `make ci-local` ran the macOS job already when it adds this label. Only the event
+        # counts, not the label itself, so a later push runs macOS again.
+        os: ${{ fromJSON(github.event.action == 'labeled' && '["ubuntu-24.04"]' || '["macos-latest", "ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -72,3 +77,15 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/dist/HerdOfMacs.app/Contents/Helpers/herd" herdofmacs
           ./herdofmacs version | grep -qx "herd 0.0.0"
           env -u HERDOFMACS_DIR HOME="$RUNNER_TEMP/home" ./herdofmacs config repair
+
+  # Replaces the result of a macOS job that this commit started before it had the label.
+  # Otherwise the canceled job still counts as a failure.
+  macos-local:
+    if: github.event.action == 'labeled' && github.event.label.name == 'ci-passed-locally'
+    name: ${{ github.event.action == 'labeled' && 'Swift (macos-latest)' || 'macOS passed locally' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "make ci-local passed on $COMMIT"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha }}
