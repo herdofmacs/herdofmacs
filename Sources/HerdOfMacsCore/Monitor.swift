@@ -1,0 +1,108 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+package enum MacState: String, CaseIterable { case ok, update, alert, stopped }
+
+/// What the menu bar window shows, apart from the live readings.
+package struct Dashboard: Sendable {
+    package let state: MacState
+    package let title: String
+    package let detail: String
+    package let newVersion: String?
+    package let minutes: [MetricMinute]
+    package let rows: [(name: String, value: String)]
+}
+
+/// The menu bar app's only entry point into the core. Call `sample` from one queue:
+/// only that method changes state.
+package final class Monitor: @unchecked Sendable {
+    let paths: Paths
+    let runner: Running
+    private let sampler = SystemSampler()
+    private var aggregator = MinuteAggregator()
+
+    package convenience init() throws { self.init(paths: try Paths(), runner: ProcessRunner()) }
+    init(paths: Paths, runner: Running) { self.paths = paths; self.runner = runner }
+
+    package var program: URL { paths.program }
+    package var version: String? { paths.installedAppVersion }
+
+    /// Takes one reading, stores each finished minute and says when to read again.
+    package func sample(now: Date = Date()) -> (sample: MetricSample, next: TimeInterval) {
+        let sample = sampler.read(now: now)
+        if let minute = aggregator.add(sample, at: now) {
+            do { try Database(paths.database).insert(minute) } catch { log("Cannot store readings: \(error)") }
+        }
+        // CPU and network need two readings, so the second one never waits 30 seconds.
+        return (sample, sample[.cpu] == nil ? 3 : SystemSampler.interval)
+    }
+
+    package func dashboard(latestRelease: String?, now: Date = Date()) -> Dashboard {
+        let database = try? Database(paths.database, readOnly: true)
+        let check = try? database?.query("""
+            SELECT overall_status, power_source, strftime('%s', timestamp, 'utc') AS epoch FROM health_checks ORDER BY id DESC LIMIT 1
+            """).first
+        let age = (check?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 }
+        let newVersion = version.flatMap { current in latestRelease.flatMap { Self.isNewer($0, than: current) ? $0 : nil } }
+        let state = Self.state(age: age, health: check?["overall_status"]?.string, onBattery: check?["power_source"]?.string == "Battery", hasUpdate: newVersion != nil)
+        let checked = age.map { "Last health check \(Self.ago($0))" } ?? "No health check yet. Run herd install in Terminal."
+        let title: String, detail: String
+        switch state {
+        case .ok: (title, detail) = ("All good", checked)
+        case .update: (title, detail) = ("All good, update ready", checked)
+        case .alert: (title, detail) = ("This Mac needs attention", "Run herd detail in Terminal for the reasons")
+        case .stopped: (title, detail) = ("Background jobs stopped", checked)
+        }
+        return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion,
+                         minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
+                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())])
+    }
+
+    /// Health checks run every minute, so 10 minutes without one means that the jobs stopped.
+    static func state(age: Double?, health: String?, onBattery: Bool, hasUpdate: Bool) -> MacState {
+        guard let age, age <= 600 else { return .stopped }
+        // Running on battery alone makes a check DEGRADED, which is normal for a MacBook.
+        if health == "CRITICAL" || (health == "DEGRADED" && !onBattery) { return .alert }
+        return hasUpdate ? .update : .ok
+    }
+    static func ago(_ seconds: Double) -> String {
+        let (count, unit) = seconds < 60 ? (max(0, Int(seconds)), "second") : seconds < 3600 ? (Int(seconds / 60), "minute")
+            : seconds < 86400 ? (Int(seconds / 3600), "hour") : (Int(seconds / 86400), "day")
+        return "\(count) \(unit)\(count == 1 ? "" : "s") ago"
+    }
+    static func isNewer(_ tag: String, than current: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            let fields = text.split(separator: ".", omittingEmptySubsequences: false), numbers = fields.compactMap { Int($0) }
+            return fields.count == 3 && numbers.count == 3 ? numbers : nil
+        }
+        guard let new = parts(tag), let old = parts(current) else { return false }
+        return old.lexicographicallyPrecedes(new)
+    }
+
+    /// The newest published version, or nil when GitHub cannot be read.
+    package static func latestRelease(session: URLSession = .shared) async -> String? {
+        struct Release: Decodable { let tag_name: String }
+        guard let url = URL(string: "https://api.github.com/repos/herdofmacs/herdofmacs/releases/latest"),
+              let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
+              let tag = (try? JSONDecoder().decode(Release.self, from: data))?.tag_name, tag.hasPrefix("v") else { return nil }
+        return String(tag.dropFirst())
+    }
+
+    private func disk() -> String {
+        guard let values = try? FileManager.default.attributesOfFileSystem(forPath: paths.home.path),
+              let free = (values[.systemFreeSize] as? NSNumber)?.doubleValue, let size = (values[.systemSize] as? NSNumber)?.doubleValue else { return "Unknown" }
+        return "\(Int(free / 1e9)) GB of \(Int(size / 1e9)) GB"
+    }
+    private func lastUpdate(_ database: Database?) -> String {
+        guard let row = try? database?.query("SELECT started_at, status FROM update_runs WHERE dry_run IS NOT 1 ORDER BY id DESC LIMIT 1").first,
+              let started = row["started_at"]?.string, let status = row["status"]?.string else { return "Never" }
+        return "\(started.prefix(16)), \(status == "OK" ? "OK" : status.lowercased())"
+    }
+    private func bot() -> String {
+        guard (try? Settings.load(paths).telegramEnabled) != false else { return "Off" }
+        let state = (try? runner.output("launchctl", ["print", "gui/\(getuid())/\(Paths.label).bot"], timeout: 5)) ?? ""
+        return state.contains("state = running") ? "Running" : "Stopped"
+    }
+}

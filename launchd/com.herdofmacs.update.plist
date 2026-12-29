@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces @HOME@ (and @UPDATE_*@) and writes the
+     result to ~/Library/LaunchAgents. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.herdofmacs.update</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>@HOME@/.local/bin/herd</string>
+        <string>update</string>
+    </array>
+
+    <!-- /upgrade in Telegram starts it on demand via launchctl kickstart -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>@UPDATE_WEEKDAY@</integer>
+        <key>Hour</key>
+        <integer>@UPDATE_HOUR@</integer>
+        <key>Minute</key>
+        <integer>@UPDATE_MINUTE@</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/herdofmacs-update.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/tmp/herdofmacs-update.err</string>
+</dict>
+</plist>

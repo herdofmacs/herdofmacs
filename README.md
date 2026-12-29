@@ -1,0 +1,879 @@
+# herdofmacs
+
+`herd` monitors an always-on Apple Silicon Mac. Run it from a terminal or use
+Telegram to check its health, update software and start Claude or Codex sessions.
+
+## Start an agent from your phone
+
+Send `/new_session_claude` or `/new_session_codex` to your Telegram bot and tap a
+folder. `herd` runs the `claude` or `codex` command-line program on the Mac with
+Remote Control on. You then work with that session from the Claude or Codex mobile
+app. The desktop apps are not used.
+
+- Telegram only starts, lists and ends sessions. It never sees or sends what
+  you type to the agent.
+- The terminal shows the same sessions: `herd list-sessions`, or
+  `tmux attach -t claude-<name>` to join one at the Mac. Both use your default
+  tmux server.
+- Sessions run as you, on your Mac, with your files and logins. Use a private
+  chat with the bot, and turn on two-step verification in Telegram.
+
+See [Claude and Codex sessions](#claude-and-codex-sessions) for folders, names
+and worktrees.
+
+## What it runs
+
+- **Health checks** run every minute. SQLite stores each reading. Telegram
+  reports a change in severity immediately and repeats an unhealthy status
+  every 5 minutes. Healthy Macs send a heartbeat every 6 hours.
+- **Daily compaction** keeps at least 7 days of readings at full resolution
+  and stores daily statistics for older dates.
+- **Temp watcher** (every 60s): alerts on sustained die-temperature spikes
+  and on recovery. Reads IOKit directly, because
+  `powermetrics` has no raw temperatures on Apple Silicon.
+- **Updater** runs [topgrade](https://github.com/topgrade-rs/topgrade)
+  weekly or on `/update` for the tools you list. It restarts jobs whose
+  tools changed version and reports the result with a full log on failure.
+- **Telegram bot**: health queries, updates and agent sessions. See
+  [Telegram](#telegram).
+- **Features**: opt-in machine settings, e.g. `prevent_sleep` and `restart_after_power_loss`
+  (`pmset -a sleep 0`).
+
+## Install
+
+```bash
+git clone https://github.com/herdofmacs/herdofmacs.git ~/git/herdofmacs/herdofmacs
+cd ~/git/herdofmacs/herdofmacs
+make deps    # Homebrew dependencies from Brewfile
+make build
+```
+
+Complete [Telegram setup](#setup), then run `make install` (or `./install.sh`).
+The installer checks dotsecenv access before making changes.
+
+To install without Telegram, run `bin/herd config repair` to create
+`~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` there, then run
+`make install`. The bot is not installed, no secrets are needed, and alerts and
+update results go to `/tmp/herdofmacs-<job>.err`. The ntfy push still works.
+
+For the CLI alone, run `make install-bin`. It builds and copies the executable to
+`~/.local/bin/herd` without installing jobs or checking Telegram credentials.
+Run `herd` with `~/.local/bin` on your `PATH`. Set `HERDOFMACS_DIR` to the checkout
+when using this copy outside the repository.
+
+Requires macOS 13+, Apple Silicon for die temperatures, Homebrew, and a
+Swift 5.9+ toolchain (Xcode 15+ or compatible command line tools). The
+bootstrap builds `bin/herd` with Swift Package Manager, then invokes
+its native installer. `make deps` installs topgrade, GnuPG, dotsecenv,
+tmux and shellcheck from the [Brewfile](Brewfile), then Xcode for
+`make test` with xcodes (Apple ID and sudo on the first run); the installer also
+installs `topgrade` if it is missing, and asks for sudo to allow
+passwordless `powermetrics` (and the exact `pmset -a sleep 0` /
+`pmset -a autorestart 1` commands when `prevent_sleep` /
+`restart_after_power_loss` are on). `tmux`, Claude, and Codex are optional dependencies
+for their respective session commands. YAML, SQLite, JSON and HTTP are
+handled in-process; `yq`, the SQLite CLI, `jq`, `curl`, Perl and `timeout`
+are no longer runtime requirements.
+
+Re-run `make install` after pulling or changing `features` or
+`update.schedule`. `make install-dry-run` builds the CLI and shows the
+installation plan without changing system settings, user configuration,
+links or services. `bin/herd install --dry-run` needs no rebuild.
+
+It also migrates the earlier dotfiles-based setup: stops the
+`com.healthcheck.*` / `com.tempwatch.*` agents and moves their database
+and state. Move existing Telegram values into dotsecenv before installing;
+legacy plaintext credential files are left untouched and are no longer read.
+
+### The Mac app
+
+`HerdOfMacs.app` contains the same `herd` program, the files it needs and a menu bar
+item. From the first tagged release, Homebrew installs it without a checkout:
+
+```bash
+brew trust --cask herdofmacs/tap/herdofmacs
+brew install --cask herdofmacs/tap/herdofmacs
+herd install
+```
+
+Homebrew links the program as `herd` and `herdofmacs`; use the second name if another
+tool owns `herd`. The launchd jobs run the program inside the app, and `herd install`
+removes its own `~/.local/bin` links once Homebrew provides the command. When the
+weekly update upgrades the app, it reinstalls the jobs so they run the new version.
+`update.self_update` applies only to a checkout.
+
+macOS lets one app replace another only with the App Management permission. Without
+it, the weekly update cannot upgrade Homebrew apps. `herd install` and
+`herd permissions` test it by creating and deleting an empty file in up to 5 installed
+apps, as Homebrew does. If access is off, they open the right page in System Settings:
+turn on HerdOfMacs there. Each update repeats the test, and `/status` shows the last
+result. HerdOfMacs does not need Full Disk Access.
+
+The app shows an apple in the menu bar and no Dock icon. `herd install` opens it, and
+it then opens at login. Click the apple for CPU, memory, temperature and network over
+the last hour, free disk space, the last update and the Telegram bot. Quit stops only
+this display: the background jobs keep running.
+
+| Apple | Meaning |
+|---|---|
+| Smiling | All good |
+| Smiling, blue dot | A newer HerdOfMacs is published; "Update and restart" installs it |
+| Shocked, red dot | The last health check was critical, or degraded on mains power |
+| Asleep | No health check for 10 minutes |
+
+It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
+Mode, and stores the mean and peak of each minute for 7 days. Once a day it asks GitHub
+for the latest release. "Update and restart" runs `herd update --app`, which waits for a
+running update, then upgrades with Homebrew.
+
+`make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`.
+
+### Existing macvitals installations
+
+The project was called macvitals. To move an installation to the new names:
+
+1. Store the Telegram values under the new default references. Skip this if
+   `config.yaml` sets `telegram.token_secret` and `telegram.chat_id_secret`.
+   Add the `dotsecenv` options and recipients your vault already uses.
+
+   ```bash
+   dotsecenv secret store herdofmacs::TELEGRAM_TOKEN
+   dotsecenv secret store herdofmacs::TELEGRAM_CHAT_ID
+   ```
+
+2. Run `make install` in a terminal. It checks the new secrets before changing
+   anything, then stops the `com.mihaibojin.macvitals.*` jobs and moves:
+
+   | Old | New |
+   |---|---|
+   | `~/.config/macvitals/` | `~/.config/herdofmacs/` |
+   | `~/.local/share/macvitals/macvitals.db` | `~/.local/share/herdofmacs/herdofmacs.db` |
+   | `com.mihaibojin.macvitals.<job>` | `com.herdofmacs.<job>` |
+   | `macvitals-<job>` commands | `herd-<job>` |
+   | `/etc/sudoers.d/macvitals` | `/etc/sudoers.d/herdofmacs` |
+   | `/tmp/macvitals-<job>.log` and `.err` | `/tmp/herdofmacs-<job>.log` and `.err` |
+
+3. Rename any `MACVITALS_*` variables you set to `HERDOFMACS_*`. The old names
+   are ignored. Replace `macvitals` with `herd` in your own scripts.
+
+Links at the two old folder paths keep existing references working. Remove them
+once `config.yaml` and your dotsecenv configuration use the new paths. Until you
+run the installer, `herd` keeps using the old folders and secret names, and a
+weekly self-update reports that installation failed.
+
+Restart access on other Macs keeps working. Running `herd reboot setup`
+again replaces the old key line and sudoers file on the target.
+
+## CLI and development
+
+```bash
+make build                         # release binary: bin/herd
+make test                          # unit/integration tests, no real services (XCTest: needs Xcode)
+make ci                            # lint, tests, release build and offline smoke checks
+make temps                         # JSON temperatures on Apple Silicon
+make healthcheck ARGS=--no-notify  # collect and save without Telegram alerts or ntfy pushes
+make tempwatch ARGS=--no-notify
+make update ARGS="--dry-run --no-notify"
+make bot                           # live Telegram polling
+make commands                      # credential-free Telegram command menu
+make credentials-check             # validate dotsecenv access; never print values
+make run ARGS="history 10"         # every bot command is also callable locally
+make install
+make install-bin                   # executable only: ~/.local/bin/herd
+make reboot                        # planned restart of this Mac that skips the FileVault unlock once (asks for your password)
+```
+
+The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
+`bot`, `config check`, `config repair`, `credentials check`, `reboot`, `connect`,
+`command`, and `install`. Run `bin/herd help` for options.
+Every Telegram command works in the terminal under the same name, with hyphens:
+`/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
+`--agent claude` or `--agent codex`, where Telegram has one command per agent, and
+[accepts any directory](#claude-and-codex-sessions).
+`herd update` runs the update in the foreground; `herd command update` starts the
+update job, as Telegram does.
+Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
+`herd-bot`, and `apple-temps` are aliases of the same executable.
+The old `scripts/*.sh` paths forward to it for existing installations.
+`make run ARGS="command help"` lists all local and Telegram commands.
+
+`herd connect macmini.local` opens Screen Sharing to another Mac. It fills in the
+account saved by `herd reboot setup`; pass `user@host` to choose another.
+macOS asks for the password. Screen Sharing must be on at the target.
+
+`HERDOFMACS_CONFIG_DIR` and `HERDOFMACS_DATA_DIR` override local state paths;
+`HERDOFMACS_DIR` locates the checkout containing templates and topgrade
+configuration. `--no-notify` and `SKIP_TELEGRAM=1` allow offline job
+validation without credentials. The live bot refuses `SKIP_TELEGRAM=1`;
+use `bot --print-commands` for its offline path.
+
+Linux supports builds, tests, installer dry runs, and queries against an
+existing database. `credentials check` and the remote `reboot` client also work
+on Linux. Collection, installation and the live Telegram bot require macOS. Linux builds require SQLite development headers
+(`libsqlite3-dev` on Debian/Ubuntu). CI runs `make ci` on Linux and macOS,
+and separately compiles the Apple Silicon sensor implementation. It does
+not install launchd jobs, invoke sudo for monitoring, send messages, or
+run real package upgrades. Sensor behavior needs a real Apple Silicon Mac.
+
+See [design 001](docs/design/001-swift-cli.md) for the complete implemented
+architecture, commands, monitoring rules, persistence and operations. The
+[migration assessment](docs/swift-migration.md) summarizes tradeoffs and rollout.
+
+## Remote authenticated restart
+
+`bin/herd reboot --machine NAME` requests one planned restart of a running Mac
+from another macOS or Linux machine. The trigger gets the Mac account password
+from a hidden terminal prompt or a configured dotsecenv reference. It serializes
+an XML plist in memory and sends it to
+`sudo -n /usr/bin/fdesetup authrestart -inputplist` through SSH stdin. The password
+never enters command arguments or environment variables. During a restart,
+`herd` discards SSH output and writes no plaintext account-password files.
+
+The Telegram bot cannot restart a Mac. A Mac that stops at the FileVault screen
+runs no bot, and unlocking it needs a computer.
+
+### Set up access from the trigger
+
+Install herdofmacs on the trigger machine. The target needs only the tools that
+ship with macOS, with Remote Login enabled and normal SSH access to an account
+with sudo permission. Setup checks that FileVault is active and authenticated
+restart is supported. Run setup from a terminal so SSH trust and sudo prompts
+are visible.
+
+For manual restarts, setup needs no password reference:
+
+```bash
+bin/herd reboot setup admin@macmini.local
+```
+
+For unattended restarts, use the trigger's dotsecenv identity, following
+[secret setup](#setup) if needed. Append `~/.config/herdofmacs/vault` to the
+existing `vault` list in `~/.config/dotsecenv/config`, preserving the other entries.
+Dotsecenv 0.13 requires that registration when reading an explicit vault path.
+Initialize the restart vault once, then
+enter the account password at the setup prompt.
+
+```bash
+dotsecenv --vault ~/.config/herdofmacs/vault init vault
+bin/herd reboot setup admin@macmini.local
+```
+
+`--password-secret` without a value chooses `authrestart::<HOST>`: the full DNS
+hostname in uppercase, with hyphens changed to underscores and a final dot
+removed. Other dots stay in place. For example, `my-mac-mini.example.ts.net`
+uses `authrestart::MY_MAC_MINI.EXAMPLE.TS.NET`. Setup prints the reference.
+Pass `--password-secret reference` to choose another name. IP addresses and names
+that cannot form a valid dotsecenv key require an explicit reference.
+
+Setup prompts for an account password with echo disabled, or reads a password
+piped through stdin. Press Enter at the setup prompt to skip password storage.
+Setup first connects once with your SSH login key, asking you to confirm the
+host key if it is new, then stores the password in the restart vault.
+Before storing, setup checks vault access through dotsecenv's read command.
+An unavailable vault stops setup with the vault and config paths to check.
+It saves the host's reference after SSH setup succeeds. An explicit
+`--password-secret reference` selects the key; without
+an explicit reference, setup uses `authrestart::<HOST>`. An empty stdin leaves
+the vault unchanged. Setup removes one final newline from piped input and
+accepts at most 1,023 UTF-8 bytes without CR or LF, matching sudo's input limits.
+It preserves other whitespace. A failed vault write stops setup before the
+connection that installs the key and the sudoers rule. A failed SSH setup saves
+no host record; the key pair and the encrypted secret stay on the trigger.
+
+With a supplied password, setup uses SSH key authentication. An unknown host
+key gets the usual SSH fingerprint prompt; check the fingerprint against the
+target before accepting it. A changed host key still fails. Setup then sends the account password over SSH to authenticate sudo,
+then closes that input before running privileged commands. Sudo credential
+caching must be enabled. Skipping password storage keeps interactive SSH and
+sudo authentication. Passwords entered at those programs' prompts are not saved.
+
+Use the target account's Mac login password. That account must be enabled to
+unlock FileVault, as described in [Apple's FileVault guide](https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac).
+
+Setup creates or reuses a dedicated Ed25519 pair under
+`~/.config/herdofmacs/authrestart-keys/macmini.local/`. The pair has no passphrase;
+its private file has mode `0600`. A separate pair lets your normal login key
+keep shell access while the restart key has only one permitted command. Repeating
+setup without a new password or reference preserves a saved reference for the
+same account.
+
+Setup sends a fixed shell script and the validated public key over SSH. The
+script runs through `/bin/sh` on the target and installs the restart-only key
+and sudoers rule using stock macOS tools. The private key stays on the trigger.
+Setup uses SSH's default identity filenames for the existing login. Skipping
+password storage also permits SSH password authentication. Setup excludes
+unrelated agent keys so a previously loaded restart key cannot be selected for
+deployment.
+SSH config aliases are not used; pass `user@hostname` or `user@IP`, on port 22.
+Verify any new host-key fingerprint against the target before accepting it.
+
+The setup script appends this restriction to `~/.ssh/authorized_keys`:
+
+```text
+restrict,command="sudo -n /usr/bin/fdesetup authrestart -inputplist" ssh-ed25519 PUBLIC_KEY herdofmacs-authrestart
+```
+
+This key cannot open a shell, allocate a PTY or forward connections. Even a client
+request for another command runs the forced restart command. Other authorized
+keys keep their existing permissions. Repeated setup reuses the pair and does
+not append duplicate entries. Setup refuses a public key that already appears
+with different permissions; it does not rewrite a normal login key.
+
+The setup script validates and installs an exact sudoers rule under
+`/etc/sudoers.d/herdofmacs-authrestart-UID`, owned by `root:wheel` with mode `0440`:
+
+```sudoers
+admin ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/bin/fdesetup authrestart -inputplist
+```
+
+The account name and UID come from the target session. `NOLOG_INPUT` and
+`NOLOG_OUTPUT` disable sudo I/O recording for the password-bearing command.
+The setup script validates the complete sudoers configuration before authorizing
+the new key. A file lock excludes concurrent setup on the target; temporary
+files are removed when the script exits. No file edits or separate key-copy
+commands are required.
+
+Setup stores everything under the host name it was given. The trigger keeps
+the key pair in `~/.config/herdofmacs/authrestart-keys/HOST/`, one record in
+`~/.config/herdofmacs/authrestart-hosts.json` and, when a password was stored, one
+secret in the restart vault. The target keeps the `herdofmacs-authrestart` line in
+`~/.ssh/authorized_keys`, the sudoers file and an empty
+`~/.ssh/herdofmacs-authrestart.lock`. Setup under a second name for the same Mac
+creates a second key pair and record, appends a second `authorized_keys` line
+and, with the default reference, stores a second secret. No `herd` command
+removes these. To revoke access, delete them by hand;
+`dotsecenv --vault ~/.config/herdofmacs/vault secret forget REFERENCE` marks the
+secret as deleted.
+
+### Restart and list hosts
+
+```bash
+bin/herd reboot setup admin@macmini.local --password-secret --dry-run
+bin/herd reboot --machine macmini.local --dry-run
+bin/herd reboot --machine macmini.local
+bin/herd reboot                     # asks which machine
+```
+
+To save a custom reference during setup or use one for a single restart:
+
+```bash
+bin/herd reboot setup admin@macmini.local --password-secret machines::MINI_ACCOUNT
+bin/herd reboot --machine macmini.local --password-secret machines::MINI_ACCOUNT
+```
+
+The restart flag overrides the saved reference for that call. It does not
+change the saved choice. Without a supplied or saved reference, restart prompts
+for the FileVault account password
+on the local terminal with echo disabled. The password stays in memory. An
+unattended call fails before SSH; configure `--password-secret` for that use.
+SSH key authentication does not supply the FileVault password. A failed vault
+lookup returns an error without prompting.
+
+Without `--machine`, the command lists every configured machine, with the time of its
+last accepted request, and asks for a number or name. Press Enter to cancel. Outside
+a terminal it fails and names the configured machines. Account names, vault references and acceptance times are stored in
+`~/.config/herdofmacs/authrestart-hosts.json`; no passwords are stored there.
+`HERDOFMACS_CONFIG_DIR` also relocates these records and the dedicated key pairs.
+
+The restart vault defaults to `~/.config/herdofmacs/vault`, or
+`$HERDOFMACS_CONFIG_DIR/vault` when that override is set. To use a vault elsewhere,
+set `authrestart.dotsecenv_vault` in `config.yaml`. Other dotsecenv paths use the
+optional `authrestart` block in [config.example.yaml](config.example.yaml).
+Setup permits GPG pinentry when saving the password. Restart lookups use
+`--no-pinentry`; unlock the trigger's GPG key separately when needed.
+`--dry-run` reads no credentials, creates no files and opens no connection.
+Terminal output uses colors unless `NO_COLOR` is set or `TERM=dumb`. Redirected
+output stays plain. Commands and secret references appear without trailing punctuation.
+
+Restarts use only the selected host's dedicated identity. Unknown or changed
+host keys fail closed. SSH config files and shared connections are disabled.
+Each request makes one SSH invocation, with a 10-second connection timeout and a
+60-second SSH timeout. Concurrent setup/restart commands sharing a configuration
+directory are rejected. A disconnect or timeout returns an error because the
+restart may already have started. Check the target before retrying. Such requests
+are not recorded as successful in the host list.
+
+Validate the first restart with local access available. Check that the target
+reaches the login window, reconnect using a normal SSH key, and inspect
+`gitlab-runner` and each herdofmacs job. The LaunchAgents run in the user's GUI domain.
+Check that the user has logged in after disk unlock. A compromised target can observe credentials
+delivered to it. Review any session-recording policy beyond sudo's I/O logging.
+
+### FileVault recovery alternatives
+
+| Approach | Use | Requirements |
+| --- | --- | --- |
+| `herd reboot --machine NAME` | One planned restart | Running target, dedicated key, exact sudoers rule, account password from a terminal or vault |
+| Apple's FileVault-over-SSH | Manually unlock a Mac already at FileVault after a restart | Apple silicon, macOS 26+, Remote Login enabled before restart, working preboot network, account password |
+| `fv-ssh-unlock` controller | Automatically recover configured Macs after restart or power events | Separate available controller, pinned host keys, credential store and persistent attempt state |
+
+Apple's [Remote Login guide](https://support.apple.com/en-ie/guide/mac-help/mchlp1398/mac)
+and [SSH/FileVault manual](https://github.com/apple-oss-distributions/OpenSSH/blob/main/apple_ssh_and_filevault.7)
+describe the preboot path. Authentication unlocks the data volume, then SSH
+disconnects while macOS starts services. The target's regular `authorized_keys`
+and SSH configuration are on the locked data volume and unavailable during that
+phase. A controller needs network access that works before the target's
+user-installed VPN services start.
+
+The [fv-ssh-unlock SSH implementation](https://github.com/shoon/fv-ssh-unlock/blob/23d70b5bf24bf90e1c21df4799d561bb713f766f/pkg/fvcore/ssh_analyzer.go)
+uses Go's SSH library to verify host keys and answer one hidden `Password:`
+challenge. Its [daemon](https://github.com/shoon/fv-ssh-unlock/blob/23d70b5bf24bf90e1c21df4799d561bb713f766f/cmd/fv-ssh-unlock/daemon.go)
+combines password-free probes with per-device automatic-unlock policy. It
+requires the complete FileVault banner and saves an attempt marker before
+retrieving credentials. After submission it checks for normal SSH using a
+public key; failure latches prevent repeated password attempts. The TUI and
+local Unix-socket API are separate from the unlock transport.
+
+A Swift power-loss controller would be a program on another available computer
+that detects a Mac waiting at FileVault after power returns, submits its password
+over SSH and checks that macOS has booted. It would still need those identity
+checks and persistent attempt limits. A scheduled loop that blindly submits passwords
+would lose those protections. The one-shot restart client needs no daemon,
+dashboard or new dependency. For manual preboot recovery, Apple's SSH support
+already supplies the transport. See `man fdesetup` for authenticated-restart
+behavior and its temporary retention of a disk unlock key.
+
+## Configure
+
+| File | Purpose |
+|---|---|
+| `~/.config/herdofmacs/config.yaml` | Settings; starts as a copy of [`config.example.yaml`](config.example.yaml) |
+| `~/.config/dotsecenv/config` | dotsecenv identity and encrypted vault locations |
+| dotsecenv vault | Encrypted `herdofmacs::TELEGRAM_TOKEN` and `herdofmacs::TELEGRAM_CHAT_ID` |
+
+`herd config check` validates the YAML and exits nonzero when an explicit
+`update.tools` list excludes marketplace updates. `herd config repair`
+adds the missing marketplace steps and saves the original file beside the
+configuration as `config.yaml.bak-<id>`. It preserves existing settings,
+including unknown keys, and regenerates YAML formatting without comments.
+An absent configuration is created from the example. Neither command needs
+sudo or vault access.
+
+Secret lookups invoke dotsecenv directly with `--no-pinentry`, capture decrypted
+stdout in a bounded memory buffer, and discard child diagnostics. The CLI does not
+read a `.secenv` shell plugin, plaintext secrets file, or exported Telegram values.
+Credentials are not written to logs, temporary files, plists, or child environments.
+Help, tests, installer plans, database queries, and `--no-notify` need no vault.
+
+`telegram.token_secret` and `telegram.chat_id_secret` select different vault keys.
+`telegram.dotsecenv_config`, optional `telegram.dotsecenv_vault`, and
+`telegram.gpg_home` select the config, vault and keyring. Paths must be absolute
+or start with `~/`; see [config.example.yaml](config.example.yaml). Defaults are
+`~/.config/dotsecenv/config` and `~/.gnupg`, explicitly passed on every lookup so
+launchd and terminal commands agree. If your shell uses `DOTSECENV_CONFIG`, XDG
+paths or `GNUPGHOME` overrides, set the same paths in `config.yaml`. With no
+explicit vault, dotsecenv's configured first-matching-vault order applies; use
+absolute vault paths inside that config for unattended jobs.
+
+### ntfy push for a phone widget
+
+Set `ntfy.topic` in `config.yaml` to send CPU readings to
+[ntfy.sh](https://ntfy.sh) about every 10 minutes. Without an `ntfy` section
+the feature is off. The next health check picks up the change.
+
+```yaml
+ntfy:
+  topic: <name>   # 1 to 64 characters from A-Z a-z 0-9 _ -
+```
+
+Anyone who knows the topic can read it and send to it. Pick a long random
+name, treat it like a password and do not commit it.
+
+Each message body is one line of JSON: the reading time in epoch seconds, the
+hottest CPU die sensor in °C and the busy CPU percentage. A value that is not
+available is `null`.
+
+```json
+{"t":1766345929,"temp":28.2,"cpu":8.4}
+```
+
+A failed push goes to `/tmp/herdofmacs-healthcheck.err`, and the next check
+tries again. `--no-notify` and `SKIP_TELEGRAM=1` also stop the push.
+
+### Updates
+
+`update.tools` lists the topgrade steps to run (`topgrade --only`); names
+are under `--only` in `topgrade --help`. [`topgrade.toml`](topgrade.toml)
+always disables `system` (OS updates are left to macOS), `pip3` and
+`tailscale` (its update needs sudo; Tailscale updates itself).
+
+The example enables `claude_code_plugins` to refresh Claude Code
+marketplaces and update installed plugins. It also enables `custom_commands`
+to run `codex plugin marketplace upgrade`, which requires Codex on `PATH`.
+The same step upgrades [worktrees](https://github.com/MihaiBojin/worktrees) and
+its zsh plugin if the plugin is cloned at `~/.local/share/worktrees/main`.
+Update runs warn in their logs and notifications when a nonempty `update.tools`
+list excludes either step. Run `herd config repair` to enable the missing
+steps. `herd install` performs the same repair. An absent or empty tools
+list permits all detected steps and needs no repair. Dry runs leave the
+configuration unchanged. Marketplace steps appear in the update summary and
+respect `--dry-run`.
+
+`update.restart` restarts jobs after an update when the output of their
+`check` command changed, e.g. a daemon after its binary was upgraded. A
+`label` is restarted with `launchctl kickstart -k`; a `command` runs
+instead, for jobs kickstart can't restart (like a launcher that only
+supervises a tmux session):
+
+```yaml
+update:
+  restart:
+    - label: com.example.daemon
+      check: example --version
+    - command: tmux kill-session -t example
+      check: example --version
+```
+
+With `update.self_update: true`, each run also fast-forwards this checkout
+(clean, on the default branch only) and reinstalls when new commits arrive.
+
+After a successful upgrade, the updater checks Claude, ChatGPT (Codex) and HerdOfMacs
+if they were running when topgrade started. When the installed version or
+build changes, the updater requests a normal quit and waits up to 15 seconds
+for the original process to exit. It reopens the same app in the background,
+including when the installer already closed it. It reports a failed
+restart if the app refuses to quit or stays open. It never forces a quit.
+Dry runs skip desktop restarts.
+
+[ChatGPT includes Chat, Work and Codex](https://help.openai.com/en/articles/20001276-moving-to-the-new-chatgpt-desktop-app).
+They restart together. The app controls which windows and tasks resume.
+
+## Telegram
+
+### Setup
+
+1. Install [dotsecenv](https://dotsecenv.com/tutorials/installation/) and GnuPG
+   (integration tested with dotsecenv **v0.11.1**):
+
+   ```bash
+   make deps   # or: brew install gnupg dotsecenv/tap/dotsecenv
+   ```
+
+2. Use your existing dotsecenv identity/vault. For a new setup, follow
+   [First Secret](https://dotsecenv.com/tutorials/first-secret/): create or import
+   a GPG identity, initialize config and vault, then log in by fingerprint.
+   A personal vault can be initialized explicitly:
+
+   ```bash
+   dotsecenv init config -v "$HOME/.local/share/dotsecenv/vault"
+   dotsecenv init vault -v "$HOME/.local/share/dotsecenv/vault"
+   dotsecenv login YOUR_GPG_FINGERPRINT
+   ```
+
+   You manage the keys and GPG cache policy. `herd` never stores passphrases.
+
+3. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`). Obtain the
+   intended chat's numeric ID from your existing setup or Telegram's
+   [getUpdates API](https://core.telegram.org/bots/api#getupdates) after sending
+   the bot a message and before starting its polling loop. Keep the bot token
+   out of shell command arguments and history. Store both values using stdin:
+
+   ```bash
+   dotsecenv secret store herdofmacs::TELEGRAM_TOKEN
+   dotsecenv secret store herdofmacs::TELEGRAM_CHAT_ID
+   ```
+
+   Run each command separately, paste the value, then end input with Ctrl-D.
+   Values entered as stdin are not shell commands; be mindful of terminal echo
+   and scrollback. Do not put literal values into an `echo ...` command.
+   Use the same paths and secret names as in `config.yaml`.
+
+4. Check unattended access and install:
+
+   ```bash
+   make credentials-check
+   make install
+   ```
+
+   The check reads and validates both values without printing them or contacting
+   Telegram. Successful decryption does not prove the token is accepted by
+   Telegram or that the chat ID belongs to you; verify delivery on the target Mac.
+
+### GPG availability and rotation
+
+Every lookup disables pinentry and has a 15-second timeout. A locked key, missing
+secret, access denial, or integrity failure blocks the read. The installer checks
+credentials before changing jobs. A dry run skips the vault. There is no
+plaintext fallback.
+
+For a passphrase-protected key, unlock it in your terminal before starting jobs:
+
+```bash
+dotsecenv secret get herdofmacs::TELEGRAM_TOKEN >/dev/null
+dotsecenv secret get herdofmacs::TELEGRAM_CHAT_ID >/dev/null
+make credentials-check
+```
+
+Use the same config and keyring as `herd`. GPG cache expiry or a reboot can make
+later scheduled jobs fail until the key is available again. Choose an unattended
+key-access policy appropriate for this Mac. `herd` leaves passphrases and GPG
+cache settings alone. See dotsecenv's
+[GPG agent guide](https://dotsecenv.com/guides/gpg-agent/). The running bot keeps
+its loaded credentials in memory. The health job saves readings before it
+loads credentials for a notification. Compaction requires no credentials.
+
+To rotate a token, revoke it with BotFather and store the new token for the
+same bot with `dotsecenv secret store` as in [Setup](#setup). Finish any changes
+to the allowed chat ID or the Telegram references in `config.yaml` first.
+Then check both secrets and ask the running LaunchAgent to reload them.
+
+```bash
+herd credentials check &&
+  launchctl kill SIGHUP "gui/$(id -u)/com.herdofmacs.bot"
+```
+
+Use the same commands for a chat ID or reference change alone. The bot finishes
+the current poll or command, reads both secrets again and checks the token with
+[Telegram](https://core.telegram.org/bots/api#getme). It switches both values
+together before handling the next update and keeps its place in the queue.
+
+Check `/tmp/herdofmacs-bot.err` for `Reloaded Telegram credentials.` and send
+`/help` in the intended chat. If the reload fails, the previous chat stays
+authorized. A revoked token stays unusable. Fix the issue and repeat the commands.
+
+After validating a migration, remove obsolete `~/.config/herdofmacs/secrets`,
+`~/.config/healthcheck-secrets`, and Telegram exports yourself. The installer
+neither copies nor deletes these files. Encryption protects the stored vault;
+it does not protect against root, a compromised running process, or another
+process able to use your unlocked GPG agent.
+
+### Start and shutdown messages
+
+The bot sends one message after each boot. It says when the Mac started and
+whether the previous session ended in a clean shutdown, which it reads from the
+records behind `last reboot shutdown`. A boot without a shutdown record means
+power loss, a crash or a forced power-off.
+
+When macOS stops the bot for a shutdown or restart, it tries to send a message
+first. The network can already be down by then.
+
+The bot also reports its own restarts, for example after an update:
+
+| Message | When |
+|---|---|
+| ▶️ started | First run after installation |
+| ⏸️ pausing | launchd stops the bot for a restart, an install or a logout |
+| ▶️ back | The bot answers again, with how long it was away. A warning is added if it crashed or was killed |
+| ⏹️ stopping | `telegram.enabled` is `false` and `herd install` removes the bot |
+
+Messages you send during a pause wait in Telegram until the bot is back. A
+command that is running when the bot stops is interrupted. Stopping the job by
+hand with `launchctl bootout` also says "pausing", because launchd gives no
+reason. A bot that keeps crashing sends at most one warning every 10 minutes.
+
+The bot is a LaunchAgent, so the start message waits for a graphical login.
+Unlocking FileVault over SSH is not enough.
+
+### Defining the commands
+
+You don't need to define commands by hand. Every time the bot starts it
+registers its command list with Telegram (`setMyCommands`), which fills in
+the `/` menu in the chat. `/help` is generated from the same list, so the
+two always match.
+
+To set the menu through BotFather instead, for example before the bot has
+ever run: send `/setcommands` to @BotFather, pick your bot and paste the
+output of:
+
+```bash
+herd bot --print-commands
+```
+
+BotFather expects one `command - description` line per command, with no
+leading slash. The current list:
+
+```text
+status - Health now, 24-hour percentiles and sign-ins
+detail - Sensor readings, power use and network addresses
+history - [N] — Last N checks and 24-hour percentiles (default 5, max 20)
+cpu - CPU and load trends over 24 hours
+load - 1m, 5m and 60m load with 24-hour trends
+memory - Memory and swap trends over 24 hours
+swap - Swap usage in MiB over 24 hours
+thermal - Temperature and power trends over 24 hours
+update - Update software now and report the result when done
+update_log - Progress or result of the last update
+outdated - List available updates without installing them
+new_session_claude - [<owner>/<repo>] [name] — Start Claude Code in a trusted folder
+new_session_codex - [<owner>/<repo>] [name] — Start Codex in a trusted folder
+list_sessions - List running Claude and Codex sessions
+kill_session - [name] — End a Claude or Codex session; with no name, pick one
+list_directories - Trusted folders in ~/git you can start a session in
+help - List all commands
+```
+
+The menu only shows command names; arguments go after the command, e.g.
+`/history 10` or `/new_session_claude herdofmacs/herdofmacs fix-alerts`.
+Telegram only allows letters, digits and underscores in command names, so
+the menu uses underscores; typing `/new-session-claude` works too (the bot
+treats `-` and `_` the same and ignores case). New commands are added to
+`BotCommand.all` and `CommandDispatcher` in
+[`Bot.swift`](Sources/HerdOfMacsCore/Bot.swift), plus this command list.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `/status` | Health and load, latest readings beside 24-hour percentiles, estimated chip energy and [sign-ins](#sign-ins) |
+| `/detail` | Current readings by category, short-term means, 24-hour percentiles, network addresses and sign-ins |
+| `/history [N]` | Recent checks with load and the same percentile table as `/status` (default 5, maximum 20) |
+| `/load` | Latest 1m, 5m and 60m load beside the core count, with a 24-hour chart for each |
+| `/cpu`, `/memory`, `/swap`, `/thermal` | Charts of hourly averages for the last 24 hours |
+| `/update` | Starts the `update` launchd job and sends the result when it finishes |
+| `/update_log` | Live tail of a running update, or the last run's per-step summary |
+| `/outdated` | What brew, mise, rustup and macOS would update; installs nothing |
+| `/new_session_claude [<owner>/<repo>] [name]` | Starts Claude Code or shows a picker for trusted folders |
+| `/new_session_codex [<owner>/<repo>] [name]` | Starts Codex or shows a picker for trusted folders |
+| `/list_sessions` | Lists running Claude and Codex sessions |
+| `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
+| `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
+| `/help` | Lists all commands |
+
+The bot only answers messages from `TELEGRAM_CHAT_ID`. Health reports use
+[HTML formatting](https://core.telegram.org/bots/api#html-style) with
+monospaced tables, which every Telegram app can show. A wide table is turned
+sideways when that makes it narrower. The bot sends plain text for other
+replies, oversized reports and reports Telegram rejects with HTTP 400 or 404.
+
+While a command runs, the chat shows "typing…". Commands that take more
+than a few seconds (`/new_session_claude`, `/new_session_codex`, `/outdated`) first reply with
+a ⏳ message and send the result when it's ready; bad input is answered
+straight away. `/update` replies at once and the updater reports when the
+run finishes.
+
+### Reading the health reports
+
+`/status` and `/detail` use the latest check if it is at most two minutes
+old. Otherwise they take a fresh reading without adding it to the history.
+The Mac supplies the 1-minute and 5-minute load averages. The 60-minute
+mean uses the stored 1-minute readings in the hour ending at each check.
+`/load` and `herd load` show the time of the latest stored check.
+
+`/detail` shows the current reading and the mean of stored readings in
+the preceding 1, 5 and 60 minutes. The p50, p90 and p99 rows show the
+nearest-rank percentiles of available readings over the last 24 hours.
+Reports round temperatures down to whole degrees Celsius after calculating
+statistics. Core counts and total RAM use whole numbers.
+
+CPU shows busy time. The E and P columns show efficiency and performance
+cores. When per-core readings are available, `herd` averages busy time
+across cores in each group and weights each frequency by its active time.
+Memory shows active pages converted to GiB using the Mac's page size.
+Swap usage triggers a warning at 8 GiB and a critical alert at 16 GiB.
+
+The chip estimate multiplies mean combined power in watts by 24 hours.
+The sample count shows how much data supports the estimate. Gaps can skew
+the result. The estimate excludes power used by the rest of the Mac.
+
+Each chart runs from oldest to newest. One bar represents the mean of one
+hour. A dot marks an hour with no data. Telegram shows the metric in italics
+and the lowest and highest hourly means in bold. Use `/swap` for swap usage
+alone or `/memory` to see it alongside RAM usage.
+
+At 03:15 local time, `herd compact` summarizes complete days older than
+seven days. Each transaction writes that day's statistics to `health_daily`
+and deletes its raw `health_checks` rows. Each numeric sensor has a count,
+mean and percentiles. Text values have counts.
+Temperature spikes and upgrade logs have separate histories.
+
+### Claude and Codex sessions
+
+`/new_session_claude` and `/new_session_codex` start detached tmux sessions
+(`claude-<name>` or `codex-<name>`) with Remote Control on by default.
+Set `remote_control.enabled` to `false` in `config.yaml` to block new
+sessions. You can still list and end existing sessions.
+
+- **From the terminal:** `herd new-session --agent claude ~/any/folder [name]`
+  accepts any directory on this Mac. Without a directory it lists the folders that
+  agent already trusts, wherever they are, and asks for one. In a folder the agent
+  does not trust yet, the session waits at the agent's own prompt: run the
+  `tmux attach` command that `herd` prints and answer it there. That first session
+  runs without a worktree, because `claude --worktree` refuses untrusted folders.
+- **Folder in Telegram:** tap the command in Telegram's menu (it sends no folder) and
+  the bot replies with a button for each folder the agent trusts; tap one to
+  start. Or type `<owner>/<repo>`, matched ignoring case
+  (`HerdOfMacs/herdofmacs` works), or a deeper path such as
+  `MihaiBojin/website/docs`. It can be any folder, not only a git repo.
+  `/list_directories` shows the trusted folders per agent, marking those
+  that aren't git repos.
+- **Trust:** Telegram only starts a session in a folder the agent already trusts.
+  Claude and Codex both trust exact folders: trusting `~/git` or
+  `~/git/<owner>` doesn't cover the repos inside it, and
+  `claude --worktree` refuses an untrusted folder outright. To add one, run
+  `claude` or `codex` in it once on the Mac and accept the prompt. The bot
+  reads the agents' own records (`~/.claude.json`, `~/.codex/config.toml`)
+  and never answers a trust prompt; an untrusted folder is refused before
+  anything starts.
+- **Name:** optional; letters, digits, `-` and `_` (tmux rewrites `.` and
+  `:`). Without one you get `<folder>-<MMDD-HHMMSS>`. Names are unique
+  across Claude and Codex, so `/kill_session <name>` always knows which to end.
+- **Worktrees:** with `remote_control.worktree: always` (the default) each
+  session in a git repo gets its own worktree; `named` only when you pass a
+  name; `never` runs in the folder itself. Folders that aren't git repos
+  always run in place, and the reply says so.
+- **Claude** runs `claude [--worktree <name>] --rc <name>`. The bot
+  includes the session link when Claude prints one.
+- **Codex** requires a running app-server with Remote Control connected.
+  The bot finds the socket with `codex app-server daemon version`,
+  checks the connection through that socket and starts
+  `codex --remote unix://<socket-path> -C <folder> [--worktree]`.
+  If either check fails, the bot refuses the launch. Codex manages its
+  own daemon. The bot never starts or restarts it.
+- **Pairing** a phone with the Codex app happens on the Mac: run
+  `codex remote-control pair` and enter the short-lived code in the app. The
+  bot does not send pairing codes, because anyone who can read the chat could
+  use them.
+- If a session started from Telegram still stops at a trust or login prompt (say,
+  a trust record is stale), the bot ends it and reports the prompt.
+- Sessions use each agent's default permission and approval modes.
+  The bot never passes `--permission-mode`, `--dangerously-*` or
+  `--ask-for-approval never`. `remote_control.max_sessions` caps how many
+  run at once (both agents together).
+- **macOS permissions:** a session `herd` starts has none of HerdOfMacs's permissions,
+  and none of Terminal's. macOS treats `claude` or `codex` as its own app and shows
+  any request on the Mac's screen, not on your phone. If a tmux server was already
+  running, the session gets that server's permissions instead.
+- `claude --worktree --tmux` isn't used because it tries to attach a
+  terminal, which the bot (a launchd job) doesn't have.
+
+Session, folder and restart pickers show eight choices per page, with Previous/Next
+buttons when needed. `/kill_session claude/name` or `/kill_session codex/name`
+can target an agent explicitly; `/kill_session name` still works.
+
+### Sign-ins
+
+The Sign-ins table on `/status` and `/detail` marks valid sign-ins and keys
+with ✅. A ⚠️ flags a renewal window or an unavailable check. A 🔴 marks an
+expired sign-in or key, or a signed-out agent.
+Claude gets a ⚠️ when the earliest possible end is six calendar days away
+or sooner. Run `claude auth login` on the Mac to renew it.
+
+Codex reports its login method. For ChatGPT, `/detail` also shows the last
+renewal and the access token's expiry when available. Codex can renew
+that token automatically. Neither report includes account IDs, emails
+or keys.
+
+The Telegram row shows when the GPG key used by dotsecenv expires.
+The health check warns when fewer than 30 days remain.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Package.swift`, `Package.resolved` | Swift package and pinned YAML dependency |
+| `Sources/HerdOfMacsCore/` | Native jobs, bot, sessions, config, SQLite, HTTP and installation |
+| `Sources/herd/` | CLI executable entry point |
+| `Sources/CProcess/` | Small POSIX process-group/timeout adapter |
+| `Tests/HerdOfMacsCoreTests/` | Isolated tests with temporary state and fake external tools/HTTP |
+| `Makefile`, `install.sh` | Build/run targets and installation bootstrap |
+| `Sources/HerdOfMacs/`, `app/` | Menu bar app, its icons and `Info.plist`, and the Homebrew cask template |
+| `scripts/` | Compatibility wrappers, app build and signing; no monitoring or bot logic |
+| `launchd/` | Templates rendered to `~/Library/LaunchAgents/com.herdofmacs.*.plist`, invoking the CLI directly |
+| `topgrade.toml` | topgrade config, also linked to `~/.config/topgrade.toml` |
+
+Data lives in `~/.local/share/herdofmacs/` (`herdofmacs.db`, update logs,
+bot offset, last announced boot, last ntfy push). Agent logs go to `/tmp/herdofmacs-<name>.log` and `.err`.
+
+## License
+
+[Apache License 2.0](LICENSE)

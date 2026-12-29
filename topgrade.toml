@@ -1,0 +1,35 @@
+# Topgrade config owned by herdofmacs. `herd update` passes it with
+# --config, and `herd install` links it to ~/.config/topgrade.toml so manual
+# `topgrade` runs behave the same. Which steps run comes from
+# update.tools in config.yaml (--only); the headless flags (--yes,
+# --no-ask-retry, ...) are added by the Swift updater.
+# Full reference: `topgrade --config-reference`.
+
+[misc]
+# Never run these, even when update.tools is empty:
+# system: `softwareupdate --install --all` needs root and may reboot a
+#         machine meant to run 24/7; leave OS updates to macOS automatic
+#         updates.
+# pip3:   only upgrades pip for Apple's /usr/bin/python3.
+# tailscale: `sudo tailscale update` cannot prompt for a password
+#         without a TTY; let Tailscale update itself instead
+#         (`tailscale set --auto-update`).
+disable = ["system", "pip3", "tailscale"]
+
+# Same as --yes, so manual runs match the headless updater: topgrade
+# then passes --yes to steps that would prompt (e.g. `mise prune`),
+# which otherwise fail when run without a TTY.
+assume_yes = true
+
+# brew cleanup, mise prune and friends after upgrading
+cleanup = true
+
+[commands]
+"Codex marketplaces" = "codex plugin marketplace upgrade"
+# The worktrees zsh plugin is a clone that should match the gw command, so both
+# move together. Does nothing on Macs without the clone.
+"worktrees" = "[ ! -d ~/.local/share/worktrees/main ] || { uv tool upgrade git-worktrees && git -C ~/.local/share/worktrees/main pull --ff-only; }"
+
+[brew]
+# Remove dependencies nothing needs any more
+autoremove = true

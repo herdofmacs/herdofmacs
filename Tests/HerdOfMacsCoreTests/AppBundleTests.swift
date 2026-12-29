@@ -1,0 +1,153 @@
+import XCTest
+@testable import HerdOfMacsCore
+
+final class AppBundleTests: TemporaryTest {
+    private var app: URL { directory.appendingPathComponent("Applications/HerdOfMacs.app") }
+    private var program: URL { app.appendingPathComponent("Contents/Helpers/herd") }
+    private var localBin: URL { directory.appendingPathComponent(".local/bin") }
+    private var brewBin: URL { directory.appendingPathComponent("homebrew/bin") }
+    private let fm = FileManager.default
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let resources = app.appendingPathComponent("Contents/Resources")
+        for folder in [resources, program.deletingLastPathComponent(), localBin, brewBin] {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for name in ["config.example.yaml", "topgrade.toml", "launchd"] {
+            try fm.copyItem(at: repository.appendingPathComponent(name), to: resources.appendingPathComponent(name))
+        }
+        try fm.copyItem(at: repository.appendingPathComponent(".build/debug/herd"), to: program)
+        try setVersion("1.0.0")
+        paths = try Paths(environment: ["HOME": directory.path], repository: resources)
+    }
+    private func setVersion(_ version: String) throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .xml, options: 0)
+        try data.write(to: app.appendingPathComponent("Contents/Info.plist"))
+    }
+    private func link(_ link: URL, to destination: URL) throws { try fm.createSymbolicLink(at: link, withDestinationURL: destination) }
+    private func target(_ name: String) -> String? { try? fm.destinationOfSymbolicLink(atPath: localBin.appendingPathComponent(name).path) }
+    private func install() throws {
+        var installer = Installer(paths: paths, settings: try Settings.parse("telegram: {enabled: false}"), runner: RecordingRunner(),
+                                  validatePlatform: {}, checkCredentials: { _, _ in })
+        installer.homebrewBin = brewBin
+        try installer.run()
+    }
+
+    func testLinkedCommandUsesTheAppEvenWhenACheckoutIsNamed() throws {
+        try link(brewBin.appendingPathComponent("herdofmacs"), to: program)
+        try fm.removeItem(at: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
+        try atomicWrite("machine_name: From the app\n", to: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
+        let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
+            Invocation(executable: brewBin.appendingPathComponent("herdofmacs").path, arguments: ["config", "repair"], directory: directory, timeout: 5))
+        XCTAssertTrue(result.succeeded, result.output)
+        XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the app\n")
+    }
+    func testJobsRunTheProgramInsideTheAppAndHomebrewOwnsTheCommand() throws {
+        try link(brewBin.appendingPathComponent("herd"), to: program)
+        try link(localBin.appendingPathComponent("herd"), to: repository.appendingPathComponent("bin/herd"))
+        try link(localBin.appendingPathComponent("herd-bot"), to: repository.appendingPathComponent("bin/herd"))
+        try link(localBin.appendingPathComponent("apple-temps"), to: URL(fileURLWithPath: "/somewhere/else"))
+        try install()
+        XCTAssertNil(target("herd"))
+        XCTAssertNil(target("herd-bot"))
+        XCTAssertEqual(target("apple-temps"), "/somewhere/else")
+        let data = try Data(contentsOf: directory.appendingPathComponent("Library/LaunchAgents/com.herdofmacs.update.plist"))
+        let plist = try XCTUnwrap(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertEqual(plist["ProgramArguments"] as? [String], [program.path, "update"])
+        XCTAssertEqual(plist["AssociatedBundleIdentifiers"] as? String, "com.herdofmacs.app")
+    }
+    func testAppWithoutHomebrewLinksTheCommandItself() throws {
+        try install()
+        XCTAssertEqual(target("herd"), program.path)
+    }
+    func testUpdateRestartsJobsOnlyWhenTheAppChanged() async throws {
+        let settings = try Settings.parse("update: {self_update: true}")
+        for upgraded in [false, true] {
+            let runner = RecordingRunner()
+            runner.respond = { call in
+                if call.executable == "topgrade", upgraded { try self.setVersion("1.1.0") }
+                return ProcessResult(status: 0, output: "")
+            }
+            _ = try await Updater(paths: paths, settings: settings, runner: runner, messenger: RecordingMessenger()).run()
+            let installs = runner.calls.filter { $0.executable == program.path && $0.arguments.first == "install" }.map(\.arguments)
+            XCTAssertEqual(installs, upgraded ? [["install", "--from-update"]] : [])
+            XCTAssertFalse(runner.calls.contains { $0.executable == "git" })
+        }
+    }
+    func testUpgradeWaitsForARunningUpdateThenReinstalls() async throws {
+        let runner = RecordingRunner()
+        runner.respond = { call in
+            if call.arguments.first == "upgrade" { try self.setVersion("1.1.0") }
+            return ProcessResult(status: 0, output: "")
+        }
+        var lock: JobLock? = try JobLock(paths.data.appendingPathComponent("update.lock"))
+        let updater = Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: RecordingMessenger())
+        let upgrade = Task { try await updater.upgradeApp(poll: 0.05) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(runner.calls.isEmpty)
+        withExtendedLifetime(lock) {}
+        lock = nil
+        let result = try await upgrade.value
+        XCTAssertEqual(result, "herdofmacs: now 1.1.0, reinstalled")
+        XCTAssertEqual(runner.calls.map(\.arguments), [["update"], ["upgrade", "--cask", "herdofmacs"], ["install", "--from-update"]])
+        let unchanged = try await updater.upgradeApp()
+        XCTAssertTrue(unchanged.contains("no newer version"))
+    }
+    func testUpdateRecordsAppManagementForStatus() async throws {
+        let management = AppManagement(paths: paths, runner: RecordingRunner())
+        XCTAssertNil(management.status())
+        for (answer, expected) in [("granted\n", "🟢 On"), ("denied\n", "🟠 Off")] {
+            let runner = RecordingRunner()
+            runner.respond = { ProcessResult(status: 0, output: $0.arguments.contains("--probe") ? answer : "") }
+            _ = try await Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: RecordingMessenger()).run()
+            XCTAssertEqual(runner.calls.first { $0.arguments.contains("--probe") }?.disclaim, true)
+            XCTAssertTrue(try XCTUnwrap(management.status()).hasPrefix(expected))
+        }
+    }
+    func testMissingAccessOpensSettingsAndACheckoutHasNone() throws {
+        let runner = RecordingRunner()
+        runner.respond = { ProcessResult(status: 0, output: $0.arguments.contains("--probe") ? "denied" : "") }
+        XCTAssertEqual(try AppManagement(paths: paths, runner: runner).request().access, .denied)
+        XCTAssertEqual(runner.calls.last?.executable, "open")
+        let checkout = try Paths(environment: ["HOME": directory.path], repository: repository)
+        XCTAssertThrowsError(try AppManagement(paths: checkout, runner: runner).check())
+    }
+    func testProbeLeavesNoFileBehind() throws {
+        let applications = directory.appendingPathComponent("Probe"), other = applications.appendingPathComponent("Other.app")
+        try fm.createDirectory(at: applications, withIntermediateDirectories: true)
+        XCTAssertEqual(AppManagement.probe(applications), .unknown)
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+        XCTAssertEqual(AppManagement.probe(applications), .granted)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: other.path), [])
+        #if os(macOS)
+        // An immutable folder fails with EPERM, as macOS does without App Management.
+        try fm.setAttributes([.immutable: true], ofItemAtPath: other.path)
+        defer { try? fm.setAttributes([.immutable: false], ofItemAtPath: other.path) }
+        XCTAssertEqual(AppManagement.probe(applications), .denied)
+        #endif
+    }
+    #if os(macOS)
+    func testDisclaimedChildIsResponsibleForItself() throws {
+        typealias Responsible = @convention(c) (pid_t) -> pid_t
+        let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"))
+        let responsible = unsafeBitCast(symbol, to: Responsible.self)
+        for disclaim in [true, false] {
+            let file = directory.appendingPathComponent("pid-\(disclaim)")
+            let finished = expectation(description: "child \(disclaim)")
+            Thread.detachNewThread {
+                _ = try? ProcessRunner().run(Invocation(executable: "/bin/sh", arguments: ["-c", "echo $$ > \"$1\"; sleep 1", "sh", file.path], disclaim: disclaim))
+                finished.fulfill()
+            }
+            var pid: pid_t = 0
+            for _ in 0..<50 where pid == 0 {
+                Thread.sleep(forTimeInterval: 0.02)
+                pid = pid_t(readText(file).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            }
+            XCTAssertGreaterThan(pid, 0)
+            XCTAssertEqual(responsible(pid) == pid, disclaim)
+            wait(for: [finished], timeout: 5)
+        }
+    }
+    #endif
+}

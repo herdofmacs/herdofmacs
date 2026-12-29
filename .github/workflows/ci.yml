@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift:
+    name: Swift (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Follow GitHub's latest stable macOS image; see AGENTS.md for sources.
+        os: [macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev shellcheck gnupg
+      - name: Install macOS lint tool
+        if: runner.os == 'macOS'
+        run: brew install shellcheck
+      - name: Toolchain
+        run: swift --version
+      - name: Record macOS runner image and architecture
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+      - name: Validate locked dependencies
+        run: swift package --force-resolved-versions resolve
+      - name: Install pinned dotsecenv for isolated vault integration tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          fixture_bin="$(mktemp -d "$RUNNER_TEMP/fixture-bin.XXXXXXXX")"
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/dotsecenv/dotsecenv/releases/download/v0.11.1/dotsecenv_0.11.1_Linux_x86_64.tar.gz \
+            --output "$fixture_bin/dotsecenv.tar.gz"
+          # Digest from the release's GPG-verified checksums.txt.
+          echo "165cf78b97ad456f00a4d4646fe27fc9a9666810d74794a5ca2bd0e9c5bfc897  $fixture_bin/dotsecenv.tar.gz" | sha256sum --check --strict
+          tar -xzf "$fixture_bin/dotsecenv.tar.gz" -C "$fixture_bin" dotsecenv
+          echo "HERDOFMACS_TEST_DOTSECENV=$fixture_bin/dotsecenv" >> "$GITHUB_ENV"
+      - name: Lint, test, release build and offline CLI smoke checks
+        run: make ci
+        env:
+          HERDOFMACS_CONFIG_DIR: ${{ runner.temp }}/herdofmacs-config
+          HERDOFMACS_DATA_DIR: ${{ runner.temp }}/herdofmacs-data
+          SKIP_TELEGRAM: '1'
+      - name: Verify generated files do not change the checkout
+        run: git diff --exit-code
+      - name: Compile Apple Silicon sensor implementation
+        if: runner.os == 'macOS'
+        run: make app VERSION=0.0.0
+      - name: Run the CLI from the app bundle, outside the checkout
+        if: runner.os == 'macOS'
+        working-directory: ${{ runner.temp }}
+        run: |
+          ln -s "$GITHUB_WORKSPACE/dist/HerdOfMacs.app/Contents/Helpers/herd" herdofmacs
+          env -u HERDOFMACS_DIR HOME="$RUNNER_TEMP/home" ./herdofmacs config repair

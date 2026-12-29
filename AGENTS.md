@@ -1,0 +1,153 @@
+# herdofmacs agent instructions
+
+Instructions for coding agents working in this repo. `CLAUDE.md` only
+imports this file (`@AGENTS.md`), so Claude Code and Codex read the same
+text: edit this file, not `CLAUDE.md`.
+
+Monitoring, alerting, updates and Telegram-controlled agent sessions for an
+Apple Silicon Mac. Application behavior lives in the Swift package; the
+shell files only bootstrap builds or forward old entry points.
+
+## Development
+
+- Swift 5.9+, macOS 13+; run `make ci` before committing.
+- `make build` produces `bin/herd` and the `apple-temps` alias.
+- `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`. `Paths.app` is
+  set when `herd` runs from it, and `Contents/Resources` replaces the checkout.
+- `Sources/HerdOfMacs` holds only the menu bar item and its window. Measuring, state and
+  upgrades live in the core behind `Monitor`, the only type the app uses. It is shared
+  through `package` access.
+- `make test` runs XCTest with temporary directories, fake process runners,
+  and intercepted HTTP. Never use real Telegram credentials, install jobs,
+  upgrade tools or start real agent sessions in tests.
+- Linux can compile and exercise the portable core. The macOS CI job also
+  compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
+- `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
+  `BotCommand.all` and `CommandDispatcher` own all bot and local commands.
+  Keep the menu, dispatcher, README and tests consistent. Telegram and the CLI
+  use the same names: underscores in Telegram, hyphens in `herd`. Starting a
+  session is the exception: `herd new-session --agent <agent>` requires the
+  agent, and Telegram has one `/new_session_<agent>` per entry in
+  `Sessions.agents`. Offer inline buttons for every value a Telegram user must
+  choose.
+- `Sources/CProcess` is a small POSIX adapter for process groups and timeout
+  cleanup; keep application logic in Swift. Do not add shell pipelines.
+
+## GitHub Actions runner guidance
+
+- Use `macos-latest` for this repository's macOS CI so it follows GitHub's
+  latest stable hosted image. Keep the explicit arm64 sensor build.
+- Verified 2026-11-15 against GitHub's [hosted-runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+  ([official source](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md))
+  and [runner image catalog](https://github.com/actions/runner-images#available-images):
+  `macos-latest` currently maps to macOS 26 arm64; `macos-26` is the explicit
+  version label. `macos-15` is supported but is not the latest image.
+- All GitHub Actions macOS 14 images retired on 2026-11-02. The later
+  Azure DevOps Intel extension does not apply to GitHub Actions; see the
+  [retirement announcement](https://github.com/actions/runner-images/issues/15226).
+  This repository's old job failed before any steps with
+  `The configuration 'macos-14-arm64-us-xl' is not supported`.
+- Recheck those live sources when changing runner labels. `-latest` means the
+  latest stable GitHub image, not necessarily the newest vendor OS or preview
+  toolchain. Alias migrations can be gradual; inspect the run's recorded OS,
+  architecture, Xcode and image version before claiming what actually ran.
+
+## Configuration and state
+
+- User settings: `~/.config/herdofmacs/config.yaml`, parsed with Yams into
+  validated typed settings. Machine-specific choices stay out of source.
+- Secrets: dotsecenv (tested with v0.11.1), read directly with `--no-pinentry`.
+  YAML holds references/paths only. No plaintext-file or exported-value fallback.
+  Exception: `ntfy.topic` sits in config.yaml by choice; treat it as a secret.
+  Never print values, log Telegram or ntfy URLs, persist decrypted output, or commit it.
+  `SecretProcess` captures bounded stdout in memory and discards stderr; never
+  use the file-backed `ProcessRunner` for credential reads. Keep GPG passphrases
+  and key/cache policy outside herdofmacs. `make credentials-check` prints no values.
+  Optional real-vault tests use HERDOFMACS_TEST_DOTSECENV and a disposable keyring;
+  their synthetic fixture passphrase is never a production default.
+  `herd reboot` without a saved reference reads its password from a hidden
+  terminal prompt into memory; unattended calls fail before SSH.
+- Paths support HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR and HERDOFMACS_DATA_DIR.
+- Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
+  bot_offset, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
+- SQLite uses bound parameters, busy timeouts and idempotent schema
+  migration. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
+  Bot queries open the database read-only. Reports round temperatures down
+  to whole degrees and show core counts and total RAM as integers. Render
+  other measurements with two decimals.
+- Keep file writes atomic and jobs mutually exclusive with JobLock.
+
+## External commands and installation
+
+- ProcessRunner passes argument arrays; never interpolate user input into
+  shell command text. Only explicitly configured update.restart command
+  and check strings use `/bin/bash -c`, preserving the user's existing API.
+  `herd reboot setup` sends a fixed `/bin/sh` script with a validated
+  public-key argument. This target installer uses only stock macOS tools;
+  its `lockf` lock must remain compatible with `JobLock`.
+- Child jobs run noninteractively with a timeout and isolated process group;
+  timeout/cancellation must terminate descendants. Interactive installer sudo
+  keeps the foreground terminal group. launchd operations use sudo -n.
+- `herd update` uses topgrade. Do not reimplement package managers.
+  Keep system, pip3 and tailscale (sudo without a TTY) disabled in
+  topgrade.toml, and assume_yes on so manual runs pass --yes like the
+  updater. Dry runs must not restart jobs or self-update. Persist failures
+  and return nonzero status.
+- Homebrew dependencies are listed in `Brewfile` and installed by `make deps`
+  (`brew trust` first for non-official tap formulae or casks).
+- `Installer` owns dependency checks, migrations, links, sudoers and plists.
+  Dry runs must not mutate user configuration, system settings or services.
+  Never stop a running updater during self-installation.
+- A `v*` tag in `herdofmacs/herdofmacs` runs `release.yml`: test and build, then
+  sign, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
+  the `release` environment; never run package code there. That environment and the
+  tap are managed in `herdofmacs/iac`.
+- Sign `herd` with the app's identifier, `com.herdofmacs.app`. Never list the launchd
+  jobs under the cask's `uninstall`: Homebrew runs it on upgrades, which would stop
+  the update job midway.
+- launchd labels are com.herdofmacs.<job>. Plist ProgramArguments
+  invoke `herd` directly. Preserve schedules, log paths and bot KeepAlive.
+- Bootstrap and forwarding shell scripts must stay compatible with Bash 3.2
+  and pass ShellCheck. Keep them free of application logic.
+
+## Telegram and sessions
+
+- Only dispatch messages from TELEGRAM_CHAT_ID. Normalize the exact command
+  word, including case, hyphens and @bot suffixes; validate argument counts.
+- Persist completion offsets before delivering replies so failed delivery
+  cannot replay completed admin commands. There is still a crash window
+  between an external side effect and its offset commit; no exactly-once claim.
+- Send plain text, split within Telegram's UTF-16 limit. SKIP_TELEGRAM=1
+  prints job messages; the live bot refuses that setting.
+- Phone-started sessions are a core feature: the bot starts, lists and ends
+  them, and the agents' own apps control them. The bot and the CLI share the
+  user's default tmux server; do not give the bot its own.
+- Never offer Mac restarts in Telegram. A Mac stopped at the FileVault screen
+  runs no bot, and unlocking it needs a computer.
+- Validate session names, resolve case-insensitive owner/repo paths and reject
+  traversal/symlink escapes. Preserve shared Claude/Codex session limits.
+- Claude runs `claude [--worktree name] --rc name`. Codex sessions
+  require a running app-server with Remote Control connected.
+  Use `--remote unix://<socket-path>` for the verified socket. Leave the
+  daemon lifecycle to Codex. With `remote_control.enabled: false`, refuse
+  new sessions. Never send Codex pairing codes to Telegram.
+- Start tmux with `disclaim: true`, so agents never get the app's macOS permissions.
+  It must fail when macOS lacks the call; never fall back to a normal start. Test App
+  Management only through `AppManagement.check()`, because a direct test answers for
+  the terminal that started `herd`.
+- Never add permission/approval bypass flags or accept trust/login prompts
+  automatically. Worktree policy comes from remote_control settings.
+- Telegram starts sessions only in folders the agent already trusts (read from
+  `~/.claude.json` / `~/.codex/config.toml`, exact folder match); offer and
+  list only those. `herd new-session` accepts any directory and leaves an
+  untrusted one waiting at the agent's prompt, for the user to attach and answer;
+  its picker offers only trusted folders. A Telegram session command without a folder replies with inline
+  buttons whose data is the command line (64-byte Telegram limit); taps go
+  through the same chat check and validation as typed commands.
+- Tests can override HERDOFMACS_CLAUDE_BIN, HERDOFMACS_CODEX_BIN and
+  HERDOFMACS_RC_STARTUP_WAIT. If testing real tmux mechanics, use a private
+  TMUX_TMPDIR and stub agents; never touch existing sessions.
+- Use exact tmux targets: =name for sessions, =name: for pane/option commands.
+- `/status` reports agent sign-ins (`SignIns`): `claude auth status --json/--text`,
+  `codex login status` and dates from Codex's auth.json. Output only dates and
+  the login method; never tokens, emails, account IDs or masked API keys.

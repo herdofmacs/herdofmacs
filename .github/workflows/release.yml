@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # The release environment exists only in the public repository.
+    if: github.repository == 'herdofmacs/herdofmacs'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift package --force-resolved-versions resolve
+      - run: make test
+      - run: make app VERSION="${GITHUB_REF_NAME#v}"
+      - run: ditto -c -k --keepParent dist/HerdOfMacs.app unsigned.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: unsigned.zip
+          retention-days: 1
+
+  # Holds the certificate, so it runs no package code: only the signing script.
+  sign:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+      - name: Sign, notarize and staple
+        id: sign
+        run: |
+          zip="HerdOfMacs-${GITHUB_REF_NAME#v}.zip"
+          ditto -x -k unsigned.zip dist
+          scripts/sign-app.sh dist/HerdOfMacs.app "$zip"
+          echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      - name: Publish the GitHub release
+        run: gh release create "$GITHUB_REF_NAME" "HerdOfMacs-${GITHUB_REF_NAME#v}.zip" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  cask:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: herdofmacs
+          repositories: homebrew-tap
+          permission-contents: write
+      # GitHub signs commits made through this API with an App token.
+      - name: Update the cask
+        run: |
+          file=repos/herdofmacs/homebrew-tap/contents/Casks/herdofmacs.rb
+          version="${GITHUB_REF_NAME#v}"
+          content="$(sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$SHA256/" app/herdofmacs.rb | base64 -w 0)"
+          previous="$(gh api "$file" --jq .sha 2>/dev/null)" || previous=
+          gh api -X PUT "$file" -f message="herdofmacs $version" -f content="$content" \
+            ${previous:+-f sha="$previous"} --jq .commit.html_url
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA256: ${{ needs.sign.outputs.sha256 }}

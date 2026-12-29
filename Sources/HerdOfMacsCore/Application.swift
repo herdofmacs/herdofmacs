@@ -1,0 +1,210 @@
+import Foundation
+import CProcess
+
+public enum Application {
+    public static let help = """
+    Usage: herd <command> [options]
+
+      temps                         Read Apple Silicon die temperatures as JSON
+      healthcheck [--no-notify]      Collect metrics, store a check, send alerts
+      compact                       Summarize whole days older than a week
+      status | detail | history [N] Read health reports
+      load                          Show 1m, 5m and 60m load and 24-hour trends
+      cpu | memory | swap | thermal Show hourly trends for the last 24 hours
+      tempwatch [--no-notify]        Sample temperatures and advance alert state
+      update [--dry-run] [--no-notify] Run topgrade, track results and restart jobs
+      update --app                  Upgrade only HerdOfMacs.app with Homebrew and restart it
+      config check                  Validate settings and report excluded marketplace steps
+      config repair                 Back up settings and enable missing marketplace steps
+      bot [--print-commands]        Run the authorized Telegram command loop
+      credentials check             Verify dotsecenv access without printing values
+      permissions                   Check whether macOS lets herd update other apps
+      reboot [--machine name] [--password-secret reference] [--dry-run]
+                                    Reboot another Mac past FileVault once; asks which if not given
+      reboot setup user@host [--password-secret [reference]] [--dry-run]
+                                    Deploy a restricted restart key over normal SSH
+                                    Prompt for an optional password to store, or read stdin
+      connect [user@]host           Open Screen Sharing to another Mac
+      new-session --agent claude|codex [directory] [name]
+                                    Start an agent session to control from its mobile app;
+                                    asks which trusted folder if no directory is given
+      list-sessions                 List running Claude and Codex sessions
+      kill-session [name]           End an agent session
+      list-directories              List the trusted folders Telegram can start a session in
+      outdated                      List available updates without installing them
+      update-log                    Show progress or result of the last update
+      command <name> [arguments]    Run a command as Telegram does (e.g. command update)
+      install [--dry-run] [--from-update] Install links, configuration and jobs
+      help                          Show this help
+
+    Telegram uses these names with underscores, e.g. /list_sessions. It has one
+    command per agent: /new_session_claude and /new_session_codex.
+
+    Configuration: ~/.config/herdofmacs/config.yaml; Telegram secrets in dotsecenv
+    Data: ~/.local/share/herdofmacs/herdofmacs.db
+    Overrides: HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR, HERDOFMACS_DATA_DIR
+    SKIP_TELEGRAM=1 prints notifications and stops ntfy pushes; it does not disable bot polling.
+    """
+    static func skipsNotifications(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        args.contains("--no-notify") || environment["SKIP_TELEGRAM"] == "1"
+    }
+    static func newSession(_ args: [String]) throws -> (agent: String, directory: String?, name: String?) {
+        let flag = args.firstIndex(of: "--agent") ?? args.endIndex
+        let rest = Array(args[..<flag] + args.dropFirst(flag + 2))
+        guard flag + 1 < args.count, Sessions.agents.contains(args[flag + 1]), rest.count <= 2, !rest.contains(where: { $0.hasPrefix("-") }) else {
+            throw VitalsError("Usage: herd new-session --agent \(Sessions.agents.joined(separator: "|")) [directory] [name]")
+        }
+        return (args[flag + 1], rest.first, rest.dropFirst().first)
+    }
+    static func rebootOptions(_ args: [String]) throws -> [String: String] {
+        var options: [String: String] = [:], rest = args[...]
+        while let flag = rest.popFirst() {
+            guard ["--machine", "--password-secret"].contains(flag), options[flag] == nil,
+                  let value = rest.popFirst(), !value.hasPrefix("--") else {
+                throw VitalsError("Usage: herd reboot [--machine name] [--password-secret reference] [--dry-run], or herd reboot setup user@host [--password-secret [reference]] [--dry-run]")
+            }
+            options[flag] = value
+        }
+        return options
+    }
+    public static func run(arguments: [String], executableName: String) async throws -> Int32 {
+        mv_install_signal_handlers()
+        var args = arguments
+        let aliases = ["herd-healthcheck": "healthcheck", "herd-compact": "compact", "herd-tempwatch": "tempwatch", "herd-update": "update", "herd-bot": "bot", "apple-temps": "temps"]
+        if let alias = aliases[executableName] { args.insert(alias, at: 0) }
+        if args.isEmpty || ["help", "--help", "-h"].contains(args[0]) { print(help); return 0 }
+        if args.count == 2 && args.last == "--help" { print(help); return 0 }
+        let name = ParsedCommand(args[0]).name
+        if name == "new_session" { args[0] = "new-session" }
+        // `herd update` does the work here; its bot command starts the update job.
+        // `herd new-session` takes any directory; the bot's commands take trusted projects.
+        let isBotCommand = BotCommand.all.contains { $0.name == name && name != "update" && !name.hasPrefix("new_session_") }
+        let command = isBotCommand ? "command" : args.removeFirst()
+        let allowed: [String: Set<String>] = ["temps": [], "compact": [], "healthcheck": ["--no-notify"], "tempwatch": ["--no-notify"],
+            "update": ["--dry-run", "--no-notify", "--app"], "bot": ["--print-commands"], "credentials": ["check"],
+            "install": ["--dry-run", "--from-update"], "config": ["check", "repair"], "permissions": ["--probe"]]
+        if !["command", "reboot", "connect", "new-session"].contains(command) {
+            guard let flags = allowed[command], args.allSatisfy({ flags.contains($0) }) else { throw VitalsError("Unknown command or option. Run herd help.") }
+        }
+        if command == "bot" && args.contains("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
+        if command == "temps" {
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+            print(String(decoding: try encoder.encode(TemperatureSample.read()), as: UTF8.self)); return 0
+        }
+        if command == "permissions" && args == ["--probe"] { print(AppManagement.probe().rawValue); return 0 }
+        let paths = try Paths()
+        if command == "permissions" {
+            try platformCheck()
+            let result = try AppManagement(paths: paths, runner: ProcessRunner()).request()
+            print(result.message)
+            return result.access == .denied ? 1 : 0
+        }
+        if command == "compact" {
+            let lock = try JobLock(paths.data.appendingPathComponent("compact.lock"))
+            defer { withExtendedLifetime(lock) {} }
+            try Database(paths.database).compact()
+            return 0
+        }
+        if command == "config" {
+            guard args == ["check"] || args == ["repair"] else { throw VitalsError("Usage: herd config check|repair") }
+            if args == ["repair"] { print(try Installer.repairConfiguration(paths)); return 0 }
+            let file = paths.config.appendingPathComponent("config.yaml")
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                throw VitalsError("Configuration not found: \(file.path). Run herd config repair to create it.")
+            }
+            if let warning = try Settings.load(paths).marketplaceWarning { throw VitalsError(warning) }
+            print("Configuration is valid and permits marketplace updates.")
+            return 0
+        }
+        let settings = try Settings.load(paths)
+        if command == "connect" {
+            guard args.count == 1 else { throw VitalsError("Usage: herd connect [user@]host") }
+            try platformCheck()
+            let url = try AuthRestart(paths: paths, settings: settings).screenSharingURL(args[0])
+            _ = try ProcessRunner().output("open", [url])
+            print("Opening \(url)"); return 0
+        }
+        if command == "reboot" {
+            let dryRun = args.last == "--dry-run"
+            if dryRun { args.removeLast() }
+            let runner = ProcessRunner()
+            if args.first == "setup", args.count == 2 || ((3...4).contains(args.count) && args[2] == "--password-secret") {
+                print(try AuthRestartSetup(paths: paths, settings: settings, runner: runner).run(
+                    destination: args[1], passwordSecret: args.count == 4 ? args[3] : nil,
+                    useHostSecret: args.count == 3, dryRun: dryRun))
+            } else {
+                let options = try rebootOptions(args)
+                print(try AuthRestart(paths: paths, settings: settings).run(
+                    host: options["--machine"], passwordSecret: options["--password-secret"], dryRun: dryRun))
+            }
+            return 0
+        }
+        let runner = ProcessRunner()
+        if command == "new-session" {
+            let request = try newSession(args)
+            try platformCheck()
+            let sessions = Sessions(paths: paths, settings: settings, runner: runner)
+            try sessions.requireRemoteControl()
+            let directory = try sessions.directory(request.directory ?? sessions.chooseDirectory(request.agent))
+            print(try await sessions.start(agent: request.agent, directory: directory, label: sessions.abbreviated(directory.path),
+                                           requestedName: request.name, attended: true, ack: { log($0) }))
+            return 0
+        }
+        if command == "credentials" {
+            guard args == ["check"] else { throw VitalsError("Usage: herd credentials check") }
+            _ = try Credentials.load(paths, settings: settings)
+            print("Telegram credentials are available through dotsecenv (no pinentry).")
+            return 0
+        }
+        if command == "install" {
+            try Installer(paths: paths, settings: settings, runner: runner, dryRun: args.contains("--dry-run"), fromUpdate: args.contains("--from-update")).run(); return 0
+        }
+        if command == "command" {
+            guard !args.isEmpty else { throw VitalsError("Specify a bot command; run herd command help") }
+            let parsed = ParsedCommand(args.joined(separator: " "))
+            if !["help", "history", "cpu", "load", "memory", "swap", "thermal", "update_log", "list_directories", "list_sessions"].contains(parsed.name) { try platformCheck() }
+            let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
+            print(try await dispatcher.reply(parsed, ack: { log($0) }).plain); return 0
+        }
+        try platformCheck()
+        if command == "bot" {
+            guard ProcessInfo.processInfo.environment["SKIP_TELEGRAM"] != "1" else { throw VitalsError("Unset SKIP_TELEGRAM to run the live bot; --print-commands is offline") }
+            guard settings.telegramEnabled else { throw VitalsError("Telegram is off: config.yaml sets telegram.enabled to false") }
+            signal(SIGHUP, mv_request_reload)
+            let telegram = try Telegram(Credentials.load(paths, settings: settings))
+            mv_watch_shutdown()
+            let power = PowerEvents(machineName: settings.machineName, stateFile: paths.data.appendingPathComponent("last_boot"),
+                                    telegramEnabled: { (try? Settings.load(paths).telegramEnabled) ?? true })
+            let bot = try BotLoop(transport: telegram, offsetFile: paths.data.appendingPathComponent("bot_offset"), power: power,
+                                  reload: { [session = telegram.session, botID = telegram.credentials.botID] in
+                try await Telegram.reloaded(paths, botID: botID, session: session)
+            }) { command, messenger in
+                // The bot is long-lived; changes to session/update settings
+                // should apply to the next command without restarting it.
+                let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.load(paths), runner: runner)
+                return try await dispatcher.reply(command, ack: messenger.send)
+            }
+            try await bot.run(); return 0
+        }
+        if command == "update" && args.contains("--app") {
+            guard args == ["--app"] else { throw VitalsError("Usage: herd update --app") }
+            print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: ConsoleMessenger(), desktopApps: DesktopApp.running).upgradeApp())
+            return 0
+        }
+        let skip = skipsNotifications(args)
+        if command == "healthcheck" {
+            let collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
+            let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)
+            print(report.text); return 0
+        }
+        let messenger: Messaging = skip ? ConsoleMessenger() : try Telegram.notifier(paths, settings: settings)
+        switch command {
+        case "tempwatch":
+            print(try await TemperatureWatcher(paths: paths, settings: settings, messenger: messenger).run(sample: TemperatureSample.read())); return 0
+        case "update":
+            let updater = Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running)
+            return try await updater.run(dryRun: args.contains("--dry-run"))
+        default: throw VitalsError("Unknown command")
+        }
+    }
+}

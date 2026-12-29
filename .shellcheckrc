@@ -1,0 +1,2 @@
+# The remaining shell files are Bash 3.2-compatible bootstrap/forwarding wrappers.
+shell=bash

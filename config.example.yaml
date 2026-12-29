@@ -1,0 +1,111 @@
+# herdofmacs reads ~/.config/herdofmacs/config.yaml
+#
+# Read at runtime by every herdofmacs job, so most edits apply on the next
+# run. Re-run install.sh after changing `features` or `update.schedule`.
+# Telegram values live in dotsecenv's encrypted vault. Only references go here.
+
+telegram:
+  # false runs the other jobs without Telegram: no bot, no secrets needed, and
+  # alerts go to the job logs. Re-run install.sh after changing it.
+  enabled: true
+  token_secret: herdofmacs::TELEGRAM_TOKEN
+  chat_id_secret: herdofmacs::TELEGRAM_CHAT_ID
+  # Explicit paths keep terminal and launchd lookups consistent.
+  dotsecenv_config: ~/.config/dotsecenv/config
+  gpg_home: ~/.gnupg
+  # Optional: restrict lookup to one vault; otherwise use the config's order.
+  # dotsecenv_vault: ~/.local/share/dotsecenv/vault
+
+# Name used in Telegram messages (default: the Mac's ComputerName)
+# machine_name: Mac Mini
+
+# Optional overrides for the machine that triggers remote restarts.
+# `herd reboot setup user@host [--password-secret [reference]]`
+# saves target accounts and optional references in authrestart-hosts.json.
+# Bare --password-secret uses authrestart::<HOST>, with uppercase DNS names
+# and hyphens changed to underscores. An explicit reference overrides that name.
+# Without a saved reference, restart asks for the password on the local terminal.
+# Setup stores its prompted or piped password under the explicit reference or authrestart::<HOST>.
+# `herd reboot --password-secret reference` overrides the saved choice for one restart.
+# The default vault follows HERDOFMACS_CONFIG_DIR when that override is set.
+# authrestart:
+#   dotsecenv_config: ~/.config/dotsecenv/config
+#   gpg_home: ~/.gnupg
+#   dotsecenv_vault: ~/.config/herdofmacs/vault
+
+# Optional: send the CPU temperature and load to an ntfy.sh topic about every
+# 10 minutes, for a phone widget. Leave the section out to turn it off.
+# Anyone who knows the topic can read and send messages, so pick a long
+# random name, treat it like a password and never commit it.
+# 1 to 64 characters from A-Z a-z 0-9 _ -
+# ntfy:
+#   topic: <name>
+
+features:
+  # Keep the Mac awake 24/7 (`sudo pmset -a sleep 0`, applied by
+  # install.sh). The health check warns if the setting drifts.
+  prevent_sleep: false
+  # Power back on by itself after a power failure (`sudo pmset -a
+  # autorestart 1`, applied by install.sh). With FileVault on, the Mac then
+  # waits at the unlock screen. The jobs start after login. The health check warns if the setting drifts.
+  restart_after_power_loss: false
+
+tempwatch:
+  warn_avg: 85           # average die °C that counts as a spike
+  consecutive: 2         # consecutive breaches before alerting
+  realert_seconds: 1800  # min seconds between repeat alerts while hot
+
+update:
+  # When the scheduled update runs (launchd StartCalendarInterval).
+  # /update in Telegram runs it on demand.
+  schedule:
+    weekday: 0   # 0 = Sunday
+    hour: 4
+    minute: 0
+
+  # Kill a run that hasn't finished after this long
+  timeout_minutes: 60
+
+  # topgrade steps to run, passed as `topgrade --only ...`. Step names are
+  # listed under --only in `topgrade --help`. Leave the list empty to run
+  # every step topgrade detects (the bundled topgrade.toml still disables
+  # `system`, `pip3` and `tailscale`).
+  tools:
+    - brew_formula
+    - brew_cask
+    - mise
+    - rustup
+    - node
+    - pnpm
+    - claude_code_plugins
+    - custom_commands
+
+  # Restart jobs after an update so they pick up new versions. `check`
+  # runs before and after the update; the restart happens only when its
+  # output changed (omit `check` to always restart). A `label` is
+  # restarted with `launchctl kickstart -k`; give a `command` instead for
+  # jobs that kickstart can't restart, e.g. ones supervising a tmux session.
+  restart: []
+  #  - label: com.example.daemon
+  #    check: example --version
+  #  - command: tmux kill-session -t example
+  #    check: example --version
+
+  # Pull new herdofmacs commits after updating and reinstall when any
+  # arrived (clean checkout on its default branch only).
+  self_update: false
+
+remote_control:
+  # Set false to block new sessions. Codex requires a
+  # running app-server with Remote Control connected. Claude uses --rc.
+  enabled: true
+  # /list_directories shows trusted folders under projects_dir. Run the
+  # agent in a folder once and accept its trust prompt to add a folder.
+  projects_dir: ~/git
+  # always: every session in a git repo gets its own worktree
+  # named:  only sessions started with a name do
+  # never:  sessions run in the folder itself
+  # (folders that aren't git repos always run in place)
+  worktree: always
+  # Claude and Codex sessions together
+  max_sessions: 5

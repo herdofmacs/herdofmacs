@@ -1,0 +1,156 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+protocol Messaging {
+    func send(_ text: String) async throws
+    func document(_ file: URL, caption: String) async throws
+}
+struct ConsoleMessenger: Messaging {
+    var tag = "SKIP_TELEGRAM"
+    func send(_ text: String) async throws { log("[\(tag)] \(text)") }
+    func document(_ file: URL, caption: String) async throws { log("[\(tag)] attachment: \(file.lastPathComponent) (\(caption))") }
+}
+
+final class Telegram: Messaging {
+    struct Rejection: Error, CustomStringConvertible {
+        let status: Int
+        var description: String { "Telegram rejected the request (HTTP \(status))" }
+    }
+    let credentials: Credentials
+    let session: URLSession
+    /// Where jobs send notifications: their log when Telegram is off.
+    static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
+        settings.telegramEnabled ? Telegram(try Credentials.load(paths, settings: settings)) : ConsoleMessenger(tag: "Telegram is off")
+    }
+    init(_ credentials: Credentials, session: URLSession = URLSession(configuration: .ephemeral)) { self.credentials = credentials; self.session = session }
+    static func reloaded(_ paths: Paths, botID: String, session: URLSession,
+                         process: SecretCapturing = SecretProcess()) async throws -> Telegram {
+        let credentials = try Credentials.load(paths, settings: Settings.load(paths), process: process)
+        // The saved offset and pending updates belong to one bot.
+        guard credentials.botID == botID else { throw VitalsError("The token belongs to a different bot") }
+        let candidate = Telegram(credentials, session: session)
+        _ = try await candidate.request("getMe", fields: [:], timeout: 10)
+        return candidate
+    }
+    // Telegram limits text to 4096 UTF-16 units. Keep headroom, split at lines,
+    // and never split a Character (including emoji/combining sequences).
+    static func chunks(_ text: String, limit: Int = 4000) -> [String] {
+        var chunks: [String] = [], current = ""
+        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let addition = (index == 0 ? "" : "\n") + line
+            if current.utf16.count + addition.utf16.count <= limit { current += addition; continue }
+            if !current.isEmpty { chunks.append(current); current = "" }
+            for char in addition {
+                if current.utf16.count + String(char).utf16.count > limit && !current.isEmpty { chunks.append(current); current = "" }
+                // A pathological grapheme can exceed the limit; split its Unicode scalars.
+                if String(char).utf16.count > limit {
+                    for scalar in char.unicodeScalars {
+                        if current.utf16.count + String(scalar).utf16.count > limit { chunks.append(current); current = "" }
+                        current += String(scalar)
+                    }
+                } else { current.append(char) }
+            }
+        }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
+    }
+    func request(_ method: String, fields: [String: Any], timeout: Double = 40) async throws -> [String: Any] {
+        var request = URLRequest(url: URL(string: "https://api.telegram.org/bot\(credentials.token)/\(method)")!)
+        request.httpMethod = "POST"; request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        return try await perform(request)
+    }
+    private func perform(_ request: URLRequest) async throws -> [String: Any] {
+        let data: Data; let response: URLResponse
+        do { (data, response) = try await session.data(for: request) }
+        catch { throw VitalsError("Telegram transport failed (\((error as NSError).code)); retry later") }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], json["ok"] as? Bool == true else {
+            // Do not print the URL/token, response body, or request headers.
+            throw Rejection(status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return json
+    }
+    func send(_ text: String) async throws {
+        for chunk in Self.chunks(text) {
+            // Plain text avoids Markdown rejection of dynamic names, logs and URLs.
+            _ = try await request("sendMessage", fields: ["chat_id": credentials.chatID, "text": chunk])
+        }
+    }
+    func document(_ file: URL, caption: String) async throws {
+        let boundary = "herd-" + UUID().uuidString
+        var body = Data()
+        func append(_ text: String) { body.append(Data(text.utf8)) }
+        for (name, value) in [("chat_id", credentials.chatID), ("caption", String(caption.prefix(900)))] {
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
+        }
+        append("--\(boundary)\r\nContent-Disposition: form-data; name=\"document\"; filename=\"update.log\"\r\nContent-Type: text/plain\r\n\r\n")
+        body.append(try Data(contentsOf: file)); append("\r\n--\(boundary)--\r\n")
+        var request = URLRequest(url: URL(string: "https://api.telegram.org/bot\(credentials.token)/sendDocument")!)
+        request.httpMethod = "POST"; request.timeoutInterval = 120; request.httpBody = body
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        _ = try await perform(request)
+    }
+}
+
+enum ReportBlock: Equatable {
+    enum Span: Equatable {
+        case text(String), bold(String), italic(String)
+
+        var plain: String {
+            switch self {
+            case .text(let text), .bold(let text), .italic(let text): return text
+            }
+        }
+
+        var html: String {
+            switch self {
+            case .text(let text): return escape(text)
+            case .bold(let text): return "<b>\(escape(text))</b>"
+            case .italic(let text): return "<i>\(escape(text))</i>"
+            }
+        }
+    }
+
+    case heading(String), paragraph(String), formatted([Span]), chart(String), table([[String]])
+
+    var plain: String {
+        switch self {
+        case .heading(let text), .paragraph(let text), .chart(let text): return text
+        case .formatted(let spans): return spans.map(\.plain).joined()
+        case .table(let rows): return Self.align(rows)
+        }
+    }
+
+    /// Telegram's HTML style. Every client can show it, unlike rich messages.
+    var html: String {
+        switch self {
+        case .heading(let text): return Span.italic(text).html
+        case .paragraph(let text): return escape(text)
+        case .formatted(let spans): return spans.map(\.html).joined()
+        case .chart(let text): return "<pre>\(escape(text))</pre>"
+        case .table(let rows):
+            // Phones wrap long lines, so turn a table sideways when that is narrower.
+            let upright = Self.align(rows)
+            let sideways = Self.align((rows.first ?? []).indices.map { column in rows.map { $0[column] } })
+            return "<pre>\(escape(Self.width(sideways) < Self.width(upright) ? sideways : upright))</pre>"
+        }
+    }
+
+    private static func width(_ text: String) -> Int { text.split(separator: "\n").map(\.count).max() ?? 0 }
+    private static func align(_ rows: [[String]]) -> String {
+        let widths = (rows.first ?? []).indices.map { column in rows.map { $0[column].count }.max() ?? 0 }
+        return rows.map { row in
+            row.enumerated().map { index, text in
+                index == row.count - 1 ? text : text + String(repeating: " ", count: widths[index] - text.count)
+            }.joined(separator: "  ")
+        }.joined(separator: "\n")
+    }
+}
+
+private func escape(_ text: String) -> String {
+    text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+}

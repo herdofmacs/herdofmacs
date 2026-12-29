@@ -1,0 +1,76 @@
+import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HerdOfMacsCore
+
+final class MonitorTests: TemporaryTest {
+    private let now = Date(timeIntervalSince1970: 1_800_000_030)
+
+    func testSamplesBecomeOneRowAMinuteWithMeanAndPeak() throws {
+        var aggregator = MinuteAggregator()
+        XCTAssertNil(aggregator.add([.cpu: 10, .temperature: 50], at: now))
+        XCTAssertNil(aggregator.add([.cpu: 30], at: now.addingTimeInterval(3)))
+        let minute = try XCTUnwrap(aggregator.add([.cpu: 99], at: now.addingTimeInterval(30)))
+        let database = try Database(paths.database)
+        try database.insert(minute)
+        let saved = try XCTUnwrap(try database.minutes(since: now.addingTimeInterval(-3600)).first)
+        XCTAssertEqual(saved.start.timeIntervalSince1970, 1_800_000_000)
+        XCTAssertEqual(saved.values[.cpu]?.mean, 20)
+        XCTAssertEqual(saved.values[.cpu]?.peak, 30)
+        XCTAssertEqual(saved.values[.temperature]?.peak, 50)
+        XCTAssertNil(saved.values[.network])
+    }
+    func testCompactKeepsSevenDaysOfMinutes() throws {
+        let database = try Database(paths.database)
+        for days in [6.9, 7.1] { try database.insert(MetricMinute(start: now.addingTimeInterval(-days * 86400), samples: [[.cpu: 1]])) }
+        try database.compact(now: now)
+        XCTAssertEqual(try database.minutes(since: .distantPast).count, 1)
+    }
+    func testSamplingSlowsOnBatteryAndInLowPowerMode() {
+        XCTAssertEqual(SystemSampler.interval(onBattery: false, lowPower: false), 3)
+        XCTAssertEqual(SystemSampler.interval(onBattery: true, lowPower: false), 30)
+        XCTAssertEqual(SystemSampler.interval(onBattery: false, lowPower: true), 30)
+    }
+    func testStateShowsTheMostUrgentCondition() {
+        func state(_ age: Double?, _ health: String?, battery: Bool = false, update: Bool = true) -> MacState {
+            Monitor.state(age: age, health: health, onBattery: battery, hasUpdate: update)
+        }
+        XCTAssertEqual(state(nil, nil), .stopped)
+        XCTAssertEqual(state(601, "CRITICAL"), .stopped)
+        XCTAssertEqual(state(60, "CRITICAL", battery: true), .alert)
+        XCTAssertEqual(state(60, "DEGRADED"), .alert)
+        XCTAssertEqual(state(60, "DEGRADED", battery: true, update: false), .ok)
+        XCTAssertEqual(state(60, "HEALTHY"), .update)
+    }
+    func testOnlyAHigherVersionIsAnUpdate() {
+        XCTAssertTrue(Monitor.isNewer("1.10.0", than: "1.9.9"))
+        for tag in ["1.9.9", "1.9.8", "2.0", "2.0.0-beta", "latest", ""] { XCTAssertFalse(Monitor.isNewer(tag, than: "1.9.9"), tag) }
+    }
+    func testDashboardReadsChecksUpdatesAndBot() throws {
+        let database = try Database(paths.database)
+        try database.insertHealth(["timestamp": .text(stamp(now.addingTimeInterval(-60))), "overall_status": .text("HEALTHY"), "power_source": .text("AC")])
+        try database.query("INSERT INTO update_runs (started_at,status,dry_run) VALUES ('2026-12-27 04:00:00','OK',0)")
+        let runner = RecordingRunner()
+        runner.respond = { _ in ProcessResult(status: 0, output: "\tstate = running\n") }
+        let dashboard = Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now)
+        XCTAssertEqual(dashboard.state, .ok)
+        XCTAssertEqual(dashboard.detail, "Last health check 1 minute ago")
+        XCTAssertEqual(dashboard.rows.dropFirst().map(\.value), ["2026-12-27 04:00, OK", "Running"])
+        XCTAssertEqual(Monitor(paths: try Paths(environment: ["HOME": directory.path + "/none"], repository: repository), runner: runner)
+            .dashboard(latestRelease: nil).state, .stopped)
+    }
+    #if os(macOS)
+    func testReadsThisMac() throws {
+        let sampler = SystemSampler()
+        _ = sampler.read()
+        Thread.sleep(forTimeInterval: 0.3)
+        let sample = sampler.read()
+        for metric in [MonitorMetric.cpu, .memory] {
+            let value = try XCTUnwrap(sample[metric])
+            XCTAssertTrue((0...100).contains(value), "\(metric): \(value)")
+        }
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(sample[.network]), 0)
+    }
+    #endif
+}

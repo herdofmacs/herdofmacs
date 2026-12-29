@@ -1,0 +1,257 @@
+import Foundation
+
+struct Sessions {
+    let paths: Paths
+    let settings: Settings
+    let runner: Running
+    var environment = ProcessInfo.processInfo.environment
+    static let agents = ["claude", "codex"]
+    var codexStatus: (String) async throws -> String = CodexRemoteControl.status
+    var root: URL {
+        let configured = settings.remote_control?.projects_dir ?? paths.home.path + "/git"
+        let expanded = configured == "~" ? paths.home.path : (configured.hasPrefix("~/") ? paths.home.path + String(configured.dropFirst()) : configured)
+        return URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL
+    }
+    static func validName(_ name: String) -> Bool { name.range(of: #"^[A-Za-z0-9_-]{1,40}$"#, options: .regularExpression) != nil }
+    func resolve(_ project: String) throws -> URL {
+        let segments = project.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count >= 2, segments.allSatisfy({ $0 != "." && $0 != ".." && $0.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil }) else {
+            throw VitalsError("Use owner/repo (or a deeper folder). /list_directories lists the choices.")
+        }
+        var directory = root
+        for segment in segments {
+            let children = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            let matches = children.filter { $0.lastPathComponent.lowercased() == segment.lowercased() }
+            if let exact = matches.first(where: { $0.lastPathComponent == String(segment) }) { directory = exact }
+            else if matches.count == 1 { directory = matches[0] }
+            else { throw VitalsError("Missing or ambiguous project folder: \(project)") }
+            let real = directory.resolvingSymlinksInPath().standardizedFileURL
+            guard real.path.hasPrefix(root.path + "/") else { throw VitalsError("Project escapes the configured projects directory") }
+            directory = real
+        }
+        return directory
+    }
+    /// Any existing folder on this Mac, for a session started from a terminal.
+    func directory(_ path: String) throws -> URL {
+        let expanded = path == "~" || path.hasPrefix("~/") ? paths.home.path + path.dropFirst() : path
+        let directory = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              directory.path.rangeOfCharacter(from: .controlCharacters) == nil else { throw VitalsError("Not a directory: \(path)") }
+        return directory
+    }
+    func abbreviated(_ path: String) -> String {
+        path == paths.home.path || path.hasPrefix(paths.home.path + "/") ? "~" + path.dropFirst(paths.home.path.count) : path
+    }
+    func tmux(_ args: [String], disclaim: Bool = false) throws -> String { try runner.output("tmux", args, disclaim: disclaim) }
+    func rows() -> [String] {
+        ((try? tmux(["list-sessions", "-F", "#{session_name}|#{session_created}|#{@rc_dir}|#{pane_dead}|#{@rc_agent}|#{@rc_worktree}"])) ?? "")
+            .components(separatedBy: "\n").filter { $0.hasPrefix("claude-") || $0.hasPrefix("codex-") }
+    }
+    func existing(_ name: String) -> String? {
+        for agent in Self.agents {
+            if (try? tmux(["has-session", "-t", "=\(agent)-\(name)"])) != nil { return "\(agent)-\(name)" }
+        }
+        return nil
+    }
+    func binary(_ agent: String) -> String { Self.binary(agent, home: paths.home, environment: environment) }
+    static func binary(_ agent: String, home: URL, environment: [String: String]) -> String {
+        environment[agent == "claude" ? "HERDOFMACS_CLAUDE_BIN" : "HERDOFMACS_CODEX_BIN"] ??
+            (agent == "claude" ? home.path + "/.local/bin/claude" : "/opt/homebrew/bin/codex")
+    }
+    func requireRemoteControl() throws {
+        guard settings.remoteControlEnabled else { throw VitalsError("Remote Control is disabled in config.yaml.") }
+    }
+
+    func requireCodexServer() async throws -> String {
+        guard let version = try? runner.output(binary("codex"), ["app-server", "daemon", "version"], timeout: 20),
+              let server = commandJSON(version), server["status"] as? String == "running",
+              let socket = server["socketPath"] as? String, socket.hasPrefix("/"),
+              socket.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw VitalsError("No running Codex app-server. Check codex app-server daemon version on the Mac.")
+        }
+        guard let status = try? await codexStatus(socket) else {
+            throw VitalsError("Could not verify Remote Control on the Codex app-server.")
+        }
+        guard status == "connected" else {
+            throw VitalsError("Codex Remote Control is not connected. Check Remote Control on the Mac.")
+        }
+        return "unix://" + socket
+    }
+
+    // MARK: Trust
+
+    /// Folders the agent has been trusted in, as standardized absolute paths.
+    /// Claude and Codex both match the exact folder (trusting a parent does
+    /// not cover its children), and `claude --worktree` refuses untrusted
+    /// folders outright. herd only reads these records; it never
+    /// answers a trust prompt.
+    func trusted(_ agent: String) -> Set<String> {
+        var paths = Set<String>()
+        if agent == "claude" {
+            let file = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0).appendingPathComponent(".claude.json") }
+                ?? self.paths.home.appendingPathComponent(".claude.json")
+            guard let data = try? Data(contentsOf: file),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let projects = object["projects"] as? [String: Any] else { return [] }
+            for (path, value) in projects where (value as? [String: Any])?["hasTrustDialogAccepted"] as? Bool == true { paths.insert(path) }
+        } else {
+            let home = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) } ?? self.paths.home.appendingPathComponent(".codex")
+            var section: String?
+            for raw in readText(home.appendingPathComponent("config.toml")).components(separatedBy: "\n") {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("[") {
+                    section = capture(#"^\[projects\."([^"]+)"\]$"#, in: line) ?? capture(#"^\[projects\.'([^']+)'\]$"#, in: line)
+                } else if let current = section, capture(#"^trust_level\s*=\s*["']trusted["']"#, in: line, group: 0) != nil {
+                    paths.insert(current)
+                }
+            }
+        }
+        return Set(paths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path })
+    }
+    func isTrusted(_ agent: String, _ directory: URL) -> Bool { trusted(agent).contains(directory.path) }
+    /// Trusted folders under the projects directory, as owner/repo paths that
+    /// resolve() accepts. Worktrees and other hidden folders are left out.
+    func trustedProjects(_ agent: String) -> [String] {
+        trusted(agent).compactMap { path -> String? in
+            guard path.hasPrefix(root.path + "/") else { return nil }
+            let relative = String(path.dropFirst(root.path.count + 1))
+            let segments = relative.split(separator: "/")
+            guard segments.count >= 2, !segments.contains(where: { $0.hasPrefix(".") }),
+                  (try? resolve(relative))?.path == path else { return nil }
+            return relative
+        }.sorted { $0.lowercased() < $1.lowercased() }
+    }
+    /// Every trusted folder that still exists, wherever it is on this Mac.
+    /// Worktrees and other hidden folders are left out.
+    func trustedDirectories(_ agent: String) -> [String] {
+        trusted(agent).filter { !$0.contains("/.") && (try? directory($0)) != nil }.map(abbreviated).sorted { $0.lowercased() < $1.lowercased() }
+    }
+    func chooseDirectory(_ agent: String, input: Int32 = STDIN_FILENO) throws -> String {
+        let choices = trustedDirectories(agent)
+        guard !choices.isEmpty else {
+            throw VitalsError("No folders are trusted for \(agentName(agent)) yet. Pass one: herd new-session --agent \(agent) <directory>")
+        }
+        guard isatty(input) == 1 else {
+            throw VitalsError("Specify a directory. Trusted for \(agentName(agent)):\n" + choices.map { "  " + $0 }.joined(separator: "\n"))
+        }
+        return choices[try promptForChoice(choices, question: "Start \(agentName(agent)) in which folder?", input: input)]
+    }
+    func agentName(_ agent: String) -> String { agent == "claude" ? "Claude" : "Codex" }
+    func trustHint(_ agent: String) -> String {
+        "To add a folder, run \(agent) once in it on the Mac and accept its trust prompt."
+    }
+    func start(agent: String, project: String, requestedName: String?, ack: (String) async throws -> Void) async throws -> String {
+        try requireRemoteControl()
+        let directory = try resolve(project)
+        guard isTrusted(agent, directory) else {
+            throw VitalsError("\(project) isn't trusted for \(agentName(agent)) yet, so it would stop at the trust prompt. " +
+                              "/list_directories shows the trusted folders. \(trustHint(agent))")
+        }
+        return try await start(agent: agent, directory: directory, label: project, requestedName: requestedName, attended: false, ack: ack)
+    }
+    /// `attended` means that someone can attach to the session and answer the
+    /// agent's trust or sign-in prompt, so a waiting session is kept.
+    func start(agent: String, directory: URL, label: String, requestedName: String?, attended: Bool, ack: (String) async throws -> Void) async throws -> String {
+        guard Self.agents.contains(agent) else { throw VitalsError("Unknown agent") }
+        try requireRemoteControl()
+        let trusted = isTrusted(agent, directory)
+        if let requestedName, !Self.validName(requestedName) { throw VitalsError("Session names accept letters, digits, - and _; maximum 40 characters") }
+        let formatter = DateFormatter(); formatter.dateFormat = "MMdd-HHmmss"
+        let safeFolder = directory.lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
+        let name = requestedName ?? String(safeFolder.prefix(26)) + "-" + formatter.string(from: Date())
+        guard existing(name) == nil else { throw VitalsError("Session \(name) already exists") }
+        guard rows().count < settings.sessionLimit else { throw VitalsError("Session limit reached; end one with /kill_session") }
+        let wantsWorktree = settings.worktreeMode == "always" || (settings.worktreeMode == "named" && requestedName != nil)
+        let isGit = (try? runner.output("git", ["rev-parse", "--git-dir"], directory: directory)) != nil
+        // `claude --worktree` refuses an untrusted folder instead of asking about it.
+        let worktree = wantsWorktree && isGit && trusted
+        let session = "\(agent)-\(name)"
+        try await ack("Starting \(agent) in \(label)…")
+        var command = [binary(agent)]
+        if agent == "claude" {
+            if worktree { command += ["--worktree", name] }
+            command += ["--rc", name]
+        } else {
+            let endpoint = try await requireCodexServer()
+            command += ["--remote", endpoint, "-C", Self.tmuxArgument(directory.path)]
+            if worktree { command += ["--worktree"] }
+        }
+        // tmux receives an argv vector, not an interpolated shell command. This call may
+        // start the tmux server, and the agent must not get the app's permissions from it.
+        _ = try tmux(["new-session", "-d", "-s", session, "-c", Self.tmuxArgument(directory.path).replacingOccurrences(of: "#", with: "##"), "-e", "PATH=\(ProcessRunner(environment: environment).environment["PATH"]!)"] + command +
+                     [";", "set-option", "-t", "=\(session):", "remain-on-exit", "on",
+                      ";", "set-option", "-t", "=\(session):", "@rc_dir", Self.tmuxArgument(directory.path),
+                      ";", "set-option", "-t", "=\(session):", "@rc_agent", agent,
+                      ";", "set-option", "-t", "=\(session):", "@rc_worktree", worktree ? "1" : "0"], disclaim: true)
+        let wait = max(0, min(60, Int(environment["HERDOFMACS_RC_STARTUP_WAIT"] ?? "8") ?? 8))
+        var pane = "", url: String?, waiting = false
+        for second in 0..<wait {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            pane = (try? tmux(["capture-pane", "-p", "-J", "-t", "=\(session):", "-S", "-60"])) ?? ""
+            let dead = (try? tmux(["display-message", "-p", "-t", "=\(session):", "#{pane_dead}"])) != "0"
+            let blocker = agent == "codex" ? #"(trust|sign in|log in)"# : #"(trust the files|workspace trust|trust this|sign in|log in)"#
+            let blocked = capture(blocker, in: pane) != nil
+            if blocked && attended && !dead { waiting = true; break }
+            if dead || blocked {
+                _ = try? tmux(["kill-session", "-t", "=\(session)"])
+                throw VitalsError("\(agent) did not start. Trust the folder or sign in locally if prompted.\n\(pane.suffix(1500))")
+            }
+            if agent == "claude" {
+                url = capture(#"(https://claude\.ai/code\S*)"#, in: pane)
+                if url != nil { break }
+            } else if second >= 2 && !pane.isEmpty { break }
+        }
+        _ = try tmux(["set-option", "-t", "=\(session):", "remain-on-exit", "off"])
+        let started = "Started \(agent) session \(name) in \(label)\(worktree ? " (worktree)" : (isGit ? "" : " (no git, no worktree)")).\n"
+        if waiting || !trusted {
+            return started + "\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(session)"
+        }
+        return started + (url ?? (agent == "claude" ? "Open it from claude.ai/code or the Claude app." : "Open it from the Codex app."))
+    }
+    /// tmux reads an argument that ends in `;` as the end of a command.
+    static func tmuxArgument(_ text: String) -> String { text.hasSuffix(";") ? text.dropLast() + "\\;" : text }
+    func killChoices() -> [BotReply.Button] {
+        rows().compactMap { row -> BotReply.Button? in
+            let session = String(row.split(separator: "|", omittingEmptySubsequences: false)[0])
+            guard let separator = session.firstIndex(of: "-") else { return nil }
+            let agent = String(session[..<separator])
+            let name = String(session[session.index(after: separator)...])
+            guard Self.agents.contains(agent), Self.validName(name) else { return nil }
+            return .init(text: "\(agentName(agent)): \(name)", data: "/kill_session \(agent)/\(name)")
+        }.sorted { $0.data < $1.data }
+    }
+    func kill(_ name: String) throws -> String {
+        let session: String
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 2, Self.agents.contains(parts[0]), Self.validName(parts[1]) {
+            session = "\(parts[0])-\(parts[1])"
+            guard (try? tmux(["has-session", "-t", "=\(session)"])) != nil else {
+                throw VitalsError("No matching agent session; it may have already ended. Use /kill_session to refresh the list.")
+            }
+        } else {
+            guard Self.validName(name), let match = existing(name) else { throw VitalsError("No matching agent session") }
+            session = match
+        }
+        _ = try tmux(["kill-session", "-t", "=\(session)"])
+        return "Ended \(name). Conversations and any worktrees are retained by the agent."
+    }
+    func list() -> String {
+        let sessions = rows()
+        return sessions.isEmpty ? "No agent sessions running." : "Agent sessions (name | created epoch | folder | exited | agent | worktree):\n" + sessions.joined(separator: "\n")
+    }
+    func directories() throws -> String {
+        var lines: [String] = []
+        for agent in Self.agents {
+            let projects = trustedProjects(agent).map { project -> String in
+                let isGit = (try? runner.output("git", ["rev-parse", "--git-dir"], directory: root.appendingPathComponent(project))) != nil
+                return "  " + project + (isGit ? "" : " (no git, no worktree)")
+            }
+            lines.append("\(agentName(agent)):" + (projects.isEmpty ? " none trusted yet" : ""))
+            lines += projects
+        }
+        return "Trusted folders in \(root.path.replacingOccurrences(of: paths.home.path, with: "~")):\n" + lines.joined(separator: "\n") +
+            "\n\n" + trustHint("claude (or codex)")
+    }
+}
