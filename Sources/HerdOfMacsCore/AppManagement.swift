@@ -13,10 +13,18 @@ struct AppManagement {
         guard paths.app != nil else {
             throw VitalsError("Only HerdOfMacs.app has its own permissions. This herd runs from a checkout.")
         }
-        let output = try runner.output(paths.program.path, ["permissions", "--probe"], timeout: 30, disclaim: true)
-        let access = Access(rawValue: output) ?? .unknown
+        let access = try test(disclaim: true)
         try atomicWrite(access.rawValue + "\n", to: record)
         return access
+    }
+    /// Whether an update started here cannot replace apps. An SSH session or a terminal has
+    /// its own access, which topgrade inherits, so the app's answer alone does not decide.
+    func blocksUpdate() throws -> Bool {
+        guard try check() == .denied else { return false }
+        return try test(disclaim: false) == .denied
+    }
+    private func test(disclaim: Bool) throws -> Access {
+        Access(rawValue: try runner.output(paths.program.path, ["permissions", "--probe"], timeout: 30, disclaim: disclaim)) ?? .unknown
     }
     /// Checks access and opens System Settings when it is missing.
     func request() throws -> (access: Access, message: String) {

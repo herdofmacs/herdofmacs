@@ -138,7 +138,8 @@ shell files only bootstrap builds or forward old entry points.
 - Start tmux with `disclaim: true`, so agents never get the app's macOS permissions.
   It must fail when macOS lacks the call; never fall back to a normal start. Test App
   Management only through `AppManagement.check()`, because a direct test answers for
-  the terminal that started `herd`.
+  the terminal that started `herd`. `AppManagement.blocksUpdate()` is the exception: an
+  update inherits the access of the SSH session or terminal that started it.
 - Never add permission/approval bypass flags or accept trust/login prompts
   automatically. Worktree policy comes from remote_control settings.
 - Telegram starts sessions only in folders the agent already trusts (read from

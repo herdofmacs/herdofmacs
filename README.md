@@ -149,12 +149,24 @@ The launchd jobs run the program inside the app, and `herd install` removes its 
 the app, it reinstalls the jobs so they run the new version.
 `update.self_update` applies only to a checkout.
 
-macOS lets one app replace another only with the App Management permission. Without
-it, the weekly update cannot upgrade Homebrew apps. `herd install` and
-`herd permissions` test it by creating and deleting an empty file in up to 5 installed
-apps, as Homebrew does. If access is off, they open the right page in System Settings:
-turn on HerdOfMacs there. Each update repeats the test, and `/status` shows the last
-result. HerdOfMacs does not need Full Disk Access.
+#### App Management permission
+
+HerdOfMacs runs Homebrew in the background to replace apps with their new versions.
+macOS lets one developer's app replace another's only with the App Management permission,
+and only you can grant it: turn on HerdOfMacs in System Settings > Privacy & Security >
+App Management. When you run `brew upgrade` yourself, macOS checks your terminal's
+permission instead.
+
+`herd install` and `herd permissions` test the permission by creating and deleting an
+empty file in up to 5 installed apps, as Homebrew does. If it is off, they open the right
+page in System Settings. `/status` shows the last result. HerdOfMacs does not need Full
+Disk Access.
+
+Each update tests the permission before it starts. If it is off, the update is skipped,
+command-line tools included, and Telegram tells you how to turn it on. An SSH session has
+its own permission, so `herd update` over SSH can work while the app's is off.
+
+#### Menu bar
 
 The app shows an apple in the menu bar and no Dock icon. `herd install` opens it, and
 it then opens at login. Click the apple for CPU, memory, temperature and network over
@@ -169,8 +181,8 @@ this display: the background jobs keep running.
 | Asleep | No health check for 10 minutes |
 
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
-Mode, and stores the mean and peak of each minute for 7 days. Once a day it asks GitHub
-for the latest release. "Update and restart" runs `herd update --app`, which waits for a
+Mode, and stores the mean and peak of each minute for 7 days. It asks GitHub for the
+latest release every hour and each time you open the window. "Update and restart" runs `herd update --app`, which waits for a
 running update, then upgrades with Homebrew.
 
 `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`.

@@ -124,7 +124,7 @@ license.
   in Low Power Mode. It switches when the power source or mode changes.
 - It writes one row a minute, with the mean and peak of each metric, to a new
   `metric_minutes` table. `herd compact` deletes rows older than 7 days.
-- Once a day it reads the latest GitHub release. "Update and restart" runs
+- Every hour, and when the window opens, it reads the latest GitHub release. "Update and restart" runs
   `brew upgrade --cask herdofmacs`, reopens the app and restarts the jobs. It waits
   for a running update to finish first.
 

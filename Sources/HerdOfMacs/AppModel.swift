@@ -22,12 +22,11 @@ final class AppModel: ObservableObject {
     func start() {
         measure()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } }.tolerance = 10
-        Task {
-            while true {
-                if let release = await Monitor.latestRelease() { latestRelease = release; refresh() }
-                try? await Task.sleep(nanoseconds: 86_400 * 1_000_000_000)
-            }
-        }
+        checkRelease()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkRelease() } }.tolerance = 300
+    }
+    func checkRelease() {
+        Task { if let release = await Monitor.latestRelease() { latestRelease = release; refresh() } }
     }
     private func measure() {
         queue.async { [monitor] in

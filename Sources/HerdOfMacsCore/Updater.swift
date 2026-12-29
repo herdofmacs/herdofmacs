@@ -62,6 +62,23 @@ struct Updater {
         defer {
             if !completed { _ = try? database.query("UPDATE update_runs SET status='ERROR',finished_at=? WHERE id=?", [.text(stamp()), id]) }
         }
+        if !dryRun && paths.app != nil {
+            var blocked = false
+            do { blocked = try AppManagement(paths: paths, runner: runner).blocksUpdate() } catch { log("App Management check failed: \(error)") }
+            if blocked {
+                let reason = """
+                    Skipped the update: App Management is off, so Homebrew cannot replace apps.
+                    To turn it on, run herd permissions on this Mac and turn on HerdOfMacs in System Settings. Then send /update.
+                    Or run herd update over SSH.
+                    """
+                try atomicWrite(reason + "\n", to: logFile)
+                try database.query("UPDATE update_runs SET finished_at=?,status='SKIPPED' WHERE id=?", [.text(stamp()), id])
+                completed = true
+                log(reason)
+                try await messenger.send("\(settings.machineName) Update — SKIPPED\n\(reason)")
+                return 1
+            }
+        }
         let restarts = settings.update?.restart ?? []
         let before = restarts.map { item -> String? in
             guard let check = item.check, !check.isEmpty else { return nil }
@@ -76,9 +93,6 @@ struct Updater {
         log("Starting topgrade; log: \(logFile.path)")
         let desktops = dryRun ? [] : desktopApps().map { ($0, $0.version()) }
         let appVersion = paths.installedAppVersion
-        if !dryRun && paths.app != nil {
-            do { _ = try AppManagement(paths: paths, runner: runner).check() } catch { log("App Management check failed: \(error)") }
-        }
         let result = try runner.run(Invocation(executable: "topgrade", arguments: args, directory: paths.home, timeout: settings.updateTimeout, logFile: logFile))
         let summary = UpdateSummary(result.output)
         try atomicWrite(warning + UpdateSummary.clean(result.output), to: logFile)
