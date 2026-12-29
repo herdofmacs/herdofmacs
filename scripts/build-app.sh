@@ -4,6 +4,7 @@ set -euo pipefail
 version="${1:-}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Usage: scripts/build-app.sh x.y.z" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export HERD_VERSION="$version"
 swift build -c release --arch arm64 --jobs "${JOBS:-4}"
 products="$(swift build -c release --arch arm64 --show-bin-path)"
 contents="dist/HerdOfMacs.app/Contents"

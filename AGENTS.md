@@ -11,7 +11,8 @@ shell files only bootstrap builds or forward old entry points.
 ## Development
 
 - Swift 5.9+, macOS 13+; run `make ci` before committing.
-- `make build` produces `bin/herd` and the `apple-temps` alias.
+- `make build` produces `bin/herd` and the `apple-temps` alias. `HERD_VERSION` sets what
+  `herd version` prints: the release in the app, `git describe` in a checkout.
 - `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`. `Paths.app` is
   set when `herd` runs from it, and `Contents/Resources` replaces the checkout.
 - `Sources/HerdOfMacs` holds only the menu bar item and its window. Measuring, state and

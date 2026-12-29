@@ -1,6 +1,8 @@
 #ifndef HERDOFMACS_PROCESS_H
 #define HERDOFMACS_PROCESS_H
 #include <stddef.h>
+// Set by HERD_VERSION in the build environment; see Package.swift.
+const char *mv_version(void);
 // `disclaim` starts the child without this app's macOS permissions, or fails with -ENOTSUP.
 int mv_run(const char *executable, char *const argv[], char *const envp[],
            const char *directory, int output_fd, double timeout, int interactive,
