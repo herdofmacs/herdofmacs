@@ -17,6 +17,7 @@ swift package --force-resolved-versions resolve
 make ci
 make app VERSION=0.0.0
 ln -s "$root/dist/HerdOfMacs.app/Contents/Helpers/herd" "$temp/herdofmacs"
+[[ "$(cd "$temp" && ./herdofmacs version)" == "herd 0.0.0" ]]
 (cd "$temp" && env -u HERDOFMACS_DIR HOME="$temp/home" ./herdofmacs config repair)
 [[ -z "$(git status --porcelain)" ]] || { echo "The build changed the checkout." >&2; exit 1; }
 
