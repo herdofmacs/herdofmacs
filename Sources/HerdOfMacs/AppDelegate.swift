@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = item.button else { return }
         if popover.isShown { return popover.performClose(nil) }
         model?.refresh()
+        model?.checkRelease()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
     }

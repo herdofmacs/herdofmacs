@@ -105,6 +105,25 @@ final class AppBundleTests: TemporaryTest {
             XCTAssertTrue(try XCTUnwrap(management.status()).hasPrefix(expected))
         }
     }
+    func testUpdateIsSkippedWithoutAppManagement() async throws {
+        // The app's own access is off. `session` is the access of whatever started the update, such as SSH.
+        for (session, dryRun, skipped) in [("denied", false, true), ("granted", false, false), ("denied", true, false)] {
+            let runner = RecordingRunner(), messenger = RecordingMessenger()
+            runner.respond = { ProcessResult(status: 0, output: $0.arguments.contains("--probe") ? ($0.disclaim ? "denied" : session) : "") }
+            let status = try await Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: messenger).run(dryRun: dryRun)
+            XCTAssertEqual(runner.calls.contains { $0.executable == "topgrade" }, !skipped)
+            let message = try XCTUnwrap(messenger.messages.first)
+            XCTAssertEqual(messenger.messages.count, 1)
+            XCTAssertEqual(message.contains("SKIPPED"), skipped)
+            guard skipped else { continue }
+            XCTAssertEqual(status, 1)
+            XCTAssertTrue(message.contains("herd permissions") && message.contains("SSH"))
+            let row = try XCTUnwrap(try Database(paths.database).query("SELECT status, finished_at, log_path FROM update_runs ORDER BY id DESC LIMIT 1").first)
+            XCTAssertEqual(row["status"]?.string, "SKIPPED")
+            XCTAssertNotNil(row["finished_at"]?.string)
+            XCTAssertTrue(readText(URL(fileURLWithPath: try XCTUnwrap(row["log_path"]?.string))).contains("App Management is off"))
+        }
+    }
     func testMissingAccessOpensSettingsAndACheckoutHasNone() throws {
         let runner = RecordingRunner()
         runner.respond = { ProcessResult(status: 0, output: $0.arguments.contains("--probe") ? "denied" : "") }
