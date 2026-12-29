@@ -129,7 +129,12 @@ Re-run `make install` after pulling or changing `features` or
 installation plan without changing system settings, user configuration,
 links or services. `bin/herd install --dry-run` needs no rebuild.
 
-It also migrates the earlier dotfiles-based setup: stops the
+`make uninstall` stops and removes the jobs, the links in `~/.local/bin` and the built
+program they lead to. It keeps settings, secrets, history, `~/.config/topgrade.toml` and
+the sudo rule, and leaves an installed HerdOfMacs.app and its jobs alone. It refuses to
+run during an update. Preview it with `make uninstall ARGS=--dry-run`.
+
+The installer also migrates the earlier dotfiles-based setup: stops the
 `com.healthcheck.*` / `com.tempwatch.*` agents and moves their database
 and state. Move existing Telegram values into dotsecenv before installing;
 legacy plaintext credential files are left untouched and are no longer read.
@@ -222,12 +227,13 @@ make credentials-check             # validate dotsecenv access; never print valu
 make run ARGS="history 10"         # every bot command is also callable locally
 make install
 make install-bin                   # executable only: ~/.local/bin/herd
+make uninstall ARGS=--dry-run      # show what make uninstall removes
 make reboot                        # planned restart of this Mac that skips the FileVault unlock once (asks for your password)
 ```
 
 The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
 `bot`, `config check`, `config repair`, `credentials check`, `reboot`, `connect`,
-`command`, `install`, and `version`. Run `herd help` for options.
+`command`, `install`, `uninstall`, and `version`. Run `herd help` for options.
 Every Telegram command works in the terminal under the same name, with hyphens:
 `/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
 `--agent claude` or `--agent codex`, where Telegram has one command per agent, and

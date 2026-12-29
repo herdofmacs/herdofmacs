@@ -744,6 +744,63 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: paths.home.path + "/.local/bin/" + name), repository.path + "/bin/herd")
         }
     }
+    func testUninstallRemovesOnlyThisInstallation() throws {
+        let fm = FileManager.default
+        // A checkout of its own: uninstalling deletes the built program.
+        let checkout = directory.appendingPathComponent("checkout"), bin = directory.appendingPathComponent(".local/bin")
+        let agents = directory.appendingPathComponent("Library/LaunchAgents")
+        try atomicWrite("", to: checkout.appendingPathComponent("Package.swift"))
+        try atomicWrite("program", to: checkout.appendingPathComponent("bin/herd"))
+        try fm.createSymbolicLink(atPath: checkout.path + "/bin/apple-temps", withDestinationPath: "herd")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        for name in ["herd", "apple-temps", "herd-bot"] {
+            try fm.createSymbolicLink(atPath: bin.path + "/" + name, withDestinationPath: checkout.path + "/bin/herd")
+        }
+        try fm.createSymbolicLink(atPath: bin.path + "/herd-update", withDestinationPath: "/opt/other/bin/herd")
+        func writeJob(_ job: String, program: String) throws {
+            let data = try PropertyListSerialization.data(fromPropertyList: ["ProgramArguments": [program, job]], format: .xml, options: 0)
+            try atomicWrite(String(decoding: data, as: UTF8.self), to: agents.appendingPathComponent("com.herdofmacs.\(job).plist"))
+        }
+        try writeJob("bot", program: bin.path + "/herd")
+        try writeJob("compact", program: bin.path + "/herd")
+        try writeJob("update", program: "/Applications/HerdOfMacs.app/Contents/Helpers/herd")
+        try atomicWrite("vault", to: paths.config.appendingPathComponent("vault"))
+        try atomicWrite("history", to: paths.data.appendingPathComponent("herdofmacs.db"))
+
+        let runner = RecordingRunner()
+        runner.respond = { call in ProcessResult(status: call.arguments.last!.hasSuffix(".compact") ? 1 : 0, output: "") }
+        var installer = Installer(paths: try Paths(environment: ["HOME": directory.path], repository: repository),
+                                  settings: try Settings.parse("{}"), runner: runner, dryRun: true)
+        let before = try fm.subpathsOfDirectory(atPath: directory.path).sorted()
+        try installer.uninstall()
+        XCTAssertEqual(try fm.subpathsOfDirectory(atPath: directory.path).sorted(), before)
+        XCTAssertFalse(runner.calls.contains { $0.arguments.first == "bootout" })
+
+        installer.dryRun = false
+        do {
+            let update = try JobLock(paths.data.appendingPathComponent("update.lock"))
+            XCTAssertThrowsError(try installer.uninstall()) { XCTAssertTrue("\($0)".contains("update is running")) }
+            withExtendedLifetime(update) {}
+        }
+        XCTAssertTrue(fm.fileExists(atPath: bin.path + "/herd"))
+
+        runner.calls = []
+        try installer.uninstall()
+        XCTAssertEqual(runner.calls.filter { $0.arguments.first == "bootout" }.map { $0.arguments[1] }, ["gui/\(getuid())/com.herdofmacs.bot"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: agents.path), ["com.herdofmacs.update.plist"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: bin.path), ["herd-update"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: checkout.path + "/bin"), [])
+        XCTAssertEqual(readText(paths.config.appendingPathComponent("vault")), "vault")
+        XCTAssertEqual(readText(paths.data.appendingPathComponent("herdofmacs.db")), "history")
+
+        // `make install-bin` leaves a copy; another tool's `herd` stays.
+        try atomicWrite("other tool", to: bin.appendingPathComponent("herd"))
+        try installer.uninstall()
+        XCTAssertTrue(fm.fileExists(atPath: bin.path + "/herd"))
+        try atomicWrite("binary HERDOFMACS_CONFIG_DIR", to: bin.appendingPathComponent("herd"))
+        try installer.uninstall()
+        XCTAssertFalse(fm.fileExists(atPath: bin.path + "/herd"))
+    }
     func testInstallerWithoutTelegramNeedsNoSecretsAndRemovesTheBot() throws {
         let runner = RecordingRunner()
         var loaded = Set<String>()
