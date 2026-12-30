@@ -41,6 +41,23 @@ private struct Metric {
     }
 }
 
+private func light(_ status: String?) -> (color: String, label: String) {
+    switch status {
+    case "HEALTHY": return ("🟢", "HEALTHY")
+    case "DEGRADED": return ("🟠", "DEGRADED")
+    case "CRITICAL": return ("🔴", "CRITICAL")
+    default: return ("⚪", "Unknown")
+    }
+}
+
+extension ReportBlock {
+    /// The first lines of alerts, /status and /detail.
+    static func health(_ name: String, _ status: String?, at time: String) -> ReportBlock {
+        let (color, label) = light(status)
+        return .formatted([.text("\(color) "), .bold(name), .text(" · \(label)\n"), .italic(time)])
+    }
+}
+
 extension CommandDispatcher {
     func healthReply(_ command: ParsedCommand, now: Date = Date(), map: SensorMap = .current) throws -> BotReply {
         try command.validateArity(command.name == "history" ? 0...1 : 0...0)
@@ -132,12 +149,8 @@ private struct HealthReports {
     var readings: Readings { Readings(day) }
 
     func health(_ row: Reading) -> String {
-        switch row["overall_status"]?.string {
-        case "HEALTHY": return "🟢 HEALTHY"
-        case "DEGRADED": return "🟠 DEGRADED"
-        case "CRITICAL": return "🔴 CRITICAL"
-        default: return "⚪ Unknown"
-        }
+        let (color, label) = light(row["overall_status"]?.string)
+        return "\(color) \(label)"
     }
 
     func cores(_ row: Reading) -> String { row["cpu_cores"]?.double.map(whole) ?? "N/A" }
@@ -151,8 +164,7 @@ private struct HealthReports {
         }
         let swap = swapLine()
         if !issues.contains(swap) { lines.append(swap) }
-        return [.formatted([.bold(health(latest)), .text(" · \(name)")]),
-                .formatted([.italic(latest["timestamp"]?.string ?? "")]),
+        return [.health(name, latest["overall_status"]?.string, at: latest["timestamp"]?.string ?? ""),
                 .paragraph(lines.joined(separator: "\n")), .paragraph(energy())]
     }
 
@@ -253,7 +265,7 @@ private struct HealthReports {
         let checks = zip(times, rows).map { time, row in [time, health(row), row["thermal_pressure"]?.string ?? "N/A"] }
         let summary = Metric.summary(rows.first ?? [:]) + [.swap]
         let metrics = zip(times, rows).map { time, row in [time] + summary.map { $0.display(row) } }
-        return [.heading("\(name) · Recent checks" + (sameDate ? " · \(date)" : "")),
+        return [.formatted([.bold(name), .italic(" · Recent checks" + (sameDate ? " · \(date)" : ""))]),
                 .table([["Time", "Health", "Pressure"]] + checks),
                 .table([["Time"] + summary.map(\.label)] + metrics)]
     }
@@ -273,7 +285,7 @@ private struct HealthReports {
             let index = 23 - Int((now.timeIntervalSince1970 - epoch) / 3600)
             if hours.indices.contains(index) { hours[index].append(row) }
         }
-        var blocks: [ReportBlock] = [.heading("\(name) · \(command == "cpu" ? "CPU" : command.capitalized) · 24h")]
+        var blocks: [ReportBlock] = [.formatted([.bold(name), .italic(" · \(command == "cpu" ? "CPU" : command.capitalized) · 24h")])]
         if command == "load" {
             blocks.append(.heading(latest["timestamp"]?.string ?? "Time unavailable"))
             blocks.append(overview(metrics))

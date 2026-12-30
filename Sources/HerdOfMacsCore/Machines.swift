@@ -86,20 +86,23 @@ final class Machines {
         try enqueue(text, for: machine.id, update: update, received: received.timeIntervalSince1970, now: time)
         guard time - machine.lastSeen > Self.contactLimit else { return nil }
         let end = received.timeIntervalSince1970 + BotLoop.commandLifetime
-        return BotReply(text: "\(machine.name) is offline. It runs this if it is back by \(Outage.clock(end)).")
+        return BotReply(naming: machine.name, "\(machine.name) is offline. It runs this if it is back by \(Outage.clock(end)).")
     }
-    func list(gateway: String, now: Double) throws -> String {
-        (["🟢 \(gateway) · gateway"] + (try all()).map { machine in
+    func list(gateway: String, now: Double) throws -> ReportBlock {
+        let rows = [("🟢", gateway, "gateway")] + (try all()).map { machine in
             switch machine.state {
-            case .asking, .waiting: return "❔ \(machine.name) · waiting for you to allow it"
-            case .refused: return "⛔️ \(machine.name) · refused"
+            case .asking, .waiting: return ("❔", machine.name, "waiting for you to allow it")
+            case .refused: return ("⛔️", machine.name, "refused")
             case .allowed:
                 let age = now - machine.lastSeen
-                if age <= Self.contactLimit { return "🟢 \(machine.name) · connected" }
+                if age <= Self.contactLimit { return ("🟢", machine.name, "connected") }
                 let seen = "last seen \(String(stamp(Date(timeIntervalSince1970: machine.lastSeen)).prefix(16)))"
-                return age <= Self.idleAfter ? "🟡 \(machine.name) · \(seen)" : "💤 \(machine.name) · idle, \(seen)"
+                return age <= Self.idleAfter ? ("🟡", machine.name, seen) : ("💤", machine.name, "idle, \(seen)")
             }
-        }).joined(separator: "\n")
+        }
+        return .formatted(rows.enumerated().flatMap { index, row -> [ReportBlock.Span] in
+            [.text((index == 0 ? "" : "\n") + row.0 + " "), .bold(row.1), .text(" · " + row.2)]
+        })
     }
 }
 
@@ -115,7 +118,7 @@ extension CommandDispatcher {
         let machines = Machines(try Database(paths.database, readOnly: reads))
         if command.name == "list_machines" {
             try command.validateArity(0...0)
-            return BotReply(text: try machines.list(gateway: settings.machineName, now: now.timeIntervalSince1970))
+            return BotReply(blocks: [try machines.list(gateway: settings.machineName, now: now.timeIntervalSince1970)])
         }
         if command.name == "remove_machine" && command.arguments.isEmpty {
             let buttons = try machines.all().map { [BotReply.Button(text: $0.name, data: "/remove_machine \($0.id)")] }
@@ -125,16 +128,16 @@ extension CommandDispatcher {
         guard let machine = try machines.machine(command.arguments[0]) else { throw VitalsError("That Mac is no longer in the list") }
         switch command.name {
         case "allow_machine":
-            guard machine.state != .allowed else { return BotReply(text: "\(machine.name) is already allowed.") }
+            guard machine.state != .allowed else { return BotReply(naming: machine.name, "\(machine.name) is already allowed.") }
             try machines.set(machine.id, state: .allowed)
-            return BotReply(text: "\(machine.name) is allowed. Its topic appears when it connects.")
+            return BotReply(naming: machine.name, "\(machine.name) is allowed. Its topic appears when it connects.")
         case "refuse_machine":
             try machines.set(machine.id, state: .refused)
-            return BotReply(text: "\(machine.name) is refused. To let it ask again, use /remove_machine.")
+            return BotReply(naming: machine.name, "\(machine.name) is refused. To let it ask again, use /remove_machine.")
         default:
             // A removed Mac may only ask again; it receives nothing until it is allowed.
             try machines.remove(machine.id)
-            return BotReply(text: "Removed \(machine.name). If it still runs herd, it asks to join again.")
+            return BotReply(naming: machine.name, "Removed \(machine.name). If it still runs herd, it asks to join again.")
         }
     }
 }

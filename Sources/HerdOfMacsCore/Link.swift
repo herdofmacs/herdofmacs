@@ -214,24 +214,24 @@ final class LinkServer {
         let now = date.timeIntervalSince1970, telegram = current
         for command in try machines.expired(now) {
             if let machine = try machines.machine(command.machine), let topic = machine.topic {
-                try await telegram.inTopic(topic).send("⌛ \(machine.name) was away for too long, so this did not run: \(command.text)")
+                try await telegram.inTopic(topic).send(BotReply(naming: machine.name, "⌛ \(machine.name) was away for too long, so this did not run: \(command.text)"))
             }
             try machines.drop(command)
         }
         for machine in try machines.all() {
             let age = now - machine.lastSeen
             if machine.state == .asking {
-                try await telegram.send(BotReply(text: "\(machine.name) wants to join. Allow it only if you just set it up.", buttons: [[
+                try await telegram.send(BotReply(naming: machine.name, "\(machine.name) wants to join. Allow it only if you just set it up.", buttons: [[
                     .init(text: "Allow", data: "/allow_machine \(machine.id)"), .init(text: "Refuse", data: "/refuse_machine \(machine.id)")]]))
                 // The owner can answer before this line runs.
                 if try machines.machine(machine.id)?.state == .asking { try machines.set(machine.id, state: .waiting) }
             }
             guard machine.state == .allowed else { continue }
             if machine.announced != "connected", age <= Machines.contactLimit, machine.announced.isEmpty || now - machine.connectedSince >= Machines.steadyAfter {
-                try await telegram.send(machine.announced.isEmpty ? "👋 \(machine.name) joined" : "🟢 \(machine.name) is connected again", silent: true)
+                try await telegram.send(BotReply(naming: machine.name, machine.announced.isEmpty ? "👋 \(machine.name) joined" : "🟢 \(machine.name) is connected again"), silent: true)
                 try machines.set(machine.id, announced: "connected")
             } else if machine.announced == "connected", age > Machines.idleAfter, date.timeIntervalSince(heardFor) > Machines.idleAfter {
-                try await telegram.send("💤 \(machine.name) is idle, last seen \(Outage.clock(machine.lastSeen))", silent: true)
+                try await telegram.send(BotReply(naming: machine.name, "💤 \(machine.name) is idle, last seen \(Outage.clock(machine.lastSeen))"), silent: true)
                 try machines.set(machine.id, announced: "idle")
             }
         }
@@ -243,7 +243,7 @@ final class LinkClient {
     let machine: String, tailnet: Tailnet, topic: TopicFile, problemFile: URL
     var candidates: () -> [Tailnet.Node]?
     var port = LinkConnection.port, retry: UInt64 = 5_000_000_000
-    var report: (String) async throws -> Void = { _ in }
+    var report: (BotReply) async throws -> Void = { _ in }
     private let lock = NSLock()
     private var token: String, pending: [LinkMessage] = [], finished: Int64
     init(machine: String, token: String, tailnet: Tailnet, topic: TopicFile, problemFile: URL, last: Int64) {
@@ -287,13 +287,14 @@ final class LinkClient {
         }
     }
     /// Reports each problem once, across restarts.
-    @discardableResult private func tell(_ problem: String) async -> Bool {
-        guard readText(problemFile) != problem else { return true }
-        do { try await report("⚠️ \(machine) gets no commands. \(problem)"); try atomicWrite(problem, to: problemFile); return true }
+    @discardableResult private func tell(_ problem: [ReportBlock.Span]) async -> Bool {
+        let text = problem.map(\.plain).joined()
+        guard readText(problemFile) != text else { return true }
+        do { try await report(BotReply(blocks: [.formatted([.text("⚠️ "), .bold(machine), .text(" gets no commands. ")] + problem)])); try atomicWrite(text, to: problemFile); return true }
         catch { log("Could not report the link problem: \(error)"); return false }
     }
     /// Asks every Mac at once. Two gateways would share one set of commands, so then it uses neither.
-    func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, String, LinkMessage?) {
+    func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, [ReportBlock.Span], LinkMessage?) {
         let (token, last) = locked { (self.token, finished) }
         var found: [(Tailnet.Node, LinkConnection, LinkMessage)] = [], wrongKey: [String] = []
         await withTaskGroup(of: (Tailnet.Node, LinkConnection, LinkMessage?).self) { group in
@@ -308,11 +309,14 @@ final class LinkClient {
                 if let reply { found.append((node, link, reply)) } else { if link.hasWrongKey { wrongKey.append(node.name) }; link.close() }
             }
         }
-        if found.count == 1 { return (found[0].1, "", found[0].2) }
+        if found.count == 1 { return (found[0].1, [], found[0].2) }
         found.forEach { $0.1.close() }
-        if found.count > 1 { return (nil, "Two Macs say that they are the gateway: \(found.map(\.0.name).sorted().joined(separator: " and ")). Set telegram.role to client on one.", nil) }
-        if !wrongKey.isEmpty { return (nil, "\(wrongKey.sorted().joined(separator: ", ")) has a different bot token. Store the same token on both Macs.", nil) }
-        return (nil, "I can't reach the gateway over Tailscale. Check that it is on and that telegram.role is gateway there.", nil)
+        func names(_ macs: [String], _ separator: String) -> [ReportBlock.Span] {
+            Array(macs.sorted().map { [ReportBlock.Span.bold($0)] }.joined(separator: [.text(separator)]))
+        }
+        if found.count > 1 { return (nil, [.text("Two Macs say that they are the gateway: ")] + names(found.map(\.0.name), " and ") + [.text(". Set telegram.role to client on one.")], nil) }
+        if !wrongKey.isEmpty { return (nil, names(wrongKey, ", ") + [.text(" has a different bot token. Store the same token on both Macs.")], nil) }
+        return (nil, [.text("I can't reach the gateway over Tailscale. Check that it is on and that telegram.role is gateway there.")], nil)
     }
     /// Runs until the connection ends. Returns whether the gateway accepted this one.
     private func receive(_ link: LinkConnection, first: LinkMessage?) async -> Bool {
@@ -339,7 +343,7 @@ final class LinkClient {
             messages = []
             if let problem = refusal, Date().timeIntervalSince(told) >= 60 {
                 told = Date()
-                if await tell(problem) { refusal = nil }
+                if await tell([.text(problem)]) { refusal = nil }
             }
             let done = locked { finished }
             if done > confirmed { confirmed = done; link.send(LinkMessage(kind: .done, last: done)) }

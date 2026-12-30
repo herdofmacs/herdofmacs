@@ -218,7 +218,7 @@ final class HealthTests: TemporaryTest {
     }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
         let messenger = RecordingMessenger()
-        let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("{}"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
+        let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("machine_name: Mac Mini"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
         let check = HealthCheck(paths: paths, collector: collector, messenger: messenger)
         _ = try await check.run(now: Date(timeIntervalSince1970: 100000))
         _ = try await check.run(now: Date(timeIntervalSince1970: 100060))
@@ -235,9 +235,10 @@ final class HealthTests: TemporaryTest {
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121901))
         XCTAssertEqual(messenger.messages.count, 4, "unhealthy repeats every five minutes")
         XCTAssertTrue(messenger.messages.last!.contains("95 °C for 5m · normal"), messenger.messages.last!)
+        XCTAssertTrue(messenger.messages.last!.hasPrefix("🔴 Mac Mini · CRITICAL\n\(stamp(Date(timeIntervalSince1970: 121901)))\n\n🔴 "), messenger.messages.last!)
         _ = try await check.run(now: Date(timeIntervalSince1970: 122201))
         XCTAssertEqual(messenger.messages.count, 5, "recovery is reported at once")
-        XCTAssertTrue(messenger.messages.last!.contains("HEALTHY"))
+        XCTAssertEqual(messenger.messages.last, "🟢 Mac Mini · HEALTHY\n\(stamp(Date(timeIntervalSince1970: 122201)))")
         _ = try await check.run(now: Date(timeIntervalSince1970: 122501))
         _ = try await check.run(now: Date(timeIntervalSince1970: 122201 + 21599))
         XCTAssertEqual(messenger.messages.count, 5, "healthy heartbeat waits 6h from recovery")
@@ -277,6 +278,24 @@ final class TelegramHTTPTests: XCTestCase {
         return Telegram(Credentials(token: "123:TEST", chatID: "42"), session: URLSession(configuration: config))
     }
     override func tearDown() { TelegramURLProtocol.handler = nil }
+    func testMacNamesAreBoldAndEscaped() async throws {
+        XCTAssertEqual(BotReply(naming: "R&D", "⏸️ R&D bot is <pausing>").blocks.map(\.html), ["⏸️ <b>R&amp;D</b> bot is &lt;pausing&gt;"])
+        var bodies: [[String: Any]] = [], code = 200
+        TelegramURLProtocol.handler = { request in
+            let fields = try! JSONSerialization.jsonObject(with: Data(body(request).utf8)) as! [String: Any]
+            bodies.append(fields)
+            return (fields["parse_mode"] == nil ? 200 : code, Data("{\"ok\":true}".utf8))
+        }
+        let telegram = client(), reply = BotReply(naming: "Mini", "Mini wants to join", buttons: [[.init(text: "Allow", data: "/allow_machine a")]])
+        try await telegram.send(reply)
+        code = 400
+        try await telegram.send(reply)
+        XCTAssertEqual(bodies.map { $0["text"] as? String }, ["<b>Mini</b> wants to join", "<b>Mini</b> wants to join", "Mini wants to join"])
+        XCTAssertTrue(bodies.allSatisfy { $0["reply_markup"] != nil })
+        code = 200; bodies = []; telegram.machine = "Mini"
+        try await telegram.send("a < b"); try await telegram.send("Mini: done")
+        XCTAssertEqual(bodies.map { $0["text"] as? String }, ["<b>Mini</b>: a &lt; b", "<b>Mini</b>: done"])
+    }
     func testReportsUseStandardFormattedMessagesAndFallBackOnlyOnRejection() async throws {
         let table = ReportBlock.table([["Machine", "CPU %"], ["Mac <Mini> & Co", "12.34"]])
         let title = ReportBlock.formatted([.bold("OK"), .text(" · <a>"), .italic(" now")])

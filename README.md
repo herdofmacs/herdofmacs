@@ -901,7 +901,9 @@ old. Otherwise they take a fresh reading without adding it to the history.
 Each problem gets one line with its value, how long it has lasted and the normal range:
 
 ```text
-🟠 DEGRADED · Mac Mini
+🟠 Mac Mini · DEGRADED
+2026-12-30 21:42:47
+
 🟠 Swap · 18.20 GiB for 25m · normal: below 16, critical from 32
 ```
 

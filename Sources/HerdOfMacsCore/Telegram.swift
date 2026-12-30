@@ -85,14 +85,18 @@ final class Telegram: Messaging {
     private func inMainChat(_ fields: [String: Any]) -> [String: Any] {
         guard let machine, let text = fields["text"] as? String else { return fields }
         var fields = fields
-        let name = fields["parse_mode"] == nil ? machine : escape(machine)
-        fields["text"] = named(text, name)
+        let isHTML = fields.updateValue("HTML", forKey: "parse_mode") != nil
+        let named = isHTML && text.contains(escape(machine)) ? text : isHTML ? "<b>\(escape(machine))</b>: \(text)" : Self.named(text, machine)
+        fields["text"] = named
         if fields.removeValue(forKey: "reply_markup") != nil {
-            fields["text"] = named(text, name) + "\n\nThis Mac has no topic now. Send the command again in its new topic."
+            fields["text"] = named + "\n\nThis Mac has no topic now. Send the command again in its new topic."
         }
         return fields
     }
-    private func named(_ text: String, _ name: String) -> String { text.contains(name) ? text : "\(name): \(text)" }
+    /// Plain text as HTML, with the Mac's name in bold and added when it is missing.
+    private static func named(_ text: String, _ name: String) -> String {
+        ReportBlock.naming(name, text.contains(name) ? text : "\(name): \(text)").html
+    }
     func request(_ method: String, fields: [String: Any], timeout: Double = 40) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: "https://api.telegram.org/bot\(credentials.token)/\(method)")!)
         request.httpMethod = "POST"; request.timeoutInterval = timeout
@@ -128,11 +132,12 @@ final class Telegram: Messaging {
         }
     }
     private func upload(_ file: URL, caption: String, topic: Int64?) async throws {
-        let caption = topic == nil ? machine.map { named(caption, $0) } ?? caption : caption
+        let name = topic == nil ? machine : nil, short = String(caption.prefix(900))
+        let caption = name.map { Self.named(short, $0) } ?? short
         let boundary = "herd-" + UUID().uuidString
         var body = Data()
         func append(_ text: String) { body.append(Data(text.utf8)) }
-        for (name, value) in [("chat_id", credentials.chatID), ("caption", String(caption.prefix(900)))] + (topic.map { [("message_thread_id", "\($0)")] } ?? []) {
+        for (name, value) in [("chat_id", credentials.chatID), ("caption", caption)] + (name == nil ? [] : [("parse_mode", "HTML")]) + (topic.map { [("message_thread_id", "\($0)")] } ?? []) {
             append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
         }
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"document\"; filename=\"update.log\"\r\nContent-Type: text/plain\r\n\r\n")
@@ -164,6 +169,12 @@ enum ReportBlock: Equatable {
     }
 
     case heading(String), paragraph(String), formatted([Span]), chart(String), table([[String]])
+
+    /// Text about a Mac, with the first mention of its name in bold.
+    static func naming(_ name: String, _ text: String) -> ReportBlock {
+        guard let range = text.range(of: name) else { return .paragraph(text) }
+        return .formatted([.text(String(text[..<range.lowerBound])), .bold(name), .text(String(text[range.upperBound...]))])
+    }
 
     var plain: String {
         switch self {

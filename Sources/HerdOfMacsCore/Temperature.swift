@@ -97,7 +97,7 @@ struct TemperatureWatcher {
         }
         if let alert {
             let title = alert == .spike ? "Temp Spike" : "Temp Recovered"
-            try await messenger.send("\(settings.machineName) \(title)\n\(stamp(now))\nDie temp avg \(number(sample.cpu_die_avg))°C (max \(number(sample.cpu_die_max))°C), threshold \(number(settings.warnAverage))°C, streak \(state.streak).")
+            try await messenger.send(BotReply(naming: settings.machineName, "\(settings.machineName) \(title)\n\(stamp(now))\nDie temp avg \(number(sample.cpu_die_avg))°C (max \(number(sample.cpu_die_max))°C), threshold \(number(settings.warnAverage))°C, streak \(state.streak)."))
         }
         // A failed delivery leaves the alert state retryable on the next run.
         try atomicWrite(state.text, to: stateFile)

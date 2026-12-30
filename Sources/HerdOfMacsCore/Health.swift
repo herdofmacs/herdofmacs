@@ -269,7 +269,8 @@ struct HealthCheck {
         if notify && (previous != report.status || now.timeIntervalSince1970 - last >= interval) {
             let sender = try messenger ?? Telegram.notifier(paths, settings: collector.settings)
             let issues = Readings(try database.lastDay(now: now)).issues()
-            try await sender.send("\(collector.settings.machineName) Health Check · \(report.status)\n\(stamp(now))\n" + (issues.isEmpty ? "All systems normal." : issues.joined(separator: "\n")))
+            try await sender.send(BotReply(blocks: [.health(collector.settings.machineName, report.status, at: stamp(now))]
+                + (issues.isEmpty ? [] : [.paragraph(issues.joined(separator: "\n"))])))
             try atomicWrite("\(Int64(now.timeIntervalSince1970)) \(report.status)\n", to: heartbeat)
         }
         return report
