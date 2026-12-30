@@ -193,7 +193,11 @@ final class LinkServer {
                 if machine.state == .allowed {
                     if machine.topic == nil, Date().timeIntervalSince(triedTopic) >= 60 {
                         triedTopic = Date()
-                        do { try machines.set(id, topic: await current.createTopic(name)) } catch { log("Could not create a topic: \(error)") }
+                        do {
+                            let topic = try await current.createTopic(name)
+                            try machines.set(id, topic: topic)
+                            try await current.inTopic(topic).send(BotReply(naming: name, "✅ \(name) is allowed and connected. Send its commands here, such as /status."))
+                        } catch { log("Could not set up a topic: \(error)") }
                     }
                     guard let topic = try machines.machine(id)?.topic else { try await Task.sleep(nanoseconds: 500_000_000); continue }
                     state = LinkMessage(kind: .welcome, topic: topic)

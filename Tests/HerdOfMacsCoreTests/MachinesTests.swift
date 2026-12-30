@@ -250,6 +250,10 @@ final class LinkTests: TemporaryTest {
         XCTAssertEqual(early.count, 0, "nothing before Allow")
         try store.set("nLAPTOP", state: .allowed)
         try await eventually("gets a topic") { TopicFile(self.paths).current == 101 }
+        try await eventually("the new topic starts with a message") { self.texts().contains { $0.contains("allowed and connected") } }
+        requests.lock(); let requested = sent; requests.unlock()
+        XCTAssertEqual(requested.first { ($0.1["text"] as? String)?.contains("allowed and connected") == true }?.1["message_thread_id"] as? Int, 101)
+        XCTAssertEqual(requested.first { $0.0 == "setMySettings" }?.1["has_topic_sidebar"] as? Bool, true)
         let updates = try await client.poll(offset: 0, chat: 42)
         XCTAssertEqual(updates.map { $0.message?.text }, ["/early"])
         _ = try await client.poll(offset: updates[0].update_id + 1, chat: 42, wait: 0)
