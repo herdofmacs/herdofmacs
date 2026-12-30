@@ -751,6 +751,11 @@ cache settings alone. See dotsecenv's
 its loaded credentials in memory. The health job saves readings before it
 loads credentials for a notification. Compaction requires no credentials.
 
+With Telegram on, the health job reads both secrets every minute. If it cannot, for example because
+the key is locked, the second failed check turns on the red dot in the menu bar. The window and
+`herd status` give the reason and the command that unlocks the key. The check uses the key, so
+`default-cache-ttl` never runs out and the key stays unlocked until `max-cache-ttl`.
+
 To rotate a token, revoke it with BotFather and store the new token for the
 same bot with `dotsecenv secret store` as in [Setup](#setup). Finish any changes
 to the allowed chat ID or the Telegram references in `config.yaml` first.
@@ -909,7 +914,8 @@ Each problem gets one line with its value, how long it has lasted and the normal
 | Disk SMART | Never | Failing |
 | Any reading | Unavailable in 2 checks in a row | Never |
 
-CPU throttling and a drifted `features` setting are degraded too. The first time a reading is
+CPU throttling and a drifted `features` setting are degraded too. The Telegram secrets count as a
+reading: when `herd` cannot read them, no alert can arrive, so look at the menu bar. The first time a reading is
 unavailable, the report names it with 🟡 and the reason, and the Mac stays healthy. Running on battery is healthy while an hour or more is left, and until macOS has an
 estimate. Swap in use below the limit shows as 🟡 and leaves the Mac healthy.
 

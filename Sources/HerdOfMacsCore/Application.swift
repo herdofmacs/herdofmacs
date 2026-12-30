@@ -271,7 +271,8 @@ public enum Application {
         }
         let skip = skipsNotifications(args)
         if command == "healthcheck" {
-            let collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
+            var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
+            if !skip && settings.telegramEnabled { collector.telegramProblem = { Credentials.problem(paths, settings: settings) } }
             let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)
             print(report.text); return 0
         }

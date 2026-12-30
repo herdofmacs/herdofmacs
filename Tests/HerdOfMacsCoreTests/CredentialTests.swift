@@ -101,6 +101,21 @@ final class CredentialTests: TemporaryTest {
         }
     }
 
+    func testProblemSaysWhyTheSecretsCannotBeRead() throws {
+        func problem(_ status: Int, _ yaml: String = "{}") throws -> String? {
+            let script = directory.appendingPathComponent("dotsecenv\(status)")
+            try atomicWrite("#!/bin/sh\necho PRIVATE\nexit \(status)\n", to: script)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            return Credentials.problem(paths, settings: try Settings.parse(yaml), process: SecretProcess(executable: script.path))
+        }
+        XCTAssertEqual(try problem(4), "GPG key is locked or missing · unlock: dotsecenv secret get herdofmacs::TELEGRAM_TOKEN >/dev/null")
+        XCTAssertEqual(try problem(4, "telegram: {token_secret: 'mine::BOT'}"), "GPG key is locked or missing · unlock: dotsecenv secret get mine::BOT >/dev/null")
+        XCTAssertEqual(try problem(3), "dotsecenv: vault or secret unavailable")
+        XCTAssertEqual(try problem(0), "dotsecenv returned an invalid Telegram token or numeric chat ID; check the configured secret references")
+        let process = FakeSecrets(); process.values = ["123:fake", "42"]
+        XCTAssertNil(Credentials.problem(paths, settings: try Settings.parse("{}"), process: process))
+    }
+
     func testMissingVaultDoesNotFallBackToLegacyFileOrExports() throws {
         try atomicWrite("TELEGRAM_TOKEN=123:legacy\nTELEGRAM_CHAT_ID=42", to: paths.config.appendingPathComponent("secrets"))
         let process = SecretProcess(environment: ["TELEGRAM_TOKEN": "123:exported", "TELEGRAM_CHAT_ID": "42"], executable: "/nonexistent/dotsecenv")
@@ -271,6 +286,7 @@ final class DotsecenvIntegrationTests: TemporaryTest {
             XCTAssertTrue(String(describing: error).contains("GPG operation failed"))
             XCTAssertFalse(String(describing: error).contains("rotated_TEST"))
         }
+        XCTAssertTrue(try XCTUnwrap(Credentials.problem(paths, settings: settings, process: process)).hasPrefix("GPG key is locked or missing · unlock: dotsecenv secret get "))
         XCTAssertFalse(FileManager.default.fileExists(atPath: pinentryUsed.path))
         try store("authrestart::MACMINI.LOCAL", "synthetic unlocked password")
         XCTAssertTrue(FileManager.default.fileExists(atPath: pinentryUsed.path))
