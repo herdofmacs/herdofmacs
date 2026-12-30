@@ -128,6 +128,18 @@ final class TailnetTests: TemporaryTest {
         XCTAssertNil(tailnet.owned("100.9.1.2:5"))
         XCTAssertNil(tailnet.owned("100.8.1.2:5"))
     }
+    func testBrokenCommandFallsBackToTheApp() {
+        let working = runner.respond
+        for status: Int32 in [126, 127] {
+            runner.respond = { call in
+                if call.executable == "tailscale" { return ProcessResult(status: status, output: "cannot execute: No such file or directory") }
+                return try working(Invocation(executable: "tailscale", arguments: Array(call.arguments.dropFirst(2)), timeout: 1))
+            }
+            XCTAssertEqual(Tailnet(runner: runner).status().state, .running)
+        }
+        runner.respond = { call in ProcessResult(status: call.executable == "tailscale" ? 126 : 127, output: "") }
+        XCTAssertEqual(Tailnet(runner: runner).status().state, .missing)
+    }
     func watch() -> (TailnetWatch, RecordingMessenger) {
         let messenger = RecordingMessenger()
         return (TailnetWatch(tailnet: Tailnet(runner: runner), machine: "laptop", file: directory.appendingPathComponent("outage"), send: { try await messenger.send($0) }), messenger)
