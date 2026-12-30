@@ -149,27 +149,52 @@ final class AppBundleTests: TemporaryTest {
     }
     #if os(macOS)
     func testDisclaimedChildIsResponsibleForItself() throws {
+        try inOwner { responsible in
+            let child = try startChild(disclaim: true)
+            XCTAssertEqual(responsible(child), child)
+        }
+    }
+    func testChildInheritsTheResponsibleProcess() throws {
+        try inOwner { responsible in
+            let child = try startChild(disclaim: false)
+            XCTAssertEqual(responsible(child), getpid())
+        }
+    }
+    /// Runs the calling test again in a disclaimed process, which its children inherit from.
+    /// Elsewhere there may be nothing to inherit: under some tmux servers, every process is
+    /// responsible for itself.
+    private func inOwner(test: String = #function, _ check: ((pid_t) -> pid_t) throws -> Void) throws {
+        var environment = ProcessInfo.processInfo.environment
+        guard environment["HERDOFMACS_TEST_OWNER"] != nil else {
+            environment["HERDOFMACS_TEST_OWNER"] = "1"
+            let result = try ProcessRunner(environment: environment).run(Invocation(
+                executable: try XCTUnwrap(Bundle.main.executablePath),
+                arguments: ["-XCTest", "HerdOfMacsCoreTests.AppBundleTests/" + test.dropLast(2), Bundle(for: Self.self).bundlePath], disclaim: true))
+            XCTAssertTrue(result.succeeded && result.output.contains("Executed 1 test, with 0 failures"), result.output)
+            return
+        }
         typealias Responsible = @convention(c) (pid_t) -> pid_t
         let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"))
         let responsible = unsafeBitCast(symbol, to: Responsible.self)
-        for disclaim in [true, false] {
-            // Under a tmux server without a parent app, every process is responsible for itself.
-            if !disclaim && responsible(getpid()) == getpid() { throw XCTSkip("No responsible process to inherit here") }
-            let file = directory.appendingPathComponent("pid-\(disclaim)")
-            let finished = expectation(description: "child \(disclaim)")
-            Thread.detachNewThread {
-                _ = try? ProcessRunner().run(Invocation(executable: "/bin/sh", arguments: ["-c", "echo $$ > \"$1\"; sleep 1", "sh", file.path], disclaim: disclaim))
-                finished.fulfill()
-            }
-            var pid: pid_t = 0
-            for _ in 0..<50 where pid == 0 {
-                Thread.sleep(forTimeInterval: 0.02)
-                pid = pid_t(readText(file).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            }
-            XCTAssertGreaterThan(pid, 0)
-            XCTAssertEqual(responsible(pid) == pid, disclaim)
-            wait(for: [finished], timeout: 5)
+        XCTAssertEqual(responsible(getpid()), getpid())
+        try check { responsible($0) }
+    }
+    /// The process ID of a child that runs for another second.
+    private func startChild(disclaim: Bool) throws -> pid_t {
+        let file = directory.appendingPathComponent("pid")
+        let finished = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            _ = try? ProcessRunner().run(Invocation(executable: "/bin/sh", arguments: ["-c", "echo $$ > \"$1\"; sleep 1", "sh", file.path], disclaim: disclaim))
+            finished.signal()
         }
+        addTeardownBlock { XCTAssertEqual(finished.wait(timeout: .now() + 5), .success) }
+        var pid: pid_t = 0
+        for _ in 0..<50 where pid == 0 {
+            Thread.sleep(forTimeInterval: 0.02)
+            pid = pid_t(readText(file).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        }
+        XCTAssertGreaterThan(pid, 0)
+        return pid
     }
     #endif
 }
