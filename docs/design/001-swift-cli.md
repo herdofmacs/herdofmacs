@@ -428,8 +428,9 @@ are supported.
 
 Explicit names match `[A-Za-z0-9_-]{1,40}`. Generated names combine a sanitized
 folder name and the date (`MMDD`), and add the hour, minute and second one at a
-time while the shorter name is taken. A name is taken if a tmux session has it or
-`session_names` lists it for today. tmux, Claude and Codex use the same name.
+time while the shorter name is taken. A name is taken if a Claude or Codex session has it or
+`session_names` lists it for today. The apps show the name, and the tmux session
+is `<name>-claude` or `<name>-codex`.
 `@rc_agent` marks the sessions that herd started; it lists and ends no others.
 Claude and Codex share the configured session limit.
 

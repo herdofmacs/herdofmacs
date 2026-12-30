@@ -52,11 +52,14 @@ struct Sessions {
         ((try? tmux(["list-sessions", "-F", "#{session_name}|#{session_created}|#{@rc_dir}|#{pane_dead}|#{@rc_agent}|#{@rc_worktree}"])) ?? "")
             .components(separatedBy: "\n").filter { Self.agents.contains(Self.identity($0).agent) }
     }
-    private static func identity(_ row: String) -> (name: String, agent: String) {
-        let fields = row.components(separatedBy: "|")
-        return (fields[0], fields.count >= 6 ? fields[fields.count - 2] : "")
+    /// The tmux session ends in the agent's name. The agents' apps show the name without it.
+    private static func identity(_ row: String) -> (session: String, name: String, agent: String) {
+        let fields = row.components(separatedBy: "|"), agent = fields.count >= 6 ? fields[fields.count - 2] : ""
+        return (fields[0], fields[0].hasSuffix("-" + agent) ? String(fields[0].dropLast(agent.count + 1)) : fields[0], agent)
     }
-    func exists(_ name: String) -> Bool { (try? tmux(["has-session", "-t", "=\(name)"])) != nil }
+    func exists(_ name: String) -> Bool {
+        Self.agents.contains { (try? tmux(["has-session", "-t", "=\(name)-\($0)"])) != nil }
+    }
     /// `<folder>-<MMDD>`, with the hour, minute and second added only while the shorter name is taken.
     /// Names of ended sessions stay taken for the day, because Claude reopens a worktree of the same name.
     private func generatedName(_ directory: URL) throws -> String {
@@ -207,6 +210,7 @@ struct Sessions {
         let socket = agent == "codex" ? try await requireCodexServer() : ""
         let known = agent == "codex" ? try? await codexRequest(socket, "thread/loaded/list", [:])["data"] as? [String] : nil
         let name = try requestedName ?? generatedName(directory)
+        let session = "\(name)-\(agent)"
         var command = [binary(agent)]
         if agent == "claude" {
             if worktree { command += ["--worktree", name] }
@@ -220,24 +224,24 @@ struct Sessions {
         }
         // tmux receives an argv vector, not an interpolated shell command. This call may
         // start the tmux server, and the agent must not get the app's permissions from it.
-        _ = try tmux(["new-session", "-d", "-s", name, "-c", Self.tmuxArgument(directory.path).replacingOccurrences(of: "#", with: "##"), "-e", "PATH=\(ProcessRunner(environment: environment).environment["PATH"]!)"] + command +
-                     [";", "set-option", "-t", "=\(name):", "remain-on-exit", "on",
-                      ";", "set-option", "-t", "=\(name):", "@rc_dir", Self.tmuxArgument(directory.path),
-                      ";", "set-option", "-t", "=\(name):", "@rc_agent", agent,
-                      ";", "set-option", "-t", "=\(name):", "@rc_worktree", worktree ? "1" : "0",
+        _ = try tmux(["new-session", "-d", "-s", session, "-c", Self.tmuxArgument(directory.path).replacingOccurrences(of: "#", with: "##"), "-e", "PATH=\(ProcessRunner(environment: environment).environment["PATH"]!)"] + command +
+                     [";", "set-option", "-t", "=\(session):", "remain-on-exit", "on",
+                      ";", "set-option", "-t", "=\(session):", "@rc_dir", Self.tmuxArgument(directory.path),
+                      ";", "set-option", "-t", "=\(session):", "@rc_agent", agent,
+                      ";", "set-option", "-t", "=\(session):", "@rc_worktree", worktree ? "1" : "0",
                       // tmux shows 10 characters of the name by default.
-                      ";", "set-option", "-t", "=\(name):", "status-left-length", "50"], disclaim: true)
+                      ";", "set-option", "-t", "=\(session):", "status-left-length", "50"], disclaim: true)
         let wait = max(0, min(60, Int(environment["HERDOFMACS_RC_STARTUP_WAIT"] ?? "8") ?? 8))
         var pane = "", url: String?, waiting = false
         for second in 0..<wait {
             try await Task.sleep(nanoseconds: 1_000_000_000)
-            pane = (try? tmux(["capture-pane", "-p", "-J", "-t", "=\(name):", "-S", "-60"])) ?? ""
-            let dead = (try? tmux(["display-message", "-p", "-t", "=\(name):", "#{pane_dead}"])) != "0"
+            pane = (try? tmux(["capture-pane", "-p", "-J", "-t", "=\(session):", "-S", "-60"])) ?? ""
+            let dead = (try? tmux(["display-message", "-p", "-t", "=\(session):", "#{pane_dead}"])) != "0"
             let blocker = agent == "codex" ? #"(trust|sign in|log in)"# : #"(trust the files|workspace trust|trust this|sign in|log in)"#
             let blocked = capture(blocker, in: pane) != nil
             if blocked && attended && !dead { waiting = true; break }
             if dead || blocked {
-                _ = try? tmux(["kill-session", "-t", "=\(name)"])
+                _ = try? tmux(["kill-session", "-t", "=\(session)"])
                 throw VitalsError("\(agent) did not start. Trust the folder or sign in locally if prompted.\n\(pane.suffix(1500))")
             }
             if agent == "claude" {
@@ -245,28 +249,27 @@ struct Sessions {
                 if url != nil { break }
             } else if second >= 2 && !pane.isEmpty { break }
         }
-        _ = try tmux(["set-option", "-t", "=\(name):", "remain-on-exit", "off"])
+        _ = try tmux(["set-option", "-t", "=\(session):", "remain-on-exit", "off"])
         let started = "Started \(agent) session \(name) in \(label)\(worktree ? " (worktree)" : (isGit ? "" : " (no git, no worktree)")).\n"
         if waiting || !trusted {
-            return started + "\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(name)"
+            return started + "\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(session)"
         }
         if agent == "claude" { return started + (url ?? "Open it from claude.ai/code or the Claude app.") }
         if let known, try await listInCodexApp(name, socket: socket, directory: directory, worktree: worktree, known: known, wait: wait) {
             return started + "Open it from the Codex app."
         }
-        return started + "The Codex app shows it after its first message. Connect to send one:\n  tmux attach -t \(name)"
+        return started + "The Codex app shows it after its first message. Connect to send one:\n  tmux attach -t \(session)"
     }
     /// tmux reads an argument that ends in `;` as the end of a command.
     static func tmuxArgument(_ text: String) -> String { text.hasSuffix(";") ? text.dropLast() + "\\;" : text }
     func killChoices() -> [BotReply.Button] {
         rows().map { row -> BotReply.Button in
-            let (name, agent) = Self.identity(row)
+            let (_, name, agent) = Self.identity(row)
             return .init(text: "\(agentName(agent)): \(name)", data: "/kill_session \(agent)/\(name)")
         }.sorted { $0.data < $1.data }
     }
     func kill(_ name: String) throws -> String {
-        // `agent/name` or a name.
-        guard let session = rows().map(Self.identity).first(where: { [$0.name, "\($0.agent)/\($0.name)"].contains(name) })?.name else {
+        guard let session = rows().map(Self.identity).first(where: { [$0.name, $0.session, "\($0.agent)/\($0.name)"].contains(name) })?.session else {
             throw VitalsError("No matching agent session; it may have already ended. Use /kill_session to refresh the list.")
         }
         _ = try tmux(["kill-session", "-t", "=\(session)"])

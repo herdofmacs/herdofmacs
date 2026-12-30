@@ -484,7 +484,7 @@ final class SessionAndInstallTests: TemporaryTest {
         let names = (0..<19).map { "s" + String(format: "%02d", $0) }
         runner.respond = { invocation in
             ProcessResult(status: 0, output: invocation.arguments.first == "list-sessions"
-                          ? (names.map { $0 + "|1|/repo|0|codex|0" } + ["shared|1|/a|b|0|claude|0", "claude-mine|1||0||"]).joined(separator: "\n") : "")
+                          ? (names.map { $0 + "-codex|1|/repo|0|codex|0" } + ["shared-claude|1|/a|b|0|claude|0", "claude-mine|1||0||"]).joined(separator: "\n") : "")
         }
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse(""), runner: runner)
         let first = try await dispatcher.reply(ParsedCommand("/kill_session"), ack: { _ in })
@@ -504,8 +504,8 @@ final class SessionAndInstallTests: TemporaryTest {
             catch { XCTAssertTrue(String(describing: error).contains("No matching agent session"), "\(error)") }
         }
         XCTAssertFalse(runner.calls.contains { $0.arguments.first == "kill-session" })
-        for name in ["claude/shared", "s01"] { _ = try await dispatcher.reply(ParsedCommand("/kill_session " + name), ack: { _ in }) }
-        XCTAssertEqual(runner.calls.filter { $0.arguments.first == "kill-session" }.map(\.arguments), [["kill-session", "-t", "=shared"], ["kill-session", "-t", "=s01"]])
+        for name in ["claude/shared", "s01", "s02-codex"] { _ = try await dispatcher.reply(ParsedCommand("/kill_session " + name), ack: { _ in }) }
+        XCTAssertEqual(runner.calls.filter { $0.arguments.first == "kill-session" }.map(\.arguments), ["shared-claude", "s01-codex", "s02-codex"].map { ["kill-session", "-t", "=" + $0] })
         for invalid in ["/kill_session --page 0", "/kill_session --page -1", "/kill_session --page nope", "/kill_session --page 1 extra", "/kill_session codex/../x"] {
             do { _ = try await dispatcher.reply(ParsedCommand(invalid), ack: { _ in }); XCTFail(invalid) } catch {}
         }
@@ -580,7 +580,7 @@ final class SessionAndInstallTests: TemporaryTest {
         var sessions = Sessions(paths: paths, settings: try Settings.parse("remote_control: {worktree: always}"), runner: runner)
         sessions.environment = ["HERDOFMACS_RC_STARTUP_WAIT": "1"]
         let reply = try await sessions.start(agent: "claude", directory: folder, label: "~/new", requestedName: "first", attended: true, ack: { _ in })
-        XCTAssertTrue(reply.contains("tmux attach -t first"), reply)
+        XCTAssertTrue(reply.contains("tmux attach -t first-claude"), reply)
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         XCTAssertFalse(launch.arguments.contains("--worktree"))
@@ -749,7 +749,7 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         let rc = try XCTUnwrap(launch.arguments.firstIndex(of: "--rc"))
         XCTAssertEqual(Array(launch.arguments[(rc - 2)...].prefix(4)), ["--name", "safe-name", "--rc", "safe-name"])
-        XCTAssertEqual(Array(launch.arguments.prefix(4)), ["new-session", "-d", "-s", "safe-name"])
+        XCTAssertEqual(Array(launch.arguments.prefix(4)), ["new-session", "-d", "-s", "safe-name-claude"])
         XCTAssertFalse(launch.arguments.contains("--worktree"))
         XCTAssertFalse(launch.arguments.contains { $0.contains("dangerously") || $0.contains("permission-mode") || $0.contains("ask-for-approval") })
     }
@@ -776,9 +776,9 @@ final class SessionAndInstallTests: TemporaryTest {
     func testGeneratedNamesGrowOnlyWhileTheShorterOneIsTaken() async throws {
         try trust("claude", [try project("Owner/jazzy-fish")])
         let runner = RecordingRunner()
-        // The user's own tmux session has the second name.
+        // A Codex session has the second name.
         runner.respond = { invocation in
-            let missing = invocation.arguments.first == "list-sessions" || (invocation.arguments.first == "has-session" && invocation.arguments.last != "=jazzy-fish-1230-17")
+            let missing = invocation.arguments.first == "list-sessions" || (invocation.arguments.first == "has-session" && invocation.arguments.last != "=jazzy-fish-1230-17-codex")
             return ProcessResult(status: missing ? 1 : 0, output: "")
         }
         var sessions = try sessions(runner: runner)
@@ -789,7 +789,7 @@ final class SessionAndInstallTests: TemporaryTest {
             _ = try await sessions.start(agent: "claude", project: "Owner/jazzy-fish", requestedName: nil, ack: { _ in })
         }
         for time in ["2026-12-30 17:28:51", "2026-12-30 17:28:51", "2026-12-30 17:28:51", "2026-12-30 17:28:52", "2026-12-31 09:00:00"] { try await start(time) }
-        let names = runner.calls.filter { $0.arguments.first == "new-session" }.map { $0.arguments[3] }
+        let names = runner.calls.filter { $0.arguments.first == "new-session" }.map { $0.arguments[3].replacingOccurrences(of: "-claude", with: "") }
         XCTAssertEqual(names, ["jazzy-fish-1230", "jazzy-fish-1230-1728", "jazzy-fish-1230-172851", "jazzy-fish-1230-172852", "jazzy-fish-1231"])
         try await start("2026-12-31 09:00:00"); try await start("2026-12-31 09:00:00"); try await start("2026-12-31 09:00:00")
         do { try await start("2026-12-31 09:00:00"); XCTFail("Only one session per second") }
@@ -824,7 +824,7 @@ final class SessionAndInstallTests: TemporaryTest {
             runner.calls.removeAll()
             let reply = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "first", ack: { _ in })
             XCTAssertEqual(requests, listed ? ["thread/name/set new first", "thread/goal/set new paused", "thread/goal/clear new "] : [])
-            XCTAssertTrue(reply.hasSuffix(listed ? "Open it from the Codex app." : "tmux attach -t first"), reply)
+            XCTAssertTrue(reply.hasSuffix(listed ? "Open it from the Codex app." : "tmux attach -t first-codex"), reply)
         }
     }
     func testCodexWorktreeLaunchOmitsRemote() async throws {
@@ -880,7 +880,7 @@ final class SessionAndInstallTests: TemporaryTest {
         sessions.environment["HERDOFMACS_RC_STARTUP_WAIT"] = "1"
         do { _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "trust-test", ack: { _ in }); XCTFail("Trust prompt must fail") }
         catch { XCTAssertTrue(String(describing: error).contains("Trust the folder")) }
-        XCTAssertTrue(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=trust-test"] })
+        XCTAssertTrue(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=trust-test-codex"] })
         XCTAssertFalse(runner.calls.contains { $0.arguments.first == "send-keys" })
     }
     func testDryRunHasNoFilesystemOrMutatingProcessEffects() throws {

@@ -152,7 +152,7 @@ shell files only bootstrap builds or forward old entry points.
   `--remote`. Leave the
   daemon lifecycle to Codex. With `remote_control.enabled: false`, refuse
   new sessions. Never send Codex pairing codes to Telegram.
-- The tmux session, Claude and Codex share one name, without an agent prefix.
+- Claude and Codex show the session's plain name; its tmux session is `<name>-<agent>`.
   `@rc_agent` marks herd's tmux sessions; never list or end one without it.
 - Codex lists a conversation only after a message or a goal. Set a paused goal and
   clear it. Never send a message or start a turn for the user.

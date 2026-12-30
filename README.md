@@ -60,7 +60,7 @@ app. The desktop apps are not used.
 - Telegram only starts, lists and ends sessions. It never sees or sends what
   you type to the agent.
 - The terminal shows the same sessions: `herd list-sessions`, or
-  `tmux attach -t <name>` to join one at the Mac. Both use your default
+  `tmux attach -t <name>-claude` to join one at the Mac. Both use your default
   tmux server.
 - Sessions run as you, on your Mac, with your files and logins. Use a private
   chat with the bot, and turn on two-step verification in Telegram.
@@ -925,7 +925,7 @@ Temperature spikes and upgrade logs have separate histories.
 ### Claude and Codex sessions
 
 `/new_session_claude` and `/new_session_codex` start detached tmux sessions
-(named after the session) with Remote Control on by default.
+(`<name>-claude` or `<name>-codex`) with Remote Control on by default.
 Set `remote_control.enabled` to `false` in `config.yaml` to block new
 sessions. You can still list and end existing sessions.
 
@@ -954,9 +954,10 @@ sessions. You can still list and end existing sessions.
   `:`). Without one you get `<folder>-<MMDD>`, such as `jazzy-fish-1230`. If
   that name was used today, the hour is added, then the minute, then the second:
   `jazzy-fish-1230-17`, `jazzy-fish-1230-1728`, `jazzy-fish-1230-172851`.
-  tmux, Claude and Codex all show this name. Names are unique across your tmux
-  sessions, so `/kill_session <name>` always knows which to end. `herd` only
-  lists and ends sessions that it started.
+  The Claude and Codex apps show this name; tmux adds the agent, as in
+  `jazzy-fish-1230-codex`. Names are unique across Claude and Codex, so
+  `/kill_session <name>` always knows which to end. `herd` only lists and ends
+  sessions that it started.
 - **Worktrees:** with `remote_control.worktree: always` (the default) each
   session in a git repo gets its own worktree; `named` only when you pass a
   name; `never` runs in the folder itself. Folders that aren't git repos
