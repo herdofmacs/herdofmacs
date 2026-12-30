@@ -28,9 +28,8 @@ final class HealthHistoryTests: TemporaryTest {
                                  "memory_active_pages": .number(1073741824 / Double(getpagesize()))])
         }
         let status = try dispatcher.healthReply(ParsedCommand("/status"), now: now)
-        XCTAssertTrue(status.text.hasPrefix("🟢 HEALTHY · Mac <Mini> & Co"))
-        XCTAssertEqual(status.blocks[0].html, "<b>🟢 HEALTHY</b> · Mac &lt;Mini&gt; &amp; Co")
-        XCTAssertTrue(status.blocks[1].html.hasPrefix("<i>\(stamp(now))</i>"))
+        XCTAssertTrue(status.text.hasPrefix("🟢 Mac <Mini> & Co · HEALTHY\n\(stamp(now))\n"))
+        XCTAssertEqual(status.blocks[0].html, "🟢 <b>Mac &lt;Mini&gt; &amp; Co</b> · HEALTHY\n<i>\(stamp(now))</i>")
         XCTAssertFalse(status.plain.contains("Thermal pressure"))
         XCTAssertTrue(status.text.contains("🟡 Swap · 0.18 GiB for 1m · degraded from 16"), status.text)
         XCTAssertTrue(status.text.contains("⚡ Chip · 0.15 Wh in 24h · under €0.01 a day, €0.02 a year"), status.text)

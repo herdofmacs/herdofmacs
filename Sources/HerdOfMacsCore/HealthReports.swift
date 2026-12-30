@@ -41,6 +41,23 @@ private struct Metric {
     }
 }
 
+private func light(_ status: String?) -> (color: String, label: String) {
+    switch status {
+    case "HEALTHY": return ("🟢", "HEALTHY")
+    case "DEGRADED": return ("🟠", "DEGRADED")
+    case "CRITICAL": return ("🔴", "CRITICAL")
+    default: return ("⚪", "Unknown")
+    }
+}
+
+extension ReportBlock {
+    /// The first lines of alerts, /status and /detail.
+    static func health(_ name: String, _ status: String?, at time: String) -> ReportBlock {
+        let (color, label) = light(status)
+        return .formatted([.text("\(color) "), .bold(name), .text(" · \(label)\n"), .italic(time)])
+    }
+}
+
 extension CommandDispatcher {
     func healthReply(_ command: ParsedCommand, now: Date = Date()) throws -> BotReply {
         try command.validateArity(command.name == "history" ? 0...1 : 0...0)
@@ -102,12 +119,8 @@ private struct HealthReports {
     var readings: Readings { Readings(day) }
 
     func health(_ row: Reading) -> String {
-        switch row["overall_status"]?.string {
-        case "HEALTHY": return "🟢 HEALTHY"
-        case "DEGRADED": return "🟠 DEGRADED"
-        case "CRITICAL": return "🔴 CRITICAL"
-        default: return "⚪ Unknown"
-        }
+        let (color, label) = light(row["overall_status"]?.string)
+        return "\(color) \(label)"
     }
 
     func cores(_ row: Reading) -> String { row["cpu_cores"]?.double.map(whole) ?? "N/A" }
@@ -121,8 +134,7 @@ private struct HealthReports {
         }
         let swap = swapLine()
         if !issues.contains(swap) { lines.append(swap) }
-        return [.formatted([.bold(health(latest)), .text(" · \(name)")]),
-                .formatted([.italic(latest["timestamp"]?.string ?? "")]),
+        return [.health(name, latest["overall_status"]?.string, at: latest["timestamp"]?.string ?? ""),
                 .paragraph(lines.joined(separator: "\n")), .paragraph(energy())]
     }
 
