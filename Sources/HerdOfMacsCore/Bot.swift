@@ -288,7 +288,7 @@ actor BotLoop {
             let transport = self.transport
             var reply: BotReply?
             var text: String?
-            if let message = update.message, String(message.chat.id) == transport.chatID { text = message.text }
+            if let message = update.message, String(message.chat.id) == transport.chatID, message.text?.hasPrefix("/") == true { text = message.text }
             // A tapped button runs its command line, with the same checks as a
             // typed command; buttons on messages in other chats are ignored.
             if let callback = update.callback_query, let message = callback.message, String(message.chat.id) == transport.chatID {

@@ -116,8 +116,9 @@ shell files only bootstrap builds or forward old entry points.
 
 ## Telegram and sessions
 
-- Only dispatch messages from TELEGRAM_CHAT_ID. Normalize the exact command
-  word, including case, hyphens and @bot suffixes; validate argument counts.
+- Only dispatch messages from TELEGRAM_CHAT_ID that start with `/`; never answer
+  anything else. Normalize the exact command word, including case, hyphens and
+  @bot suffixes; validate argument counts.
 - Persist completion offsets before delivering replies so failed delivery
   cannot replay completed admin commands. There is still a crash window
   between an external side effect and its offset commit; no exactly-once claim.

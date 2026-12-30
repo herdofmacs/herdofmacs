@@ -347,10 +347,10 @@ silently interpreted as a new monitoring session.
 
 The registry generates the menu and help. The live bot registers it with
 `setMyCommands`, polls `getUpdates` with a 10-second server timeout and a
-15-second HTTP deadline, and processes updates in ID order. Only messages whose
-chat ID exactly equals `TELEGRAM_CHAT_ID` reach dispatch. Other messages and
-unsupported updates are acknowledged by advancing the offset without executing
-commands. Dispatch normalizes case and hyphens to underscores, removes a leading
+15-second HTTP deadline, and processes updates in ID order. Only messages that
+start with `/` and whose chat ID exactly equals `TELEGRAM_CHAT_ID` reach
+dispatch. Other messages and unsupported updates are acknowledged by advancing
+the offset without executing commands or answering. Dispatch normalizes case and hyphens to underscores, removes a leading
 slash and `@botname` suffix, and matches the entire command word.
 
 `PowerEvents` announces each boot once: `last_boot` holds the boot session UUID
