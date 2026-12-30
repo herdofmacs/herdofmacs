@@ -31,6 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let content = NSHostingController(rootView: PanelView(model: model))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
+        // macOS can refuse to activate the app, and a transient popover then ignores clicks and switches to other apps.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clickedOutside() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         watch = model.$dashboard.sink { [weak self] in self?.show($0.state, title: $0.title) }
         model.start()
         // Not from a build folder. Someone who turned the login item off keeps it off:
@@ -51,6 +56,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dot.layer?.backgroundColor = (state == .alert ? NSColor.systemRed : .systemBlue).cgColor
         let bounds = button.bounds
         dot.setFrameOrigin(NSPoint(x: bounds.midX + 2.5, y: button.isFlipped ? bounds.midY - 9 : bounds.midY + 2))
+    }
+    private func clickedOutside() {
+        // toggle() handles a click on the menu bar item; closing here first would make it reopen the popover.
+        if item.button?.window?.frame.contains(NSEvent.mouseLocation) != true { popover.close() }
+    }
+    @objc private func appActivated(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if app != .current { popover.close() }
     }
     @objc private func toggle() {
         guard let button = item.button else { return }
