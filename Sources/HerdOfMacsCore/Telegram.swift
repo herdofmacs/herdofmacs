@@ -28,13 +28,17 @@ final class Telegram: Messaging {
     /// The topic that messages go to; nil is the main chat.
     var topic: () -> Int64? = { nil }
     var topicLost: (Int64) -> Void = { _ in }
-    /// Set on a Mac with a topic of its own, to name it in the main chat.
+    /// Named in messages to the main chat, which several Macs share.
     var machine: String?
     /// Where jobs send notifications: their log when Telegram is off.
     static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
         guard settings.telegramEnabled else { return ConsoleMessenger(tag: "Telegram is off") }
         let telegram = Telegram(try Credentials.load(paths, settings: settings))
-        if settings.telegramRole == .client { TopicFile(paths).attach(to: telegram, machine: settings.machineName) }
+        switch settings.telegramRole {
+        case .client: TopicFile(paths).attach(to: telegram, machine: settings.machineName)
+        case .gateway: TopicFile(paths).attach(to: telegram)
+        default: break
+        }
         return telegram
     }
     init(_ credentials: Credentials, session: URLSession = URLSession(configuration: .ephemeral)) { self.credentials = credentials; self.session = session }

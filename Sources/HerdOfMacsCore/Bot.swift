@@ -221,6 +221,8 @@ struct BotUpdate: Decodable {
         let text: String?
         var date: Double? = nil
         var message_thread_id: Int64? = nil
+        /// Set by `LinkClient` when the command was sent to all Macs: the reply goes to the main chat, with this name.
+        var answerAs: String? = nil
     }
     /// A tapped inline button. `message` is the bot message carrying it.
     struct CallbackQuery: Decodable {
@@ -241,8 +243,13 @@ protocol BotTransport: Messaging {
     func answer(callback id: String) async throws
     /// The same chat, in one Mac's topic.
     func inTopic(_ id: Int64) -> BotTransport
+    /// The main chat, where each message names the Mac.
+    func inMainChat(naming machine: String) -> BotTransport
 }
-extension BotTransport { func inTopic(_ id: Int64) -> BotTransport { self } }
+extension BotTransport {
+    func inTopic(_ id: Int64) -> BotTransport { self }
+    func inMainChat(naming machine: String) -> BotTransport { self }
+}
 extension Telegram: BotTransport {
     var chatID: String { credentials.chatID }
     func poll(offset: Int64) async throws -> [BotUpdate] {
@@ -284,6 +291,11 @@ extension Telegram: BotTransport {
         copy.topic = { id }; copy.topicLost = topicLost
         return copy
     }
+    func inMainChat(naming machine: String) -> BotTransport {
+        let copy = Telegram(credentials, session: session)
+        copy.machine = machine
+        return copy
+    }
 }
 
 actor BotLoop {
@@ -297,18 +309,21 @@ actor BotLoop {
     let stopping: () -> Bool
     /// An older command could surprise the user, such as last night's update.
     static let commandLifetime: TimeInterval = 3600
-    /// Passes a command from a topic on to that topic's Mac.
-    let route: ((_ text: String, _ topic: Int64, _ update: Int64, _ received: Date) throws -> BotReply?)?
+    /// On the gateway: chooses the Macs that run a command.
+    let route: ((_ text: String, _ topic: Int64?, _ update: Int64, _ received: Date) throws -> Routing)?
+    /// Where this Mac's own messages go.
+    let home: (BotTransport) -> BotTransport
     let now: () -> Date
     private let pollFile: URL
     private var lastPoll: Date?
     init(transport: BotTransport, offsetFile: URL, power: PowerEvents? = nil,
          stopping: @escaping () -> Bool = { mv_cancelled() != 0 },
          reload: (() async throws -> BotTransport)? = nil,
-         route: ((_ text: String, _ topic: Int64, _ update: Int64, _ received: Date) throws -> BotReply?)? = nil,
+         route: ((_ text: String, _ topic: Int64?, _ update: Int64, _ received: Date) throws -> Routing)? = nil,
+         home: @escaping (BotTransport) -> BotTransport = { $0 },
          now: @escaping () -> Date = Date.init,
          handler: @escaping (ParsedCommand, Messaging) async throws -> BotReply) throws {
-        self.reload = reload; self.route = route; self.now = now
+        self.reload = reload; self.route = route; self.home = home; self.now = now
         self.transport = transport; self.offsetFile = offsetFile; self.power = power; self.stopping = stopping; self.handler = handler
         let text = readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.isEmpty || Int64(text) != nil else { throw VitalsError("Invalid bot_offset") }
@@ -349,14 +364,25 @@ actor BotLoop {
                 if let lastPoll, now().timeIntervalSince(lastPoll) > Self.commandLifetime { sent = lastPoll }
             }
             if let topic, route != nil { transport = transport.inTopic(topic) }
+            if let name = update.message?.answerAs { transport = transport.inMainChat(naming: name) }
+            let asked = transport
+            var note: BotReply?
             if let text, now().timeIntervalSince(sent) > Self.commandLifetime {
                 reply = BotReply(text: "⌛ Not run, because it is more than 1 hour old: \(text)")
-            } else if let text, let topic, let route {
-                do { reply = try route(text, topic, update.update_id, sent) } catch { reply = BotReply(text: "Command failed: \(error)") }
             } else if let text {
-                try? await transport.typing()
-                do { reply = try await handler(ParsedCommand(text), transport) }
-                catch { reply = BotReply(text: "Command failed: \(error)") }
+                do {
+                    let routing = try route?(text, topic, update.update_id, sent) ?? Routing(text: text)
+                    note = routing.reply
+                    switch routing.place {
+                    case .here: break
+                    case .mainChat(let name): transport = transport.inMainChat(naming: name)
+                    case .ownTopic: transport = home(transport)
+                    }
+                    if let text = routing.text {
+                        try? await transport.typing()
+                        reply = try await handler(ParsedCommand(text), transport)
+                    }
+                } catch { reply = BotReply(text: "Command failed: \(error)") }
             }
             // Record completion before sending a reply: a delivery failure must
             // not replay an update or start a second agent session.
@@ -364,12 +390,13 @@ actor BotLoop {
             try atomicWrite("\(next)\n", to: offsetFile)
             offset = next
             if let reply { try await transport.send(reply) }
+            if let note { try await asked.send(note) }
         }
     }
     func poll() async throws {
         // A revoked token can prevent the next batch from ever arriving.
         await reloadIfRequested()
-        await power?.announceStart(transport)
+        await power?.announceStart(home(transport))
         let updates = try await transport.poll(offset: offset)
         if !connected {
             // The updater waits for this before it accepts a new version.
@@ -395,7 +422,7 @@ actor BotLoop {
         // farewell does not wait for it.
         let farewell = Task { [power] in
             while mv_cancelled() == 0 { try await Task.sleep(nanoseconds: 250_000_000) }
-            await power?.announceStop(self.transport)
+            await power?.announceStop(self.home(self.transport))
         }
         defer { farewell.cancel() }
         while mv_cancelled() == 0 && !Task.isCancelled {

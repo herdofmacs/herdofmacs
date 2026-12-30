@@ -678,8 +678,8 @@ They restart together. The app controls which windows and tasks resume.
 ### Several Macs in one chat
 
 One bot can serve all your Macs. One Mac, which should always be on, is the gateway: it reads
-the bot's messages and answers in the main chat. Every other Mac is a client with its own
-topic: send `/status` there and that Mac answers. Clients connect to the gateway over
+the bot's messages. The others are clients. Each Mac gets its own topic: send `/status` there
+and that Mac answers. The main chat is for all of them. Clients connect to the gateway over
 [Tailscale](https://tailscale.com), so a laptop works from any network.
 
 1. Install version 0.6.0 or later on every Mac, and sign in to Tailscale with the same account.
@@ -717,6 +717,17 @@ dotsecenv secret get herdofmacs::TELEGRAM_TOKEN |
 It prints `{"ok":true,"result":true}` and never shows the token. For a token that is not in
 dotsecenv, replace the first line with `pbpaste |` and copy the token first.
 
+Where you send a command decides which Mac runs it:
+
+| Command | In a Mac's topic | In the main chat |
+|---|---|---|
+| `/status`, `/detail`, `/thermal`, `/swap`, `/outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
+| `/update`, `/list_sessions`, `/kill_session`, `/new_session_claude`, `/new_session_codex` | That Mac runs it | Shows a button for each Mac. The answer appears in the topic of the one you tap |
+| `/list_machines`, `/remove_machine` | Works only in the gateway's topic | The gateway answers |
+
+Each Mac sends its alerts and update reports to its own topic. The main chat says when a Mac
+joins, becomes idle or returns. The gateway gets its topic when the first client joins.
+
 | `telegram.role` | This Mac |
 |---|---|
 | Not set | Works alone: reads the bot's messages for itself. Do not use it on a second Mac |
@@ -739,6 +750,12 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
   confirm that the caller is your own device. It carries only the bot's commands. The gateway
   listens on TCP port 47600 of its Tailscale address. A tailnet with its own access rules must
   allow that port between your Macs.
+- **Remove a Mac:** use `/remove_machine`. If `herd` still runs there as a client, it asks to join
+  again within about a minute: tap **Allow** to add it back, or **Refuse** to keep it out. To
+  stop it from asking, set `role: notifier` on it and run `herd install`.
+- **Add a refused Mac:** use `/remove_machine` for it, then tap **Allow** when it asks again.
+- **Different versions:** a client with version 0.7.0 or earlier answers commands from the main
+  chat in its own topic. Update all your Macs together.
 - **Lost Mac:** remove it from Tailscale and with `/remove_machine`, then
   [replace the token](#gpg-availability-and-rotation) on every Mac.
 

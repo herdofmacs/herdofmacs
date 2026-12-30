@@ -142,6 +142,8 @@ shell files only bootstrap builds or forward old entry points.
   A `client` receives its commands over `Link` (TCP 47600, TLS with a key derived from the token) and sends to
   Telegram itself. Keep both checks: the shared key, and `Tailnet.owned` for the caller.
   The link carries bot commands only, and a Mac gets none until the owner allows it.
+- In the main chat of several Macs, `Machines.everywhere` commands go to every connected Mac and
+  `Machines.targeted` ones ask for a Mac. A new command that changes something belongs in `targeted`.
 - Commands expire after 1 hour (`BotLoop.commandLifetime`), on every Mac.
 - Run `tailscale up` without options: any option fails when the user has other settings.
 - Put a Mac's name in bold with `BotReply(naming:)`. Send other text plain, split

@@ -122,6 +122,9 @@ final class Database {
         CREATE TABLE IF NOT EXISTS machine_commands (
         id INTEGER PRIMARY KEY, update_id INTEGER UNIQUE NOT NULL, machine TEXT NOT NULL, text TEXT NOT NULL, received REAL NOT NULL)
         """)
+        if try !query("PRAGMA table_info(machine_commands)").contains(where: { $0["name"]?.string == "main_chat" }) {
+            try query("ALTER TABLE machine_commands ADD COLUMN main_chat INTEGER NOT NULL DEFAULT 0")
+        }
         let updateColumns = try query("PRAGMA table_info(update_runs)").compactMap { $0["name"]?.string }
         if !updateColumns.contains("dry_run") {
             try query("ALTER TABLE update_runs ADD COLUMN dry_run INTEGER")

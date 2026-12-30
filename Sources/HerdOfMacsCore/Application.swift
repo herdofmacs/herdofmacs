@@ -214,7 +214,8 @@ public enum Application {
             var active = telegram
             var offsetFile = paths.data.appendingPathComponent("bot_offset")
             var reloaded: (Telegram) -> BotTransport = { $0 }
-            var route: ((String, Int64, Int64, Date) throws -> BotReply?)?
+            var route: ((String, Int64?, Int64, Date) throws -> Routing)?
+            var home: (BotTransport) -> BotTransport = { $0 }
             var tasks: [Task<Void, Never>] = []
             #if os(macOS)
             let tailnet = Tailnet(runner: runner)
@@ -225,12 +226,18 @@ public enum Application {
             if settings.telegramRole == .gateway {
                 guard !telegram.chatID.hasPrefix("-") else { throw VitalsError("telegram.role: gateway needs a private chat with the bot; TELEGRAM_CHAT_ID is a group") }
                 let machines = Machines(try Database(paths.database))
-                telegram.topicLost = { try? machines.forget(topic: $0) }
+                let topic = TopicFile(paths)
+                telegram.topicLost = { lost in
+                    try? machines.forget(topic: lost)
+                    if topic.current == lost { topic.lose(lost) }
+                }
                 let server = LinkServer(machines: machines, tailnet: tailnet, telegram: telegram)
-                route = { try machines.route($0, topic: $1, update: $2, received: $3) }
+                server.own = (settings.machineName, topic)
+                route = { try machines.route($0, topic: $1, own: topic.current, name: settings.machineName, update: $2, received: $3) }
+                home = { chat in topic.current.map(chat.inTopic) ?? chat }
                 reloaded = { $0.topicLost = telegram.topicLost; server.use($0); active = $0; return $0 }
                 tasks.append(Task { await server.run() })
-                watch { try await active.send($0) }
+                watch { [home] in try await home(active).send($0) }
             } else if settings.telegramRole == .client {
                 let topic = TopicFile(paths)
                 topic.attach(to: telegram, machine: settings.machineName)
@@ -250,7 +257,7 @@ public enum Application {
             let bot = try BotLoop(transport: transport, offsetFile: offsetFile, power: power,
                                   reload: { [session = telegram.session, botID = telegram.credentials.botID, reloaded] in
                 reloaded(try await Telegram.reloaded(paths, botID: botID, session: session))
-            }, route: route) { command, messenger in
+            }, route: route, home: home) { command, messenger in
                 // The bot is long-lived; changes to session/update settings
                 // should apply to the next command without restarting it.
                 let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.load(paths), runner: runner)
