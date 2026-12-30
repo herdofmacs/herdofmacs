@@ -269,11 +269,11 @@ extension Telegram: BotTransport {
         try await deliver("sendMessage", ["text": String(reply.text.prefix(3800))].merging(markup) { $1 }, silent: silent)
     }
     func answer(callback id: String) async throws { _ = try await request("answerCallbackQuery", fields: ["callback_query_id": id], timeout: 5) }
-    /// Turns topics on when the first other Mac joins.
+    /// Turns topics on when the first other Mac joins, and lists them in a sidebar so they can be found.
     func createTopic(_ name: String) async throws -> Int64 {
         let bot = try await request("getMe", fields: [:], timeout: 10)["result"] as? [String: Any]
-        if bot?["has_topics_enabled"] as? Bool != true {
-            _ = try await request("setMySettings", fields: ["has_topics_enabled": true, "allows_users_to_create_topics": false])
+        if bot?["has_topics_enabled"] as? Bool != true || bot?["has_topic_sidebar"] as? Bool != true {
+            _ = try await request("setMySettings", fields: ["has_topics_enabled": true, "has_topic_sidebar": true, "allows_users_to_create_topics": false])
         }
         let topic = try await request("createForumTopic", fields: ["chat_id": chatID, "name": String(name.prefix(128))])["result"] as? [String: Any]
         guard let id = topic?["message_thread_id"] as? Int64 else { throw VitalsError("Telegram returned no topic") }

@@ -699,9 +699,23 @@ topic: send `/status` there and that Mac answers. Clients connect to the gateway
    ```
 
 4. The main chat asks whether the Mac may join. Tap **Allow**.
+5. Open the topic with the Mac's name in the same chat. A message there says that the Mac is
+   connected. Send `/status` there to check that it answers.
 
-The chat must be a private one with your bot. `herd` turns on topics for the bot when the
-first Mac joins.
+The chat must be a private one with your bot, not a group. When a Mac joins, `herd` turns on
+topics for the bot and lists them in a sidebar.
+
+**If you don't see the topic,** close the chat and open it again. Version 0.7.0 and earlier did
+not turn on the sidebar. To turn it on for any bot, run this on a Mac that has the bot's token:
+
+```bash
+dotsecenv secret get herdofmacs::TELEGRAM_TOKEN |
+  sed 's|.*|url = "https://api.telegram.org/bot&/setMySettings"|' |
+  curl -sS -K - -d has_topics_enabled=true -d has_topic_sidebar=true -d allows_users_to_create_topics=false
+```
+
+It prints `{"ok":true,"result":true}` and never shows the token. For a token that is not in
+dotsecenv, replace the first line with `pbpaste |` and copy the token first.
 
 | `telegram.role` | This Mac |
 |---|---|
