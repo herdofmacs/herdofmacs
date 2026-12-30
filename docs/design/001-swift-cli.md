@@ -290,6 +290,7 @@ two minutes old, they collect a live snapshot without writing a row.
 | Uptime/load | `uptime`, `sysctl hw.ncpu`, `sysctl vm.loadavg`; core count and 1/5/15-minute load | Graded with CPU activity: load alone jumps after a wake while the CPU is idle. Missing load warns |
 | Throttling | `pmset -g therm`; CPU speed limit and warning output | A speed limit below 100% or recognized recorded thermal warnings warns |
 | Power source | `pmset -g batt`; AC, Battery, or Unknown, with the battery's percentage and minutes left | Under 60 minutes left warns; under 30 is critical. No estimate is healthy. An unknown source warns |
+| Telegram secrets | One lookup of both secrets through dotsecenv when Telegram is on; skipped with `--no-notify` | A failed lookup is an unavailable reading |
 | Prevent-sleep feature | `pmset -g` when enabled | Sleep setting other than 0, including unknown, warns and suggests reinstallation |
 
 Collector subprocesses have 20-second limits. A reading that is unavailable, with its command's

@@ -7,6 +7,12 @@ protocol SecretCapturing {
     func capture(arguments: [String], home: URL, gpgHome: String) throws -> String
 }
 
+/// `reason` is short enough for a report. Neither text holds dotsecenv's output.
+struct SecretFailure: Error, CustomStringConvertible {
+    let reason: String
+    let description: String
+}
+
 struct SecretProcess: SecretCapturing {
     var environment: [String: String] = ProcessInfo.processInfo.environment
     var executable = "dotsecenv"
@@ -59,7 +65,7 @@ struct SecretProcess: SecretCapturing {
             default: reason = "operation failed (status \(status))"
             }
             // Never interpolate dotsecenv's output, arguments, or errors here.
-            throw VitalsError("dotsecenv: \(reason). Check your dotsecenv config, vault and GPG agent, then retry the command."
+            throw SecretFailure(reason: status == 4 ? "GPG key is locked or missing" : "dotsecenv: \(reason)", description: "dotsecenv: \(reason). Check your dotsecenv config, vault and GPG agent, then retry the command."
                 + (noPinentry ? " No passphrase prompt was allowed." : ""))
         }
     }
@@ -69,6 +75,15 @@ struct Credentials {
     let token: String
     let chatID: String
     var botID: String { String(token.prefix { $0 != ":" }) }
+
+    /// Why alerts cannot be sent, or nil when the secrets are readable. A locked key names the command that unlocks it.
+    static func problem(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess()) -> String? {
+        do { _ = try load(paths, settings: settings, process: process); return nil }
+        catch let failure as SecretFailure {
+            guard failure.reason.hasPrefix("GPG key") else { return failure.reason }
+            return failure.reason + " · unlock: dotsecenv secret get \(settings.telegram?.token_secret ?? "\(paths.secretNamespace)::TELEGRAM_TOKEN") >/dev/null"
+        } catch { return "\(error)" }
+    }
 
     static func load(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess()) throws -> Credentials {
         let config = settings.telegram

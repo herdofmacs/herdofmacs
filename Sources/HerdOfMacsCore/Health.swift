@@ -24,6 +24,8 @@ struct HealthCollector {
     var sensor: () throws -> TemperatureSample = TemperatureSample.read
     /// Home directory for the Telegram key expiry check; nil skips it.
     var home: URL? = nil
+    /// Why the Telegram secrets cannot be read, or nil when they can. Only the health job sets it.
+    var telegramProblem: () -> String? = { nil }
     /// Free disk space in GiB. Swap files share it.
     var diskFree: () -> Double? = {
         let values = try? FileManager.default.attributesOfFileSystem(forPath: "/")
@@ -211,6 +213,7 @@ struct HealthCollector {
         if let home, let warning = CredentialKey(home: home, settings: settings, runner: runner, now: now).warning() {
             report.warnings.append(warning)
         }
+        if let problem = telegramProblem() { unavailable("Telegram secrets", problem) }
         let recent = (previous?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 <= 300 } ?? false
         for (name, reason) in missing {
             let issue = "\(name) · unavailable" + (reason.map { " · \($0)" } ?? "")
