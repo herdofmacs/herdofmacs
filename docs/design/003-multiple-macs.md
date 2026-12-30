@@ -286,7 +286,6 @@ Tested on 2026-12-30 on one Mac with Tailscale 1.106.5:
   gives the error "message thread not found". The bot can turn topics on itself.
 - A launchd job reopened Tailscale after its app was ended. `tailscale up` with only `--timeout`
   failed, because this Mac has other settings, so `herd` uses no options.
-
 - A listener on the Tailscale address accepted a call from another device. A Mac that calls its own
   Tailscale address gets "Address already in use" from Network.framework, so test with two devices.
 
