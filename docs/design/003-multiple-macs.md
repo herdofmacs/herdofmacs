@@ -1,6 +1,6 @@
 # 003: One Telegram chat for several Macs
 
-- **Status:** Proposed. Choose option A, option B, or B first and A later.
+- **Status:** Option B chosen. Option A stays as a later option. The details below await approval.
 - **Date:** 2026-12-30
 - **Related:** [design 001](001-swift-cli.md), [issue 5](https://github.com/herdofmacs/herdofmacs/issues/5)
 
@@ -29,11 +29,11 @@ So either each Mac has its own bot (A), or one Mac reads and passes commands on 
 | To add a Mac | Create a bot, add it to the group, store its token | Install Tailscale, store the shared token, tap Allow |
 | Needs | Internet | Internet, and Tailscale for commands |
 | Main Mac is down | Other Macs still take commands | No Mac takes commands. Alerts still arrive |
-| Tailscale is down on a Mac | No effect | That Mac takes no commands. Its alerts still arrive |
+| Tailscale is down on a Mac | No effect | That Mac tries to restart it and takes no commands meanwhile. Its alerts still arrive |
 | A Mac is lost | Revoke its bot | Remove it from Tailscale, and replace the shared token on every Mac |
 | New code | Less | More: a listener, a client and a queue |
 
-**Recommendation: B.** Its daily cost does not grow with the number of Macs. A stays possible
+**Decision: B.** Its daily cost does not grow with the number of Macs. A stays possible
 for people without Tailscale, because both use the shared part below.
 
 ## Shared part
@@ -91,7 +91,7 @@ the age just before running, so a Mac that sleeps in between is covered too.
 - The main Mac sends a silent message when a Mac joins, becomes idle and returns.
 - A returning Mac must stay in contact for 2 minutes before the message is sent.
 - A sleeping Mac wakes briefly by itself. It makes contact only when `pmset -g systemstate`
-  lists `Graphics`, which should mean that it is fully awake.
+  lists `Graphics`, which should mean that it is fully awake. Brief wake-ups cause no messages.
 - After the main Mac starts, it waits 10 minutes before it marks any Mac idle.
 - State is saved only after Telegram accepts the message, as `PowerEvents` does.
 - Other Macs do not send "bot is back" and "bot is pausing". Boot and shutdown messages stay.
@@ -152,7 +152,23 @@ Moving the main role: change the setting on both Macs, then run `herd find-main`
 
 ### Trust
 
-There are no passwords or keys to manage. Tailscale encrypts the connection and knows who is calling.
+A connection must pass two checks, and neither adds a password or key to manage:
+
+| Check | Proves |
+|---|---|
+| Shared key, made from the bot token | The program has the token that all your Macs share |
+| Tailscale identity | Which Mac is calling, and that it is yours |
+
+The shared key is used through TLS with a pre-shared key, which macOS provides. Both sides prove
+that they have the key, and every message is encrypted and protected from changes and replays.
+`herd` contains no encryption code of its own.
+
+- The key is derived with HKDF-SHA256 from the token, with the label `herdofmacs link v1`. The
+  token itself is never sent, and the key is never saved.
+- The cipher is `TLS_PSK_WITH_AES_128_GCM_SHA256`, on TLS 1.2.
+- Replacing the token changes the key. A Mac with the old token is refused until it gets the new
+  one, and reports that the tokens differ.
+- The key is the same on every Mac, so it cannot tell them apart. That is why the Tailscale check stays.
 
 - The main Mac listens only on its Tailscale address, never on Wi-Fi or `localhost`.
 - For each connection it runs `tailscale whois` on the caller's address and port. The caller must
@@ -162,15 +178,13 @@ There are no passwords or keys to manage. Tailscale encrypts the connection and 
   **Refuse**. Until then it receives nothing.
 - Only the commands in `BotCommand.all` can be sent, and the receiving Mac validates them again.
   The link cannot run anything else.
-- The token never travels over the link.
 
-What remains: any program running on an allowed Mac, an agent included, can connect as that Mac
-and take that Mac's commands. It cannot send commands to another Mac. While `herd` is stopped on
-the main Mac, a program there could use its port and send bot commands to the others.
+What remains: a program that can read the token on one of your Macs, such as an agent running as
+you while the GPG key is unlocked, can connect as that Mac. A lost Mac keeps the token, so replace it.
 
 ### The link
 
-One connection stays open, and each line is a JSON message:
+One TCP connection stays open, never SSH. Inside the encryption, each line is a JSON message:
 
 | From | Message | Meaning |
 |---|---|---|
@@ -191,11 +205,46 @@ One connection stays open, and each line is a JSON message:
 | Problem | Result |
 |---|---|
 | The Mac is asleep or offline | The main Mac keeps the command for 1 hour and says: "laptop is offline. It runs this if it is back by 15:10." |
-| Tailscale drops on one Mac | The same. It retries after 5 seconds, then less often, up to once a minute. Alerts still arrive |
+| Tailscale drops on one Mac | The same, and [it tries to repair Tailscale](#when-tailscale-is-down). Alerts still arrive |
+| The connection drops, but Tailscale works | It reconnects after 5 seconds, then less often, up to once a minute |
 | Tailscale's own servers are down | Macs that already know each other keep working |
-| The Mac's Tailscale login expires | It becomes idle. The Mac itself reports the cause in its topic |
 | The main Mac is down | No commands and no idle messages. Telegram keeps new commands, and those under 1 hour old run when it returns |
 | No Tailscale installed | `herd install` explains it and leaves the Mac sending alerts only |
+
+### When Tailscale is down
+
+Every Mac, the main one included, checks `tailscale status --json` each minute while fully awake.
+
+| What it finds | What it does |
+|---|---|
+| Tailscale is not running | Opens the app |
+| Tailscale is turned off | Runs `tailscale up` once per outage. If you turn it off again, `herd` leaves it off |
+| Tailscale needs a sign-in | Cannot fix it. Asks you to sign in on that Mac |
+| No internet | Waits. Nothing can be sent either |
+
+It tries at once, after 5 minutes, and then before each hourly message. It never signs out,
+changes Tailscale's settings or asks for an administrator password.
+
+If Tailscale is still down after 5 minutes, the Mac posts in its own topic, straight to Telegram:
+
+```
+⚠️ laptop left the tailnet at 14:02
+Tailscale needs you to sign in again. I can't fix that from here.
+Commands can't reach this Mac. Alerts still work.
+Next message in 1 hour.
+```
+
+It posts again every hour with the current cause and what it tried, then once when it is back:
+
+```
+✅ laptop rejoined the tailnet at 16:20, after 2 h 18 min
+```
+
+- **A sleeping laptop stays quiet.** Time asleep and brief wake-ups do not count, and nothing is
+  repaired, sent or connected during them.
+- After an outage without internet, the Mac sends one message with the times, not one per missed hour.
+- If only the main Mac is unreachable, the others say so once. Ten Macs do not repeat it hourly.
+- The outage is saved in the data folder, so a restart of `herd` does not repeat messages.
 
 ### Add a Mac
 
@@ -228,12 +277,16 @@ Tested on 2026-12-30 on one Mac with Tailscale 1.106.5:
 
 - A port opened on the Tailscale address is not reachable through `localhost`.
 - `tailscale whois` identifies the caller of a live connection. This was the Mac calling itself.
+- TLS with a key derived from a token: the right key connected, while a wrong key and plain TCP
+  were refused before the listener received anything. Both ends were on one Mac.
 - `tailscale status` and `tailscale whois` agree on the ID and user of a second Mac.
 
 Still to test:
 
 - B: a connection between two Macs, made from the launchd job, and any firewall prompt.
 - B: where Telegram puts a message sent without a topic in a private chat that has topics. This is not documented.
+- B: that `herd` can reopen Tailscale and run `tailscale up` from the launchd job. Trying it cuts the
+  connection, so it needs someone at the Mac.
 - A: several bots in one group, and private messages between bots.
 - Both: that `pmset -g systemstate` leaves out `Graphics` when a closed laptop wakes briefly.
 
