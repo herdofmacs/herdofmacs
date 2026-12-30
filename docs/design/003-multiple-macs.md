@@ -287,6 +287,9 @@ Tested on 2026-12-30 on one Mac with Tailscale 1.106.5:
 - A launchd job reopened Tailscale after its app was ended. `tailscale up` with only `--timeout`
   failed, because this Mac has other settings, so `herd` uses no options.
 
+- A listener on the Tailscale address accepted a call from another device. A Mac that calls its own
+  Tailscale address gets "Address already in use" from Network.framework, so test with two devices.
+
 Still to test, in [issue 13](https://github.com/herdofmacs/herdofmacs/issues/13):
 
 - B: a connection between two Macs, made from the launchd job, and any firewall prompt.
