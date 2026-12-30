@@ -789,7 +789,8 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
 | `/help` | Lists all commands |
 
-The bot only answers messages from `TELEGRAM_CHAT_ID`. Health reports use
+The bot only answers messages from `TELEGRAM_CHAT_ID` that start with `/`, and
+ignores everything else. Health reports use
 [HTML formatting](https://core.telegram.org/bots/api#html-style) with
 monospaced tables, which every Telegram app can show. A wide table is turned
 sideways when that makes it narrower. The bot sends plain text for other

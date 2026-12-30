@@ -347,6 +347,19 @@ final class BotTests: TemporaryTest {
         XCTAssertEqual(offset, 12)
         XCTAssertEqual(readText(file), "12\n")
     }
+    func testMessagesWithoutALeadingSlashGetNoAnswer() async throws {
+        let bot = FakeBot(); var commands: [ParsedCommand] = []
+        let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset")) { command, _ in commands.append(command); return BotReply(text: "ok") }
+        try await loop.process(updates("""
+        [{"update_id":30,"message":{"chat":{"id":42},"text":"update"}},
+         {"update_id":31,"message":{"chat":{"id":42},"text":"please /update"}},
+         {"update_id":32,"message":{"chat":{"id":42},"text":"/history 2"}}]
+        """))
+        XCTAssertEqual(commands, [ParsedCommand("/history 2")])
+        XCTAssertEqual(bot.messages, ["ok"])
+        let offset = await loop.offset
+        XCTAssertEqual(offset, 33)
+    }
     func testTappedButtonRunsItsCommandOnlyInTheAuthorizedChat() async throws {
         let bot = FakeBot(); var commands: [ParsedCommand] = []
         let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset")) { command, _ in commands.append(command); return BotReply(text: "ok") }
