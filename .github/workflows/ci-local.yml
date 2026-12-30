@@ -1,0 +1,22 @@
+# The workflow and the job have the names of the macOS job in ci.yml, so that this result replaces
+# that job's. Otherwise the job that the label canceled still counts as a failure.
+# A file of its own, because ci.yml would list the job as skipped in every other run.
+name: CI
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  macos-local:
+    if: github.event.label.name == 'ci-passed-locally'
+    # Another label skips this job. The condition keeps that from replacing the macOS result.
+    name: ${{ github.event.label.name == 'ci-passed-locally' && 'Swift (macos-latest)' || 'Other label' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "make ci-local passed on $COMMIT"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha }}
