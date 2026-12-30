@@ -66,6 +66,8 @@ struct BotReply: Equatable {
 }
 extension BotReply {
     init(blocks: [ReportBlock]) { self.init(text: blocks.map(\.plain).joined(separator: "\n\n"), blocks: blocks) }
+    /// Text about a Mac, whose name Telegram shows in bold.
+    init(naming name: String, _ text: String, buttons: [[Button]] = []) { self.init(text: text, buttons: buttons, blocks: [.naming(name, text)]) }
 }
 
 struct CommandDispatcher {
@@ -243,19 +245,19 @@ extension Telegram: BotTransport {
         _ = try await request("setMyCommands", fields: ["commands": BotCommand.all.map { ["command": $0.name, "description": ($0.arguments.isEmpty ? "" : $0.arguments + " — ") + $0.description] }])
     }
     func typing() async throws { try await deliver("sendChatAction", ["action": "typing"], timeout: 5) }
-    func send(_ reply: BotReply) async throws {
+    func send(_ reply: BotReply) async throws { try await send(reply, silent: false) }
+    func send(_ reply: BotReply, silent: Bool) async throws {
+        let keyboard = reply.buttons.map { row in row.map { ["text": $0.text, "callback_data": $0.data] } }
+        let markup: [String: Any] = keyboard.isEmpty ? [:] : ["reply_markup": ["inline_keyboard": keyboard]]
         if !reply.blocks.isEmpty && reply.text.utf16.count <= 4000 {
             let html = reply.blocks.map(\.html).joined(separator: "\n\n")
             do {
-                try await deliver("sendMessage", ["text": html, "parse_mode": "HTML"])
+                try await deliver("sendMessage", ["text": html, "parse_mode": "HTML"].merging(markup) { $1 }, silent: silent)
                 return
-            } catch let error as Rejection where [400, 404].contains(error.status) {
-                return try await send(reply.text)
-            }
+            } catch let error as Rejection where [400, 404].contains(error.status) {} // sent as plain text below
         }
-        guard !reply.buttons.isEmpty else { return try await send(reply.text) }
-        let keyboard = reply.buttons.map { row in row.map { ["text": $0.text, "callback_data": $0.data] } }
-        try await deliver("sendMessage", ["text": String(reply.text.prefix(3800)), "reply_markup": ["inline_keyboard": keyboard]])
+        guard !markup.isEmpty else { return try await send(reply.text, silent: silent) }
+        try await deliver("sendMessage", ["text": String(reply.text.prefix(3800))].merging(markup) { $1 }, silent: silent)
     }
     func answer(callback id: String) async throws { _ = try await request("answerCallbackQuery", fields: ["callback_query_id": id], timeout: 5) }
     /// Turns topics on when the first other Mac joins.

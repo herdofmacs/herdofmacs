@@ -65,11 +65,11 @@ final class PowerEvents {
             let elapsed = last.last.flatMap { Double($0) }.map { now.timeIntervalSince1970 - $0 } ?? 0
             // launchd restarts a crashing bot every 10 seconds: report the first crash only.
             let crashLoop = last.first == "recovered" && elapsed < 600
-            if let message = booted ? startMessage() : nil { try await messenger.send(message) }
+            if let message = booted ? startMessage() : nil { try await messenger.send(BotReply(naming: machineName, message)) }
             else if bootOnly {}
-            else if last.isEmpty { try await messenger.send("▶️ \(machineName) bot started. Send /help for commands.") }
-            else if clean { try await messenger.send("▶️ \(machineName) bot is back after \(Self.duration(elapsed)). I'm answering messages again.") }
-            else if !crashLoop { try await messenger.send("▶️ \(machineName) bot is back. I'm answering messages again.\n⚠️ It stopped unexpectedly: a crash or a forced stop") }
+            else if last.isEmpty { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot started. Send /help for commands.")) }
+            else if clean { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back after \(Self.duration(elapsed)). I'm answering messages again.")) }
+            else if !crashLoop { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back. I'm answering messages again.\n⚠️ It stopped unexpectedly: a crash or a forced stop")) }
             if let bootID, saved != bootID { try atomicWrite(bootID + "\n", to: stateFile) }
             try saveBotState(clean || booted ? "running" : "recovered", now)
             announced = true
@@ -94,7 +94,7 @@ final class PowerEvents {
         if shutdown { message = "🔴 \(machineName) is shutting down or restarting\n\(stamp())" }
         else if !telegramEnabled() { message = "⏹️ \(machineName) bot is stopping: Telegram is turned off in config.yaml. I can't answer until it is turned on again." }
         else { message = "⏸️ \(machineName) bot is pausing for a moment. Messages you send now wait, and I answer them when I'm back." }
-        do { try await messenger.send(message) }
+        do { try await messenger.send(BotReply(naming: machineName, message)) }
         catch { log("Could not announce the stop: \(error)") }
     }
 }

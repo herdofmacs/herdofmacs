@@ -219,7 +219,7 @@ public enum Application {
             var tasks: [Task<Void, Never>] = []
             #if os(macOS)
             let tailnet = Tailnet(runner: runner)
-            func watch(_ send: @escaping (String) async throws -> Void) {
+            func watch(_ send: @escaping (BotReply) async throws -> Void) {
                 let watch = TailnetWatch(tailnet: tailnet, machine: settings.machineName, file: paths.data.appendingPathComponent("tailnet_outage"), send: send)
                 tasks.append(Task { while !Task.isCancelled { await watch.tick(); try? await Task.sleep(nanoseconds: 60_000_000_000) } })
             }

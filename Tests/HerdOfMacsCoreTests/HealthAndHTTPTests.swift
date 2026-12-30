@@ -267,6 +267,24 @@ final class TelegramHTTPTests: XCTestCase {
         return Telegram(Credentials(token: "123:TEST", chatID: "42"), session: URLSession(configuration: config))
     }
     override func tearDown() { TelegramURLProtocol.handler = nil }
+    func testMacNamesAreBoldAndEscaped() async throws {
+        XCTAssertEqual(BotReply(naming: "R&D", "⏸️ R&D bot is <pausing>").blocks.map(\.html), ["⏸️ <b>R&amp;D</b> bot is &lt;pausing&gt;"])
+        var bodies: [[String: Any]] = [], code = 200
+        TelegramURLProtocol.handler = { request in
+            let fields = try! JSONSerialization.jsonObject(with: Data(body(request).utf8)) as! [String: Any]
+            bodies.append(fields)
+            return (fields["parse_mode"] == nil ? 200 : code, Data("{\"ok\":true}".utf8))
+        }
+        let telegram = client(), reply = BotReply(naming: "Mini", "Mini wants to join", buttons: [[.init(text: "Allow", data: "/allow_machine a")]])
+        try await telegram.send(reply)
+        code = 400
+        try await telegram.send(reply)
+        XCTAssertEqual(bodies.map { $0["text"] as? String }, ["<b>Mini</b> wants to join", "<b>Mini</b> wants to join", "Mini wants to join"])
+        XCTAssertTrue(bodies.allSatisfy { $0["reply_markup"] != nil })
+        code = 200; bodies = []; telegram.machine = "Mini"
+        try await telegram.send("a < b"); try await telegram.send("Mini: done")
+        XCTAssertEqual(bodies.map { $0["text"] as? String }, ["<b>Mini</b>: a &lt; b", "<b>Mini</b>: done"])
+    }
     func testReportsUseStandardFormattedMessagesAndFallBackOnlyOnRejection() async throws {
         let table = ReportBlock.table([["Machine", "CPU %"], ["Mac <Mini> & Co", "12.34"]])
         let title = ReportBlock.formatted([.bold("OK"), .text(" · <a>"), .italic(" now")])

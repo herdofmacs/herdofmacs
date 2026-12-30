@@ -139,8 +139,9 @@ shell files only bootstrap builds or forward old entry points.
   The link carries bot commands only, and a Mac gets none until the owner allows it.
 - Commands expire after 1 hour (`BotLoop.commandLifetime`), on every Mac.
 - Run `tailscale up` without options: any option fails when the user has other settings.
-- Send plain text, split within Telegram's UTF-16 limit. SKIP_TELEGRAM=1
-  prints job messages; the live bot refuses that setting.
+- Put a Mac's name in bold with `BotReply(naming:)`. Send other text plain, split
+  within Telegram's UTF-16 limit. SKIP_TELEGRAM=1 prints job messages; the live bot
+  refuses that setting.
 - Phone-started sessions are a core feature: the bot starts, lists and ends
   them, and the agents' own apps control them. The bot and the CLI share the
   user's default tmux server; do not give the bot its own.
