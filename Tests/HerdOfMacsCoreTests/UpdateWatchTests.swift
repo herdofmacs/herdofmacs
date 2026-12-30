@@ -117,7 +117,7 @@ final class UpdateWatchTests: TemporaryTest {
     }
     func testWithoutABotOnlyItsCheckIsSkipped() async throws {
         botConnects = false
-        for settings in ["telegram: {enabled: false}", "telegram: {commands: none}"] {
+        for settings in ["telegram: {enabled: false}", "telegram: {role: notifier}"] {
             jobsLoad = true
             try setVersion("1.0.0")
             _ = try await update(settings)

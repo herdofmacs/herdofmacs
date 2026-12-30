@@ -8,11 +8,11 @@
 
 Control every Mac from one Telegram chat, and know which ones are connected.
 
-- The main Mac is an always-on Mac. It answers in the main chat. Every other Mac has its own topic.
+- The gateway is an always-on Mac. It answers in the main chat. Every other Mac has its own topic.
 - Adding a Mac takes a few minutes, including the tenth one.
 - Macs that travel, sleep or lose their network are normal, not errors.
 
-Not goals: choosing a new main Mac automatically, controlling Macs that belong to other
+Not goals: choosing a new gateway automatically, controlling Macs that belong to other
 people, running shell commands from Telegram, and sending free text to a model.
 
 ## Why this needs a design
@@ -28,7 +28,7 @@ So either each Mac has its own bot (A), or one Mac reads and passes commands on 
 | Chat | Private group with topics | Private chat with topics |
 | To add a Mac | Create a bot, add it to the group, store its token | Install Tailscale, store the shared token, tap Allow |
 | Needs | Internet | Internet, and Tailscale for commands |
-| Main Mac is down | Other Macs still take commands | No Mac takes commands. Alerts still arrive |
+| Gateway is down | Other Macs still take commands | No Mac takes commands. Alerts still arrive |
 | Tailscale is down on a Mac | No effect | That Mac tries to restart it and takes no commands meanwhile. Its alerts still arrive |
 | A Mac is lost | Revoke its bot | Remove it from Tailscale, and replace the shared token on every Mac |
 | New code | Less | More: a listener, a client and a queue |
@@ -41,27 +41,27 @@ for people without Tailscale, because both use the shared part below.
 ### Sending and listening are separate
 
 `telegram.enabled` keeps its meaning: whether this Mac uses Telegram at all. A new setting
-says where its commands come from:
+says what the Mac does with the bot:
 
 ```yaml
 telegram:
   enabled: true
-  commands: telegram   # telegram (default), main-mac (option B) or none
-  other_macs: true     # on the main Mac: accept the others. Off by default
+  role: gateway   # gateway, client or notifier. Left out on a single Mac
 ```
 
 | Value | This Mac |
 |---|---|
-| `telegram` | Reads its bot's queue, as today |
-| `main-mac` | Sends to Telegram, and gets its commands from the main Mac |
-| `none` | Sends alerts only. The bot job is not installed |
+| Not set | Reads its bot's queue for itself, as before |
+| `gateway` | Reads the bot's queue and passes commands to the clients |
+| `client` | Sends to Telegram, and gets its commands from the gateway |
+| `notifier` | Sends alerts only. The bot job is not installed |
 
 In code, `BotTransport` splits into a sender and a source of updates. `BotLoop`, the
 dispatcher and the commands stay the same for every source.
 
 ### Topics choose the Mac
 
-- A command in a topic goes to that topic's Mac. A command in the main chat goes to the main Mac.
+- A command in a topic goes to that topic's Mac. A command in the main chat goes to the gateway.
 - A button goes to the Mac that sent it, so button data needs no Mac name.
 - Alerts, replies, "typing" and log files go to the sending Mac's topic.
 - If a topic was deleted, its Mac's messages go to the main chat with the Mac's name in front,
@@ -80,24 +80,24 @@ the age just before running, so a Mac that sleeps in between is covered too.
 
 ### `/list_machines`
 
-`herd list-machines` in a terminal, on the main Mac.
+`herd list-machines` in a terminal, on the gateway.
 
 ```
-🟢 mini     main
+🟢 mini     gateway
 🟢 studio   connected
 💤 laptop   idle, last seen 23:14
 ```
 
 - **Idle** means 10 minutes without contact, the limit that the menu bar already uses.
-- The main Mac sends a silent message when a Mac joins, becomes idle and returns.
+- The gateway sends a silent message when a Mac joins, becomes idle and returns.
 - A returning Mac must stay in contact for 2 minutes before the message is sent.
 - A sleeping Mac wakes briefly by itself. It makes contact only when `pmset -g systemstate`
   lists `Graphics`, which should mean that it is fully awake. Brief wake-ups cause no messages.
-- After the main Mac starts, it waits 10 minutes before it marks any Mac idle.
+- After the gateway starts, it waits 10 minutes before it marks any Mac idle.
 - State is saved only after Telegram accepts the message, as `PowerEvents` does.
 - Other Macs do not send "bot is back" and "bot is pausing". Boot and shutdown messages stay.
 
-A `machines` table in `herdofmacs.db` on the main Mac holds the name, ID, topic, first and
+A `machines` table in `herdofmacs.db` on the gateway holds the name, ID, topic, first and
 last contact, and the last announced state.
 
 ## Option A: one bot per Mac
@@ -116,7 +116,7 @@ reach another.
 sees every message and can create its topic, store its token and the group's ID in dotsecenv,
 then run `herd install`.
 
-**Contact:** every 5 minutes, each bot sends the main Mac's bot a private message. Telegram has
+**Contact:** every 5 minutes, each bot sends the gateway's bot a private message. Telegram has
 allowed this since Bot API 10.0, if both bots turn on bot-to-bot communication. The main bot
 accepts it only from bots the owner has allowed, and never answers, so no loop can start.
 
@@ -136,20 +136,20 @@ That shortens the BotFather step, but each Mac still has its own bot and token.
          └── "I'm laptop; anything for me?"
 ```
 
-The other Macs always connect to the main Mac, never the reverse. A laptop behind any network
+The other Macs always connect to the gateway, never the reverse. A laptop behind any network
 works, and nothing has to reach it.
 
-### Finding the main Mac
+### Finding the gateway
 
-One Mac is the main one because its `commands` setting is `telegram`. Macs do not vote: two
-Macs that both believe they are the main one would take each other's messages.
+One Mac is the gateway because its `role` setting says so. Macs do not vote: two
+Macs that both believe they are the gateway would take each other's messages.
 
 1. A Mac reads `tailscale status --json` and keeps the online Macs that belong to the same user.
-2. It asks each one on the herd port, 47600 by default: "are you the main Mac?"
+2. It asks each one on the herd port, 47600 by default: "are you the gateway?"
 3. It uses the one that says yes, and asks again whenever the connection ends.
 4. If two say yes, it uses neither and reports both names.
 
-Moving the main role: change the setting on both Macs. The others find the new one by themselves.
+Moving the gateway: change the setting on both Macs. The others find the new one by themselves.
 
 ### Trust
 
@@ -171,7 +171,7 @@ that they have the key, and every message is encrypted and protected from change
   one, and reports that the tokens differ.
 - The key is the same on every Mac, so it cannot tell them apart. That is why the Tailscale check stays.
 
-- The main Mac listens only on its Tailscale address, never on Wi-Fi or `localhost`.
+- The gateway listens only on its Tailscale address, never on Wi-Fi or `localhost`.
 - For each connection it runs `tailscale whois` on the caller's address and port. The caller must
   belong to the same Tailscale user. Tagged servers and other people's devices are refused.
 - The other Mac connects only to online Macs of the same Tailscale user.
@@ -190,9 +190,9 @@ One TCP connection stays open, never SSH. Inside the encryption, each line is a 
 | From | Message | Meaning |
 |---|---|---|
 | Mac | `hello` | Protocol version, name, last command ID it finished |
-| Main | `welcome` | Its topic, or `waiting` until it is allowed |
-| Main | `command` | ID, time received, text |
-| Mac | `done` | ID. The main Mac removes the command |
+| Gateway | `welcome` | Its topic, or `waiting` until it is allowed |
+| Gateway | `command` | ID, time received, text |
+| Mac | `done` | ID. The gateway removes the command |
 | Mac | `alive` | Every 30 seconds |
 
 - `NWListener` and `NWConnection` provide it. `Network` is already used for Codex, and there
@@ -205,16 +205,16 @@ One TCP connection stays open, never SSH. Inside the encryption, each line is a 
 
 | Problem | Result |
 |---|---|
-| The Mac is asleep or offline | The main Mac keeps the command for 1 hour and says: "laptop is offline. It runs this if it is back by 15:10." |
+| The Mac is asleep or offline | The gateway keeps the command for 1 hour and says: "laptop is offline. It runs this if it is back by 15:10." |
 | Tailscale drops on one Mac | The same, and [it tries to repair Tailscale](#when-tailscale-is-down). Alerts still arrive |
 | The connection drops, but Tailscale works | It reconnects after 5 seconds, then less often, up to once a minute |
 | Tailscale's own servers are down | Macs that already know each other keep working |
-| The main Mac is down | No commands and no idle messages. Telegram keeps new commands, and those under 1 hour old run when it returns |
+| The gateway is down | No commands and no idle messages. Telegram keeps new commands, and those under 1 hour old run when it returns |
 | No Tailscale installed | The Mac says so in Telegram after 5 minutes and then every hour. It still sends alerts |
 
 ### When Tailscale is down
 
-Every Mac, the main one included, checks `tailscale status --json` each minute while fully awake.
+Every Mac, the gateway included, checks `tailscale status --json` each minute while fully awake.
 
 | What it finds | What it does |
 |---|---|
@@ -244,14 +244,14 @@ It posts again every hour with the current cause and what it tried, then once wh
 - **A sleeping laptop stays quiet.** Time asleep and brief wake-ups do not count, and nothing is
   repaired, sent or connected during them.
 - After an outage without internet, the Mac sends one message with the times, not one per missed hour.
-- If only the main Mac is unreachable, the others say so once. Ten Macs do not repeat it hourly.
+- If only the gateway is unreachable, the others say so once. Ten Macs do not repeat it hourly.
 - The outage is saved in the data folder, so a restart of `herd` does not repeat messages.
 
 ### Add a Mac
 
-1. Sign in to Tailscale with the same account as the main Mac.
-2. Install herdofmacs, store the shared token and chat ID in dotsecenv, and set `commands: main-mac`.
-3. Run `herd install`. It finds the main Mac and asks to join.
+1. Sign in to Tailscale with the same account as the gateway.
+2. Install herdofmacs, store the shared token and chat ID in dotsecenv, and set `role: client`.
+3. Run `herd install`. It finds the gateway and asks to join.
 4. Tap **Allow** in Telegram. The topic appears.
 
 `/remove_machine` shows a button for each Mac, and removes the one you tap.

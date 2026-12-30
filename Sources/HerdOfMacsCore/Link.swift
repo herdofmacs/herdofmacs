@@ -5,7 +5,7 @@ import CryptoKit
 import Network
 #endif
 
-/// One JSON line on the connection between the main Mac and another one.
+/// One JSON line on the connection between the gateway and a client.
 struct LinkMessage: Codable, Equatable {
     enum Kind: String, Codable { case hello, welcome, waiting, refused, command, done, alive }
     static let version = 1
@@ -106,7 +106,7 @@ final class LinkConnection {
     }
 }
 
-/// On the main Mac: accepts the owner's other Macs and passes their commands on.
+/// On the gateway: accepts the owner's other Macs and passes their commands on.
 final class LinkServer {
     let machines: Machines, tailnet: Tailnet
     /// The device ID behind a connection, or nil to refuse it.
@@ -170,7 +170,7 @@ final class LinkServer {
         guard let hello = await link.first(within: 15), hello.kind == .hello else { return }
         guard let endpoint = link.endpoint, let id = identify(endpoint) else { return log("Refused a connection from a device that is not the owner's Mac") }
         guard hello.version == LinkMessage.version else {
-            link.send(LinkMessage(kind: .refused, version: LinkMessage.version, text: "The main Mac has a different herdofmacs version. Update both."))
+            link.send(LinkMessage(kind: .refused, version: LinkMessage.version, text: "The gateway has a different herdofmacs version. Update both."))
             try? await Task.sleep(nanoseconds: 500_000_000)
             return
         }
@@ -238,7 +238,7 @@ final class LinkServer {
     }
 }
 
-/// On every other Mac: finds the main one and receives commands from it.
+/// On a client: finds the gateway and receives commands from it.
 final class LinkClient {
     let machine: String, tailnet: Tailnet, topic: TopicFile, problemFile: URL
     var candidates: () -> [Tailnet.Node]?
@@ -292,7 +292,7 @@ final class LinkClient {
         do { try await report("⚠️ \(machine) gets no commands. \(problem)"); try atomicWrite(problem, to: problemFile); return true }
         catch { log("Could not report the link problem: \(error)"); return false }
     }
-    /// Asks every Mac at once. Two main Macs would share one set of commands, so then it uses neither.
+    /// Asks every Mac at once. Two gateways would share one set of commands, so then it uses neither.
     func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, String, LinkMessage?) {
         let (token, last) = locked { (self.token, finished) }
         var found: [(Tailnet.Node, LinkConnection, LinkMessage)] = [], wrongKey: [String] = []
@@ -310,11 +310,11 @@ final class LinkClient {
         }
         if found.count == 1 { return (found[0].1, "", found[0].2) }
         found.forEach { $0.1.close() }
-        if found.count > 1 { return (nil, "Two Macs say that they are the main one: \(found.map(\.0.name).sorted().joined(separator: " and ")). Set telegram.commands to main-mac on one.", nil) }
+        if found.count > 1 { return (nil, "Two Macs say that they are the gateway: \(found.map(\.0.name).sorted().joined(separator: " and ")). Set telegram.role to client on one.", nil) }
         if !wrongKey.isEmpty { return (nil, "\(wrongKey.sorted().joined(separator: ", ")) has a different bot token. Store the same token on both Macs.", nil) }
-        return (nil, "I can't reach the main Mac over Tailscale. Check that it is on and that telegram.other_macs is true there.", nil)
+        return (nil, "I can't reach the gateway over Tailscale. Check that it is on and that telegram.role is gateway there.", nil)
     }
-    /// Runs until the connection ends. Returns whether the main Mac accepted this one.
+    /// Runs until the connection ends. Returns whether the gateway accepted this one.
     private func receive(_ link: LinkConnection, first: LinkMessage?) async -> Bool {
         defer { link.close() }
         // Confirms again on each connection: the last one may have dropped too early.
@@ -329,7 +329,7 @@ final class LinkClient {
                 }
                 switch message.kind {
                 case .welcome: if let id = message.topic, topic.current != id { try? topic.save(id) }
-                case .refused: refusal = message.text ?? "The main Mac refused it."
+                case .refused: refusal = message.text ?? "The gateway refused it."
                 case .command:
                     guard let id = message.id, message.text != nil else { continue }
                     locked { if id > finished && !pending.contains(where: { $0.id == id }) { pending.append(message) } }
@@ -353,12 +353,12 @@ final class LinkClient {
     }
 }
 
-/// Sends to Telegram, and takes commands from the main Mac.
+/// Sends to Telegram, and takes commands from the gateway.
 struct LinkedTransport: BotTransport {
     let telegram: Telegram, client: LinkClient
     var chatID: String { telegram.chatID }
     func poll(offset: Int64) async throws -> [BotUpdate] { try await client.poll(offset: offset, chat: Int64(chatID)!) }
-    /// The main Mac sets the shared command menu.
+    /// The gateway sets the shared command menu.
     func configure() async throws {}
     func typing() async throws { try await telegram.typing() }
     func send(_ text: String) async throws { try await telegram.send(text) }

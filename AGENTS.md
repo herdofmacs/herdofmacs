@@ -110,6 +110,10 @@ shell files only bootstrap builds or forward old entry points.
   sign, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
   the `release` environment; never run package code there. That environment and the
   tap are managed in `herdofmacs/iac`.
+- A breaking change follows the releasetools conventions: `!` in the pull request title, a
+  `BREAKING CHANGE:` footer that says what to do instead, and an entry in
+  `.releasetools/mind-the-diff/unreleased.md`. Before tagging, rename that file to
+  `<version>.md`, set its title, and increment the minor version.
 - Sign `herd` with the app's identifier, `com.herdofmacs.app`. Never list the launchd
   jobs under the cask's `uninstall`: Homebrew runs it on upgrades, which would stop
   the update job midway.
@@ -126,9 +130,9 @@ shell files only bootstrap builds or forward old entry points.
 - Persist completion offsets before delivering replies so failed delivery
   cannot replay completed admin commands. There is still a crash window
   between an external side effect and its offset commit; no exactly-once claim.
-- Only one Mac polls a bot. `telegram.commands` says where commands come from. The others
-  receive theirs over `Link` (TCP 47600, TLS with a key derived from the token) and send to
-  Telegram themselves. Keep both checks: the shared key, and `Tailnet.owned` for the caller.
+- Only one Mac polls a bot: the one with `telegram.role: gateway`, or a single Mac without a role.
+  A `client` receives its commands over `Link` (TCP 47600, TLS with a key derived from the token) and sends to
+  Telegram itself. Keep both checks: the shared key, and `Tailnet.owned` for the caller.
   The link carries bot commands only, and a Mac gets none until the owner allows it.
 - Commands expire after 1 hour (`BotLoop.commandLifetime`), on every Mac.
 - Run `tailscale up` without options: any option fails when the user has other settings.

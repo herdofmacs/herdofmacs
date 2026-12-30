@@ -24,7 +24,7 @@ final class PowerEvents {
     let telegramEnabled: () -> Bool
     /// "running", "recovered" (from a crash) or "paused", and since when.
     var botStateFile: URL { stateFile.deletingLastPathComponent().appendingPathComponent("bot_state") }
-    /// On a Mac linked to the main one, which reports connections itself.
+    /// On a client: the gateway reports connections itself.
     var bootOnly = false
     private var announced = false
     init(machineName: String, stateFile: URL, bootID: String? = systemBootID(), records: @escaping () -> [PowerRecord] = PowerRecord.system,
