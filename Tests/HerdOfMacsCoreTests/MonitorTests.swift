@@ -71,7 +71,11 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(dashboard.rows.dropFirst().map(\.value), ["2026-12-27 04:00, OK", "Running"])
         let reason = "🟠 Swap · 18.00 GiB · normal: below 16, critical from 32"
         try database.insertHealth(["timestamp": .text(stamp(now)), "overall_status": .text("DEGRADED"), "issues": .text(reason)])
-        XCTAssertEqual(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now).detail, reason)
+        let degraded = Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now)
+        XCTAssertEqual(degraded.detail, reason)
+        XCTAssertFalse(degraded.critical)
+        try database.insertHealth(["timestamp": .text(stamp(now)), "overall_status": .text("CRITICAL")])
+        XCTAssertTrue(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now).critical)
         let base = healthyRunner()
         var collector = HealthCollector(runner: base, settings: try Settings.parse("{}"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
         collector.telegramProblem = { "GPG key is locked or missing" }

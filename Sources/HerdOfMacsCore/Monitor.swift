@@ -8,6 +8,8 @@ package enum MacState: String, CaseIterable { case ok, update, alert, stopped }
 /// What the menu bar window shows, apart from the live readings.
 package struct Dashboard: Sendable {
     package let state: MacState
+    /// Tells the two kinds of `alert` apart: critical, or only degraded.
+    package let critical: Bool
     package let title: String
     package let detail: String
     package let newVersion: String?
@@ -59,7 +61,7 @@ package final class Monitor: @unchecked Sendable {
         case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd status in Terminal for the reasons" : problems.joined(separator: "\n"))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
-        return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
+        return Dashboard(state: state, critical: check?["overall_status"]?.string == "CRITICAL", title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
                          rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now))
     }

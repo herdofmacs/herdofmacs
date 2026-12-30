@@ -184,7 +184,7 @@ struct Sessions {
     func trustHint(_ agent: String) -> String {
         "To add a folder, run \(agent) once in it on the Mac and accept its trust prompt."
     }
-    func start(agent: String, project: String, requestedName: String?, ack: (String) async throws -> Void) async throws -> String {
+    func start(agent: String, project: String, requestedName: String?, ack: (String) async throws -> Void) async throws -> BotReply {
         try requireRemoteControl()
         let directory = try resolve(project)
         guard isTrusted(agent, directory) else {
@@ -195,7 +195,7 @@ struct Sessions {
     }
     /// `attended` means that someone can attach to the session and answer the
     /// agent's trust or sign-in prompt, so a waiting session is kept.
-    func start(agent: String, directory: URL, label: String, requestedName: String?, attended: Bool, ack: (String) async throws -> Void) async throws -> String {
+    func start(agent: String, directory: URL, label: String, requestedName: String?, attended: Bool, ack: (String) async throws -> Void) async throws -> BotReply {
         guard Self.agents.contains(agent) else { throw VitalsError("Unknown agent") }
         try requireRemoteControl()
         let trusted = isTrusted(agent, directory)
@@ -250,15 +250,18 @@ struct Sessions {
             } else if second >= 2 && !pane.isEmpty { break }
         }
         _ = try tmux(["set-option", "-t", "=\(session):", "remain-on-exit", "off"])
-        let started = "Started \(agent) session \(name) in \(label)\(worktree ? " (worktree)" : (isGit ? "" : " (no git, no worktree)")).\n"
+        func started(_ next: String) -> BotReply {
+            BotReply(blocks: [.formatted([.text("Started \(agent) session "), .code(name),
+                                          .text(" in \(label)\(worktree ? " (worktree)" : (isGit ? "" : " (no git, no worktree)")).\n\(next)")])])
+        }
         if waiting || !trusted {
-            return started + "\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(session)"
+            return started("\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(session)")
         }
-        if agent == "claude" { return started + (url ?? "Open it from claude.ai/code or the Claude app.") }
+        if agent == "claude" { return started(url ?? "Open it from claude.ai/code or the Claude app.") }
         if let known, try await listInCodexApp(name, socket: socket, directory: directory, worktree: worktree, known: known, wait: wait) {
-            return started + "Open it from the Codex app."
+            return started("Open it from the Codex app.")
         }
-        return started + "The Codex app shows it after its first message. Connect to send one:\n  tmux attach -t \(session)"
+        return started("The Codex app shows it after its first message. Connect to send one:\n  tmux attach -t \(session)")
     }
     /// tmux reads an argument that ends in `;` as the end of a command.
     static func tmuxArgument(_ text: String) -> String { text.hasSuffix(";") ? text.dropLast() + "\\;" : text }
@@ -275,11 +278,15 @@ struct Sessions {
         _ = try tmux(["kill-session", "-t", "=\(session)"])
         return "Ended \(name). Conversations and any worktrees are retained by the agent."
     }
-    func list() -> String {
+    func list() -> BotReply {
         let sessions = rows()
-        return sessions.isEmpty ? "No agent sessions running." : "Agent sessions (name | created epoch | folder | exited | agent | worktree):\n" + sessions.joined(separator: "\n")
+        guard !sessions.isEmpty else { return BotReply(text: "No agent sessions running.") }
+        return BotReply(blocks: [.formatted([.text("Agent sessions (name | created epoch | folder | exited | agent | worktree):")] + sessions.flatMap { row -> [ReportBlock.Span] in
+            let fields = row.components(separatedBy: "|"), folder = fields[2..<(fields.count - 3)].joined(separator: "|")
+            return [.text("\n"), .code(fields[0]), .text("|\(fields[1])|"), .code(folder), .text("|" + fields.suffix(3).joined(separator: "|"))]
+        })])
     }
-    func directories() throws -> String {
+    func directories() throws -> BotReply {
         var lines: [String] = []
         for agent in Self.agents {
             let projects = trustedProjects(agent).map { project -> String in
@@ -289,7 +296,7 @@ struct Sessions {
             lines.append("\(agentName(agent)):" + (projects.isEmpty ? " none trusted yet" : ""))
             lines += projects
         }
-        return "Trusted folders in \(root.path.replacingOccurrences(of: paths.home.path, with: "~")):\n" + lines.joined(separator: "\n") +
-            "\n\n" + trustHint("claude (or codex)")
+        return BotReply(blocks: [.formatted([.text("Trusted folders in "), .code(abbreviated(root.path)), .text(":\n" + lines.joined(separator: "\n"))]),
+                                 .paragraph(trustHint("claude (or codex)"))])
     }
 }

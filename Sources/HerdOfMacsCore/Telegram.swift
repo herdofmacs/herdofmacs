@@ -151,11 +151,12 @@ final class Telegram: Messaging {
 
 enum ReportBlock: Equatable {
     enum Span: Equatable {
-        case text(String), bold(String), italic(String)
+        /// Telegram copies `code` when it is tapped, and never turns a path in it into a command.
+        case text(String), bold(String), italic(String), code(String)
 
         var plain: String {
             switch self {
-            case .text(let text), .bold(let text), .italic(let text): return text
+            case .text(let text), .bold(let text), .italic(let text), .code(let text): return text
             }
         }
 
@@ -164,6 +165,7 @@ enum ReportBlock: Equatable {
             case .text(let text): return escape(text)
             case .bold(let text): return "<b>\(escape(text))</b>"
             case .italic(let text): return "<i>\(escape(text))</i>"
+            case .code(let text): return "<code>\(escape(text))</code>"
             }
         }
     }
@@ -171,9 +173,11 @@ enum ReportBlock: Equatable {
     case heading(String), paragraph(String), formatted([Span]), chart(String), table([[String]])
 
     /// Text about a Mac, with the first mention of its name in bold.
-    static func naming(_ name: String, _ text: String) -> ReportBlock {
-        guard let range = text.range(of: name) else { return .paragraph(text) }
-        return .formatted([.text(String(text[..<range.lowerBound])), .bold(name), .text(String(text[range.upperBound...]))])
+    static func naming(_ name: String, _ text: String) -> ReportBlock { marking(.bold(name), in: text) }
+    /// Text with the first mention of a span's words shown as that span.
+    static func marking(_ span: Span, in text: String) -> ReportBlock {
+        guard let range = text.range(of: span.plain) else { return .paragraph(text) }
+        return .formatted([.text(String(text[..<range.lowerBound])), span, .text(String(text[range.upperBound...]))])
     }
 
     var plain: String {
