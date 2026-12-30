@@ -28,11 +28,13 @@ final class Telegram: Messaging {
     /// The topic that messages go to; nil is the main chat.
     var topic: () -> Int64? = { nil }
     var topicLost: (Int64) -> Void = { _ in }
+    /// Set on a Mac with a topic of its own, to name it in the main chat.
+    var machine: String?
     /// Where jobs send notifications: their log when Telegram is off.
     static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
         guard settings.telegramEnabled else { return ConsoleMessenger(tag: "Telegram is off") }
         let telegram = Telegram(try Credentials.load(paths, settings: settings))
-        if settings.commandSource == .mainMac { TopicFile(paths).attach(to: telegram) }
+        if settings.commandSource == .mainMac { TopicFile(paths).attach(to: telegram, machine: settings.machineName) }
         return telegram
     }
     init(_ credentials: Credentials, session: URLSession = URLSession(configuration: .ephemeral)) { self.credentials = credentials; self.session = session }
@@ -72,13 +74,25 @@ final class Telegram: Messaging {
         var fields = fields
         fields["chat_id"] = credentials.chatID
         if silent { fields["disable_notification"] = true }
-        guard let topic = topic() else { _ = try await request(method, fields: fields, timeout: timeout); return }
+        guard let topic = topic() else { _ = try await request(method, fields: inMainChat(fields), timeout: timeout); return }
         do { _ = try await request(method, fields: fields.merging(["message_thread_id": topic]) { $1 }, timeout: timeout) }
         catch let error as Rejection where error.topicMissing {
             topicLost(topic)
-            _ = try await request(method, fields: fields, timeout: timeout)
+            _ = try await request(method, fields: inMainChat(fields), timeout: timeout)
         }
     }
+    /// The main chat belongs to the main Mac, which would run a tapped button itself.
+    private func inMainChat(_ fields: [String: Any]) -> [String: Any] {
+        guard let machine, let text = fields["text"] as? String else { return fields }
+        var fields = fields
+        let name = fields["parse_mode"] == nil ? machine : escape(machine)
+        fields["text"] = named(text, name)
+        if fields.removeValue(forKey: "reply_markup") != nil {
+            fields["text"] = named(text, name) + "\n\nThis Mac has no topic now. Send the command again in its new topic."
+        }
+        return fields
+    }
+    private func named(_ text: String, _ name: String) -> String { text.contains(name) ? text : "\(name): \(text)" }
     func request(_ method: String, fields: [String: Any], timeout: Double = 40) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: "https://api.telegram.org/bot\(credentials.token)/\(method)")!)
         request.httpMethod = "POST"; request.timeoutInterval = timeout
@@ -114,6 +128,7 @@ final class Telegram: Messaging {
         }
     }
     private func upload(_ file: URL, caption: String, topic: Int64?) async throws {
+        let caption = topic == nil ? machine.map { named(caption, $0) } ?? caption : caption
         let boundary = "herd-" + UUID().uuidString
         var body = Data()
         func append(_ text: String) { body.append(Data(text.utf8)) }

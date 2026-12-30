@@ -113,7 +113,8 @@ final class LinkServer {
     var identify: (String) -> String?
     private let lock = NSLock()
     private var telegram: Telegram, listener: NWListener?, address: String?
-    private let started = Date()
+    /// When this Mac last began to listen without a break.
+    private var listeningSince = Date(), lastCheck = Date()
     init(machines: Machines, tailnet: Tailnet, telegram: Telegram) {
         self.machines = machines; self.tailnet = tailnet; self.telegram = telegram
         identify = tailnet.owned
@@ -126,13 +127,13 @@ final class LinkServer {
         self.telegram = telegram
     }
     func listen(on host: String, port: UInt16 = LinkConnection.port) throws {
-        let parameters = LinkConnection.parameters(token: current.credentials.token)
+        let token = current.credentials.token, parameters = LinkConnection.parameters(token: token)
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
         parameters.allowLocalEndpointReuse = true
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in
             let link = LinkConnection(connection)
-            Task { await self?.serve(link) }
+            Task { await self?.serve(link, token: token) }
         }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard case .failed(let error) = state, let self else { return }
@@ -140,12 +141,23 @@ final class LinkServer {
             self.lock.lock(); if self.listener === listener { self.listener = nil }; self.lock.unlock()
         }
         listener.start(queue: DispatchQueue(label: "herdofmacs.link.listener"))
-        lock.lock(); self.listener?.cancel(); self.listener = listener; address = host; lock.unlock()
+        lock.lock(); defer { lock.unlock() }
+        guard telegram.credentials.token == token else { return listener.cancel() }
+        self.listener?.cancel(); self.listener = listener; address = host
     }
     private func needsListener(_ host: String) -> Bool { lock.lock(); defer { lock.unlock() }; return listener == nil || address != host }
+    /// After its own sleep or outage, this Mac cannot tell who else was away.
+    func checked(running: Bool, _ now: Date = Date()) {
+        lock.lock(); defer { lock.unlock() }
+        if !running || now.timeIntervalSince(lastCheck) > 60 { listeningSince = now }
+        lastCheck = now
+        if !running { listener?.cancel(); listener = nil }
+    }
+    private var heardFor: Date { lock.lock(); defer { lock.unlock() }; return listeningSince }
     func run() async {
         while !Task.isCancelled && mv_cancelled() == 0 {
             let status = tailnet.status()
+            checked(running: status.state == .running)
             if status.state == .running, let host = status.address, needsListener(host) {
                 do { try listen(on: host) } catch { log("Could not open the link for other Macs: \(error)") }
             }
@@ -153,7 +165,7 @@ final class LinkServer {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
     }
-    func serve(_ link: LinkConnection) async {
+    func serve(_ link: LinkConnection, token: String) async {
         defer { link.close() }
         guard let hello = await link.first(within: 15), hello.kind == .hello else { return }
         guard let endpoint = link.endpoint, let id = identify(endpoint) else { return log("Refused a connection from a device that is not the owner's Mac") }
@@ -166,7 +178,8 @@ final class LinkServer {
         var sent = hello.last ?? 0, told: LinkMessage?, triedTopic = Date.distantPast, alive = Date.distantPast
         do {
             try machines.contact(id, name: name, now: Date().timeIntervalSince1970)
-            while link.isOpen && !Task.isCancelled && Date().timeIntervalSince(link.lastHeard) < Machines.contactLimit {
+            // A Mac with a replaced token may be a lost one.
+            while link.isOpen && !Task.isCancelled && current.credentials.token == token && Date().timeIntervalSince(link.lastHeard) < Machines.contactLimit {
                 let now = Date().timeIntervalSince1970
                 for message in link.take() {
                     if message.kind == .done, let last = message.last { try machines.finished(id, upTo: last) }
@@ -217,7 +230,7 @@ final class LinkServer {
             if machine.announced != "connected", age <= Machines.contactLimit, machine.announced.isEmpty || now - machine.connectedSince >= Machines.steadyAfter {
                 try await telegram.send(machine.announced.isEmpty ? "👋 \(machine.name) joined" : "🟢 \(machine.name) is connected again", silent: true)
                 try machines.set(machine.id, announced: "connected")
-            } else if machine.announced == "connected", age > Machines.idleAfter, date.timeIntervalSince(started) > Machines.idleAfter {
+            } else if machine.announced == "connected", age > Machines.idleAfter, date.timeIntervalSince(heardFor) > Machines.idleAfter {
                 try await telegram.send("💤 \(machine.name) is idle, last seen \(Outage.clock(machine.lastSeen))", silent: true)
                 try machines.set(machine.id, announced: "idle")
             }
@@ -258,11 +271,10 @@ final class LinkClient {
         var delay = retry, lost: TimeInterval = 0, tick = Date()
         while !Task.isCancelled && mv_cancelled() == 0 {
             if tailnet.fullyAwake(), let nodes = candidates() {
-                let (link, problem) = await find(nodes)
+                let (link, problem, first) = await find(nodes)
                 if let link {
-                    lost = 0; delay = retry
-                    try? FileManager.default.removeItem(at: problemFile)
-                    if let refusal = await receive(link) { await tell(refusal) }
+                    lost = 0
+                    if await receive(link, first: first) { delay = retry }
                 } else {
                     // Sleep does not count, so a long gap adds little.
                     lost += min(Date().timeIntervalSince(tick), 90)
@@ -275,15 +287,15 @@ final class LinkClient {
         }
     }
     /// Reports each problem once, across restarts.
-    private func tell(_ problem: String) async {
-        guard readText(problemFile) != problem else { return }
-        do { try await report("⚠️ \(machine) gets no commands. \(problem)"); try atomicWrite(problem, to: problemFile) }
-        catch { log("Could not report the link problem: \(error)") }
+    @discardableResult private func tell(_ problem: String) async -> Bool {
+        guard readText(problemFile) != problem else { return true }
+        do { try await report("⚠️ \(machine) gets no commands. \(problem)"); try atomicWrite(problem, to: problemFile); return true }
+        catch { log("Could not report the link problem: \(error)"); return false }
     }
     /// Asks every Mac at once. Two main Macs would share one set of commands, so then it uses neither.
-    func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, String) {
+    func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, String, LinkMessage?) {
         let (token, last) = locked { (self.token, finished) }
-        var found: [(Tailnet.Node, LinkConnection)] = [], wrongKey: [String] = []
+        var found: [(Tailnet.Node, LinkConnection, LinkMessage)] = [], wrongKey: [String] = []
         await withTaskGroup(of: (Tailnet.Node, LinkConnection, LinkMessage?).self) { group in
             for node in nodes {
                 group.addTask { [machine, port] in
@@ -293,21 +305,28 @@ final class LinkClient {
                 }
             }
             for await (node, link, reply) in group {
-                if reply != nil { found.append((node, link)) } else { if link.hasWrongKey { wrongKey.append(node.name) }; link.close() }
+                if let reply { found.append((node, link, reply)) } else { if link.hasWrongKey { wrongKey.append(node.name) }; link.close() }
             }
         }
-        if found.count == 1 { return (found[0].1, "") }
+        if found.count == 1 { return (found[0].1, "", found[0].2) }
         found.forEach { $0.1.close() }
-        if found.count > 1 { return (nil, "Two Macs say that they are the main one: \(found.map(\.0.name).sorted().joined(separator: " and ")). Set telegram.commands to main-mac on one.") }
-        if !wrongKey.isEmpty { return (nil, "\(wrongKey.sorted().joined(separator: ", ")) has a different bot token. Store the same token on both Macs.") }
-        return (nil, "I can't reach the main Mac over Tailscale. Check that it is on and that telegram.other_macs is true there.")
+        if found.count > 1 { return (nil, "Two Macs say that they are the main one: \(found.map(\.0.name).sorted().joined(separator: " and ")). Set telegram.commands to main-mac on one.", nil) }
+        if !wrongKey.isEmpty { return (nil, "\(wrongKey.sorted().joined(separator: ", ")) has a different bot token. Store the same token on both Macs.", nil) }
+        return (nil, "I can't reach the main Mac over Tailscale. Check that it is on and that telegram.other_macs is true there.", nil)
     }
-    /// Runs until the connection ends. Returns why the main Mac refused, if it did.
-    private func receive(_ link: LinkConnection) async -> String? {
+    /// Runs until the connection ends. Returns whether the main Mac accepted this one.
+    private func receive(_ link: LinkConnection, first: LinkMessage?) async -> Bool {
         defer { link.close() }
-        var confirmed = locked { finished }, alive = Date(), refusal: String?
-        while link.isOpen && !Task.isCancelled && Date().timeIntervalSince(link.lastHeard) < Machines.contactLimit {
-            for message in link.take() {
+        // Confirms again on each connection: the last one may have dropped too early.
+        var confirmed: Int64 = 0, alive = Date(), refusal: String?, told = Date.distantPast, accepted = false
+        var messages = [first].compactMap { $0 }
+        while !messages.isEmpty || link.isOpen && !Task.isCancelled && Date().timeIntervalSince(link.lastHeard) < Machines.contactLimit {
+            messages += link.take()
+            for message in messages {
+                if message.kind == .welcome || message.kind == .waiting {
+                    accepted = true; refusal = nil
+                    try? FileManager.default.removeItem(at: problemFile)
+                }
                 switch message.kind {
                 case .welcome: if let id = message.topic, topic.current != id { try? topic.save(id) }
                 case .refused: refusal = message.text ?? "The main Mac refused it."
@@ -317,7 +336,11 @@ final class LinkClient {
                 default: break
                 }
             }
-            if let refusal { await tell(refusal) }
+            messages = []
+            if let problem = refusal, Date().timeIntervalSince(told) >= 60 {
+                told = Date()
+                if await tell(problem) { refusal = nil }
+            }
             let done = locked { finished }
             if done > confirmed { confirmed = done; link.send(LinkMessage(kind: .done, last: done)) }
             if Date().timeIntervalSince(alive) >= 30 {
@@ -326,7 +349,7 @@ final class LinkClient {
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        return refusal
+        return accepted
     }
 }
 

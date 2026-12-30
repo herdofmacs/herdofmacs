@@ -255,7 +255,7 @@ extension Telegram: BotTransport {
         }
         guard !reply.buttons.isEmpty else { return try await send(reply.text) }
         let keyboard = reply.buttons.map { row in row.map { ["text": $0.text, "callback_data": $0.data] } }
-        try await deliver("sendMessage", ["text": String(reply.text.prefix(4000)), "reply_markup": ["inline_keyboard": keyboard]])
+        try await deliver("sendMessage", ["text": String(reply.text.prefix(3800)), "reply_markup": ["inline_keyboard": keyboard]])
     }
     func answer(callback id: String) async throws { _ = try await request("answerCallbackQuery", fields: ["callback_query_id": id], timeout: 5) }
     /// Turns topics on when the first other Mac joins.

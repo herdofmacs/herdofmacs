@@ -8,7 +8,8 @@ struct TopicFile {
     var current: Int64? { words.count == 1 ? Int64(words[0]) : nil }
     var lost: Int64? { words.first == "lost" ? words.last.flatMap { Int64($0) } : nil }
     func save(_ topic: Int64) throws { try atomicWrite("\(topic)\n", to: url) }
-    func attach(to telegram: Telegram) {
+    func attach(to telegram: Telegram, machine: String) {
+        telegram.machine = machine
         telegram.topic = { current }
         telegram.topicLost = { try? atomicWrite("lost \($0)\n", to: url) }
     }
@@ -108,7 +109,10 @@ extension CommandDispatcher {
             return BotReply(text: settings.commandSource == .mainMac ? "Send this in the main chat: the main Mac keeps the list."
                 : "This Mac works alone. To add others, set telegram.other_macs to true in config.yaml and restart the bot.")
         }
-        let machines = Machines(try Database(paths.database))
+        let reads = command.name == "list_machines" || command.arguments.isEmpty
+        // The bot creates the database at its start.
+        guard FileManager.default.fileExists(atPath: paths.database.path) else { return BotReply(text: "No other Macs.") }
+        let machines = Machines(try Database(paths.database, readOnly: reads))
         if command.name == "list_machines" {
             try command.validateArity(0...0)
             return BotReply(text: try machines.list(main: settings.machineName, now: now.timeIntervalSince1970))

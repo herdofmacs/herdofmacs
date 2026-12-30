@@ -234,7 +234,7 @@ public enum Application {
                 watch { try await active.send($0) }
             } else if settings.commandSource == .mainMac {
                 let topic = TopicFile(paths)
-                topic.attach(to: telegram)
+                topic.attach(to: telegram, machine: settings.machineName)
                 power.bootOnly = true
                 offsetFile = paths.data.appendingPathComponent("link_offset")
                 let last = (Int64(readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1) - 1
@@ -242,7 +242,7 @@ public enum Application {
                                         problemFile: paths.data.appendingPathComponent("link_problem"), last: last)
                 client.report = { try await active.send($0) }
                 transport = LinkedTransport(telegram: telegram, client: client)
-                reloaded = { topic.attach(to: $0); client.use(token: $0.credentials.token); active = $0; return LinkedTransport(telegram: $0, client: client) }
+                reloaded = { topic.attach(to: $0, machine: settings.machineName); client.use(token: $0.credentials.token); active = $0; return LinkedTransport(telegram: $0, client: client) }
                 tasks.append(Task { await client.run() })
                 watch { try await active.send($0) }
             }
