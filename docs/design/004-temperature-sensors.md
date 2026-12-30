@@ -32,7 +32,8 @@ Not goals: limits in config.yaml, learned limits, and guesses for sensors that n
 
 | Part | Degraded | Critical |
 |---|---|---|
-| CPU cores, GPU | 90 °C | 95 °C |
+| CPU cores | 105 °C | 110 °C |
+| GPU | 90 °C | 95 °C |
 | SSD | 70 °C | 80 °C |
 | Battery | 45 °C | 55 °C |
 
@@ -46,14 +47,18 @@ The limits are choices, not Apple's numbers. The older rules for the `tdie` sens
 
 ## Measurements
 
-MacBook Pro M1 Max on AC power, one run each, in °C:
+One run each on AC power. Peaks in °C:
 
-| | 6 busy cores, 2 minutes | All cores and the GPU, 4 minutes |
-|---|---|---|
-| Hottest CPU core | 86 | 90 |
-| Hottest GPU sensor | 70 | 81 |
-| Hottest `tdie` sensor | 49 | 59 |
-| `TaLP`, `TaRF` (airflow) | 49, 51 | 57, 59 |
+| | MacBook Pro M1 Max, 6 busy cores, 2 minutes | MacBook Pro M1 Max, all cores and the GPU, 4 minutes | Mac mini M4, 6 busy cores and another job on 4, 2 minutes |
+|---|---|---|---|
+| Hottest CPU core | 86 | 90 | 105 |
+| Hottest GPU sensor | 70 | 81 | 75 |
+| Hottest `tdie` sensor | 49 | 59 | 93 |
+| Case or airflow | `TaLP` 49, `TaRF` 51 | `TaLP` 57, `TaRF` 59 | `Ta0p` 57 |
 
-`TCMz` read up to 5 °C more than the hottest core. Its meaning is unknown, so it has no part.
-Five sensors never changed.
+macOS reported nominal thermal pressure in all three. On the Mac mini the hottest core stayed between
+100 and 105 °C under load, and between 91 and 97 °C with the other job alone. CPU core limits of 90
+and 95 °C would therefore alert during ordinary work.
+
+`TCMz` read 5 to 10 °C more than the hottest core. Its meaning is unknown, so it has no part.
+On the MacBook Pro five sensors never changed.

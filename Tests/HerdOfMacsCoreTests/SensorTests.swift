@@ -75,10 +75,10 @@ final class SensorTests: TemporaryTest {
         let base = healthyRunner()
         var collector = HealthCollector(runner: base, settings: try Settings.parse("{}"), map: m1)
         let checks: [(core: Double, battery: Double, airflow: Double, warnings: [String], critical: [String])] = [
-            (96, 30, 99, [], []), (91, 30, 99, ["CPU cores temperature · 91 °C · normal: below 90, critical from 95"], []),
-            (97, 46, 99, ["CPU cores temperature · 97 °C · normal: below 90, critical from 95"], []),
-            (95, 46, 99, ["Battery temperature · 46 °C · normal: below 45, critical from 55"], ["CPU cores temperature · 95 °C · normal: below 90, critical from 95"]),
-            (89.9, 44, 99, [], [])
+            (111, 30, 99, [], []), (106, 30, 99, ["CPU cores temperature · 106 °C · normal: below 105, critical from 110"], []),
+            (112, 46, 99, ["CPU cores temperature · 112 °C · normal: below 105, critical from 110"], []),
+            (110, 46, 99, ["Battery temperature · 46 °C · normal: below 45, critical from 55"], ["CPU cores temperature · 110 °C · normal: below 105, critical from 110"]),
+            (104.9, 44, 99, [], [])
         ]
         for (index, check) in checks.enumerated() {
             collector.sensor = { try self.sample(core: check.core, airflow: check.airflow, battery: check.battery) }
@@ -87,7 +87,7 @@ final class SensorTests: TemporaryTest {
             XCTAssertEqual(report.critical, check.critical, "check \(index)")
         }
         // The last check was hot too, but it is 6 minutes old.
-        collector.sensor = { try self.sample(core: 99) }
+        collector.sensor = { try self.sample(core: 115) }
         _ = try await HealthCheck(paths: paths, collector: collector).run(notify: false, now: now.addingTimeInterval(300))
         let late = try await HealthCheck(paths: paths, collector: collector).run(notify: false, now: now.addingTimeInterval(661))
         XCTAssertEqual(late.status, "HEALTHY")

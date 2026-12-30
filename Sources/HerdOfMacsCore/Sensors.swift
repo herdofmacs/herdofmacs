@@ -14,7 +14,9 @@ enum SensorPart: String, CaseIterable {
     /// °C from which the part is degraded and critical. The chip has its own rule in HealthCollector; the rest never alert.
     var limits: (degraded: Double, critical: Double)? {
         switch self {
-        case .cpu, .gpu: return (90, 95)
+        // The cores of a Mac mini M4 stay at 100 to 105 °C under load, while macOS reports nominal thermal pressure.
+        case .cpu: return (105, 110)
+        case .gpu: return (90, 95)
         case .ssd: return (70, 80)
         case .battery: return (45, 55)
         case .chip, .memory, .wifi, .airflow, .insideCase: return nil

@@ -11,7 +11,7 @@ import IOKit
 #endif
 
 struct TemperatureSample: Codable, Equatable {
-    // The "tdie" sensors sit on the chip but not in the CPU cores, which the SMC shows 25 to 40 °C hotter under load.
+    // The "tdie" sensors sit on the chip but not in the CPU cores, which the SMC shows 10 to 40 °C hotter under load.
     let cpu_die_avg: Double
     let cpu_die_max: Double
     let sensors: [String: Double]

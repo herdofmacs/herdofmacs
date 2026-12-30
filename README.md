@@ -908,7 +908,8 @@ Each problem gets one line with its value, how long it has lasted and the normal
 | Check | 🟠 Degraded | 🔴 Critical |
 |---|---|---|
 | Chip temperature | Average from 85 °C | Hottest sensor from 95 °C |
-| CPU cores and GPU temperature | From 90 °C in 2 checks in a row | From 95 °C in 2 checks in a row |
+| CPU cores temperature | From 105 °C in 2 checks in a row | From 110 °C in 2 checks in a row |
+| GPU temperature | From 90 °C in 2 checks in a row | From 95 °C in 2 checks in a row |
 | SSD temperature | From 70 °C in 2 checks in a row | From 80 °C in 2 checks in a row |
 | Battery temperature | From 45 °C in 2 checks in a row | From 55 °C in 2 checks in a row |
 | Thermal pressure | Moderate | Heavy or worse |
@@ -940,7 +941,7 @@ work. `/load` and `herd load` show the time of the latest stored check.
 nearest-rank p50, p90 and p99 of the last 24 hours.
 **Chip temperature** comes from the chip's `tdie` sensors, which sit outside the CPU cores. Under load
 the hottest one reaches about 90 °C on a Mac mini M4 and 59 °C on a MacBook Pro M1 Max. The cores are
-hotter: 25 to 40 °C more.
+hotter: they reach 105 °C on that Mac mini and 90 °C on that MacBook Pro, and macOS calls both normal.
 
 The **Hottest °C** table in `/status` works like the load averages. It shows the 5 hottest parts of
 the Mac, each by its hottest sensor: now, and the mean of the last 5 and 15 minutes. A high 15m
