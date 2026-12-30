@@ -210,7 +210,7 @@ One TCP connection stays open, never SSH. Inside the encryption, each line is a 
 | The connection drops, but Tailscale works | It reconnects after 5 seconds, then less often, up to once a minute |
 | Tailscale's own servers are down | Macs that already know each other keep working |
 | The main Mac is down | No commands and no idle messages. Telegram keeps new commands, and those under 1 hour old run when it returns |
-| No Tailscale installed | `herd install` explains it and leaves the Mac sending alerts only |
+| No Tailscale installed | The Mac says so in Telegram after 5 minutes and then every hour. It still sends alerts |
 
 ### When Tailscale is down
 
