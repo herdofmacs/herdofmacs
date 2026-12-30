@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.clickedOutside() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        watch = model.$dashboard.sink { [weak self] in self?.show($0.state, title: $0.title) }
+        watch = model.$dashboard.sink { [weak self] in self?.show($0.state, critical: $0.critical, title: $0.title) }
         model.start()
         // Not from a build folder. Someone who turned the login item off keeps it off:
         // its status is then .requiresApproval.
@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do { try SMAppService.mainApp.register() } catch { NSLog("Cannot open at login: %@", "\(error)") }
         }
     }
-    private func show(_ state: MacState, title: String) {
+    private func show(_ state: MacState, critical: Bool, title: String) {
         guard let button = item.button else { return }
         // macOS tints a template image for the light or dark menu bar; the dot keeps its colour.
         let face = NSImage(named: state == .update ? "menu-ok" : "menu-\(state.rawValue)")
@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.toolTip = "HerdOfMacs: \(title)"
         button.setAccessibilityLabel("HerdOfMacs, \(title)")
         dot.isHidden = state != .update && state != .alert
-        dot.layer?.backgroundColor = (state == .alert ? NSColor.systemRed : .systemBlue).cgColor
+        dot.layer?.backgroundColor = (state != .alert ? NSColor.systemBlue : critical ? .systemRed : .systemOrange).cgColor
         let bounds = button.bounds
         dot.setFrameOrigin(NSPoint(x: bounds.midX + 2.5, y: button.isFlipped ? bounds.midY - 9 : bounds.midY + 2))
     }

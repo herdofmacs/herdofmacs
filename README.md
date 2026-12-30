@@ -203,7 +203,7 @@ and the Telegram bot. Quit stops only this display: the background jobs keep run
 |---|---|
 | Smiling | All good |
 | Smiling, blue dot | A newer HerdOfMacs is published; "Update and restart" installs it |
-| Shocked, red dot | The last health check was critical or degraded. The window lists the reasons |
+| Shocked, orange or red dot | The last health check was degraded (orange) or critical (red). The window lists the reasons |
 | Asleep | No health check for 10 minutes |
 
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power

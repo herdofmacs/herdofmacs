@@ -180,7 +180,7 @@ public enum Application {
             try sessions.requireRemoteControl()
             let directory = try sessions.directory(request.directory ?? sessions.chooseDirectory(request.agent))
             print(try await sessions.start(agent: request.agent, directory: directory, label: sessions.abbreviated(directory.path),
-                                           requestedName: request.name, attended: true, ack: { log($0) }))
+                                           requestedName: request.name, attended: true, ack: { log($0) }).plain)
             return 0
         }
         if command == "credentials" {

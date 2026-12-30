@@ -82,7 +82,7 @@ struct CommandDispatcher {
         if Machines.commands.contains(command.name) { return try machinesReply(command) }
         guard ["new_session_claude", "new_session_codex", "kill_session"].contains(command.name),
               command.arguments.isEmpty || command.arguments.first == "--page" else {
-            return BotReply(text: try await dispatch(command, ack: ack))
+            return try await dispatch(command, ack: ack)
         }
         var requestedPage = 1
         if !command.arguments.isEmpty {
@@ -101,7 +101,7 @@ struct CommandDispatcher {
             let agent = command.name == "new_session_claude" ? "claude" : "codex"
             let projects = sessions.trustedProjects(agent)
             guard !projects.isEmpty else {
-                return BotReply(text: "No folders in ~/git are trusted for \(sessions.agentName(agent)) yet, so a session would stop at the trust prompt. " + sessions.trustHint(agent))
+                return Self.markingFolder("No folders in ~/git are trusted for \(sessions.agentName(agent)) yet, so a session would stop at the trust prompt. " + sessions.trustHint(agent))
             }
             choices = projects.map { BotReply.Button(text: $0, data: "/\(command.name) \($0)") }
             title = "Start a \(sessions.agentName(agent)) session in which folder? (trusted folders in ~/git)"
@@ -120,19 +120,28 @@ struct CommandDispatcher {
         if page > 1 { navigation.append(.init(text: "Previous", data: "/\(command.name) --page \(page - 1)")) }
         if page < pageCount { navigation.append(.init(text: "Next", data: "/\(command.name) --page \(page + 1)")) }
         if !navigation.isEmpty { buttons.append(navigation) }
-        return BotReply(text: text, buttons: buttons)
+        return Self.markingFolder(text, buttons: buttons)
     }
-    private func dispatch(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> String {
+    /// Telegram would show the `/git` in `~/git` as a command.
+    private static func markingFolder(_ text: String, buttons: [[BotReply.Button]] = []) -> BotReply {
+        BotReply(text: text, buttons: buttons, blocks: [.marking(.code("~/git"), in: text)])
+    }
+    private func dispatch(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> BotReply {
         switch command.name {
         case "help", "start":
-            return BotCommand.all.map { "/\($0.name) \($0.arguments) — \($0.description)" }.joined(separator: "\n")
+            return Self.markingFolder(BotCommand.all.map { "/\($0.name) \($0.arguments) — \($0.description)" }.joined(separator: "\n"))
         case "new_session_claude", "new_session_codex":
             try command.validateArity(1...2)
             return try await sessions.start(agent: command.name == "new_session_claude" ? "claude" : "codex", project: command.arguments[0], requestedName: command.arguments.dropFirst().first, ack: ack)
         case "kill_session":
-            try command.validateArity(1...1); return try sessions.kill(command.arguments[0])
+            try command.validateArity(1...1); return BotReply(text: try sessions.kill(command.arguments[0]))
         case "list_sessions": try command.validateArity(0...0); return sessions.list()
         case "list_directories": try command.validateArity(0...0); return try sessions.directories()
+        default: return BotReply(text: try await run(command, ack: ack))
+        }
+    }
+    private func run(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> String {
+        switch command.name {
         case "update":
             try command.validateArity(0...0)
             if Updater.running(paths) { return "An update is already running. /update_log shows progress." }

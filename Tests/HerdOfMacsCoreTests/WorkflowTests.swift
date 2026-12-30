@@ -455,10 +455,11 @@ final class SessionAndInstallTests: TemporaryTest {
         let sessions = try sessions()
         XCTAssertEqual(sessions.trustedProjects("claude"), ["Owner/A"])
         XCTAssertEqual(sessions.trustedProjects("codex"), ["Owner/B"])
-        let listing = try sessions.directories()
+        let reply = try sessions.directories(), listing = reply.text
         XCTAssertTrue(listing.contains("Claude:\n  Owner/A"), listing)
         XCTAssertTrue(listing.contains("Codex:\n  Owner/B"), listing)
         XCTAssertFalse(listing.contains("Other/C"))
+        XCTAssertTrue(reply.blocks[0].html.contains("<code>~/projects</code>:"), reply.blocks[0].html)
     }
     func testUntrustedFolderIsRefusedBeforeAnythingStarts() async throws {
         let a = try project("Owner/A"); _ = try project("Owner/B")
@@ -478,6 +479,13 @@ final class SessionAndInstallTests: TemporaryTest {
         let codex = try await dispatcher.reply(ParsedCommand("/new_session_codex"), ack: { _ in })
         XCTAssertTrue(codex.buttons.isEmpty)
         XCTAssertTrue(codex.text.contains("No folders in ~/git are trusted for Codex"))
+        // Telegram shows a bare `/git` as a command, and tapping it fails.
+        let help = try await dispatcher.reply(ParsedCommand("/help"), ack: { _ in })
+        for reply in [claude, codex, help] {
+            let html = reply.blocks.map(\.html).joined()
+            XCTAssertEqual(html.components(separatedBy: "<code>~/git</code>").count, 2, html)
+            XCTAssertEqual(html.components(separatedBy: "~/git").count, 2, html)
+        }
     }
     func testKillPickerPaginatesAndTargetsSelectedAgent() async throws {
         let runner = RecordingRunner()
@@ -487,6 +495,9 @@ final class SessionAndInstallTests: TemporaryTest {
                           ? (names.map { $0 + "-codex|1|/repo|0|codex|0" } + ["shared-claude|1|/a|b|0|claude|0", "claude-mine|1||0||"]).joined(separator: "\n") : "")
         }
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse(""), runner: runner)
+        let list = try await dispatcher.reply(ParsedCommand("/list_sessions"), ack: { _ in })
+        XCTAssertTrue(list.text.hasSuffix("\nshared-claude|1|/a|b|0|claude|0"), list.text)
+        XCTAssertTrue(list.blocks[0].html.hasSuffix("\n<code>shared-claude</code>|1|<code>/a|b</code>|0|claude|0"), list.blocks[0].html)
         let first = try await dispatcher.reply(ParsedCommand("/kill_session"), ack: { _ in })
         XCTAssertTrue(first.text.contains("Page 1 of 3"))
         XCTAssertEqual(first.buttons.count, 9)
@@ -580,7 +591,7 @@ final class SessionAndInstallTests: TemporaryTest {
         var sessions = Sessions(paths: paths, settings: try Settings.parse("remote_control: {worktree: always}"), runner: runner)
         sessions.environment = ["HERDOFMACS_RC_STARTUP_WAIT": "1"]
         let reply = try await sessions.start(agent: "claude", directory: folder, label: "~/new", requestedName: "first", attended: true, ack: { _ in })
-        XCTAssertTrue(reply.contains("tmux attach -t first-claude"), reply)
+        XCTAssertTrue(reply.text.contains("tmux attach -t first-claude"), reply.text)
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         XCTAssertFalse(launch.arguments.contains("--worktree"))
@@ -744,7 +755,7 @@ final class SessionAndInstallTests: TemporaryTest {
             return ProcessResult(status: missing ? 1 : 0, output: "")
         }
         let response = try await sessions(runner: runner).start(agent: "claude", project: "Owner/Repo", requestedName: "safe-name", ack: { _ in })
-        XCTAssertTrue(response.contains("safe-name"))
+        XCTAssertEqual(response.blocks.map(\.html).joined().components(separatedBy: "\n")[0], "Started claude session <code>safe-name</code> in Owner/Repo.")
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         let rc = try XCTUnwrap(launch.arguments.firstIndex(of: "--rc"))
@@ -824,7 +835,7 @@ final class SessionAndInstallTests: TemporaryTest {
             runner.calls.removeAll()
             let reply = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "first", ack: { _ in })
             XCTAssertEqual(requests, listed ? ["thread/name/set new first", "thread/goal/set new paused", "thread/goal/clear new "] : [])
-            XCTAssertTrue(reply.hasSuffix(listed ? "Open it from the Codex app." : "tmux attach -t first-codex"), reply)
+            XCTAssertTrue(reply.text.hasSuffix(listed ? "Open it from the Codex app." : "tmux attach -t first-codex"), reply.text)
         }
     }
     func testCodexWorktreeLaunchOmitsRemote() async throws {
