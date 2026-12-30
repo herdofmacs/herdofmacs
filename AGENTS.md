@@ -80,6 +80,9 @@ shell files only bootstrap builds or forward old entry points.
   Bot queries open the database read-only. Reports round temperatures down
   to whole degrees and show core counts and total RAM as integers. Render
   other measurements with two decimals.
+- A health problem is one line: `Name · value · normal: range`. The name before the first
+  ` · ` must stay the same between checks, because reports use it to tell how long the
+  problem has lasted. Menu bar, alerts and reports all show the stored `issues`.
 - Keep file writes atomic and jobs mutually exclusive with JobLock.
 
 ## External commands and installation

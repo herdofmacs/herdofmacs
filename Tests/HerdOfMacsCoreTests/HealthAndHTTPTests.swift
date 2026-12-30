@@ -53,7 +53,9 @@ final class HealthTests: TemporaryTest {
         XCTAssertEqual(report.values["memory_free_pages"], .number(1000))
         XCTAssertEqual(report.values["load_avg_1"], .number(0.5))
         XCTAssertEqual(report.values["power_source"], .text("AC"))
-        XCTAssertEqual(report.values.count, 27)
+        XCTAssertEqual(report.values["issues"], .null)
+        XCTAssertEqual(report.values["battery_pct"], .null)
+        XCTAssertEqual(report.values.count, 30)
     }
     func testCoreActivityOverridesIdleClusterSummariesAndWeightsActiveFrequency() throws {
         let runner = RecordingRunner(), base = healthyRunner()
@@ -107,16 +109,64 @@ final class HealthTests: TemporaryTest {
         XCTAssertFalse(report.warnings.isEmpty)
     }
     func testSwapThresholdsUseBinaryUnits() throws {
-        for (mib, status) in [(4096, "HEALTHY"), (8192, "DEGRADED"), (16384, "CRITICAL")] {
+        let full = "normal: below 16, critical because only 10.00 GiB of disk is free"
+        for (mib, disk, config, status, reason) in [
+            (16383, 500.0, "{}", "HEALTHY", ""),
+            (16384, 500, "{}", "DEGRADED", "🟠 Swap · 16.00 GiB · normal: below 16, critical from 32"),
+            (32768, 500, "{}", "CRITICAL", "🔴 Swap · 32.00 GiB · normal: below 16, critical from 32"),
+            (18432, 10, "{}", "CRITICAL", "🔴 Swap · 18.00 GiB · \(full)"),
+            (4096, 10, "{}", "HEALTHY", ""),
+            (4096, 500, "swap: {degraded_gib: 2.5}", "DEGRADED", "🟠 Swap · 4.00 GiB · normal: below 2.5, critical from 5")
+        ] {
             let base = healthyRunner(), runner = RecordingRunner()
             runner.respond = { call in
                 if call.arguments.last == "vm.swapusage" { return ProcessResult(status: 0, output: "used = \(mib)M") }
                 return try base.respond(call)
             }
+            var collector = HealthCollector(runner: runner, settings: try Settings.parse(config),
+                                            sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
+            collector.diskFree = { disk }
+            let report = collector.collect()
+            XCTAssertEqual(report.status, status)
+            XCTAssertEqual(report.issues, reason.isEmpty ? [] : [reason])
+        }
+    }
+    func testBatteryIsAProblemOnlyWhenLittleTimeIsLeft() throws {
+        for (state, status, percent, minutes) in [
+            ("65%; discharging; 3:20 remaining", "HEALTHY", SQLValue.number(65), SQLValue.number(200)),
+            ("30%; discharging; 1:00 remaining", "HEALTHY", .number(30), .number(60)),
+            ("29%; discharging; 0:59 remaining", "DEGRADED", .number(29), .number(59)),
+            ("15%; discharging; 0:30 remaining", "DEGRADED", .number(15), .number(30)),
+            ("12%; discharging; 0:29 remaining", "CRITICAL", .number(12), .number(29)),
+            ("90%; discharging; (no estimate)", "HEALTHY", .number(90), .null)
+        ] {
+            let base = healthyRunner(), runner = RecordingRunner()
+            runner.respond = { call in
+                guard call.arguments == ["-g", "batt"] else { return try base.respond(call) }
+                return ProcessResult(status: 0, output: "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=22085731)\t\(state) present: true")
+            }
             let report = HealthCollector(runner: runner, settings: try Settings.parse("{}"),
                                          sensor: { try TemperatureSample(sensors: ["tdie": 42]) }).collect()
-            XCTAssertEqual(report.status, status)
-            if status != "HEALTHY" { XCTAssertTrue(report.text.contains("Swap (GiB): \(mib / 1024).00")) }
+            XCTAssertEqual(report.status, status, state)
+            XCTAssertEqual(report.values["battery_pct"], percent, state)
+            XCTAssertEqual(report.values["battery_minutes"], minutes, state)
+            if status == "CRITICAL" { XCTAssertEqual(report.issues, ["🔴 Battery · 29m left (12%) · normal: 1h or more, critical under 30m"]) }
+        }
+    }
+    func testOnlySustainedWorkOnABusyCPUIsAProblem() throws {
+        for (load, idle, status) in [("751 200 7", 5.0, "HEALTHY"), ("751 200 97", 70, "HEALTHY"), ("9 9 8", 10, "DEGRADED"), ("9 9 8", 11, "HEALTHY")] {
+            let base = healthyRunner(), runner = RecordingRunner()
+            runner.respond = { call in
+                if call.arguments.last == "vm.loadavg" { return ProcessResult(status: 0, output: "{ \(load) }") }
+                if call.executable == "top" { return ProcessResult(status: 0, output: "Processes: 1\nCPU usage: 1.0% user, 1.0% sys, \(idle)% idle") }
+                return try base.respond(call)
+            }
+            let report = HealthCollector(runner: runner, settings: try Settings.parse("{}"),
+                                         sensor: { try TemperatureSample(sensors: ["tdie": 42]) }).collect()
+            XCTAssertEqual(report.status, status, "\(load) \(idle)")
+            if status == "DEGRADED" {
+                XCTAssertEqual(report.issues, ["🟠 CPU · 90.00% busy, 15-minute load 8.00 · normal: below 90% or load below 8"])
+            }
         }
     }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
@@ -132,10 +182,12 @@ final class HealthTests: TemporaryTest {
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121601))
         XCTAssertEqual(messenger.messages.count, 3)
         XCTAssertTrue(messenger.messages.last!.contains("CRITICAL"))
+        XCTAssertTrue(messenger.messages.last!.contains("🔴 CPU temperature · 95 °C just now · normal: below 85, critical from 95"), messenger.messages.last!)
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121661))
         XCTAssertEqual(messenger.messages.count, 3)
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121901))
         XCTAssertEqual(messenger.messages.count, 4, "unhealthy repeats every five minutes")
+        XCTAssertTrue(messenger.messages.last!.contains("95 °C for 5m · normal"), messenger.messages.last!)
         _ = try await check.run(now: Date(timeIntervalSince1970: 122201))
         XCTAssertEqual(messenger.messages.count, 5, "recovery is reported at once")
         XCTAssertTrue(messenger.messages.last!.contains("HEALTHY"))

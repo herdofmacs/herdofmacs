@@ -79,6 +79,9 @@ final class Database {
         for name in ["cpu_die_temp_avg", "cpu_die_temp_max"] where !columns.contains(name) {
             try query("ALTER TABLE health_checks ADD COLUMN \(name) REAL")
         }
+        for (name, type) in [("issues", "TEXT"), ("battery_pct", "REAL"), ("battery_minutes", "REAL")] where !columns.contains(name) {
+            try query("ALTER TABLE health_checks ADD COLUMN \(name) \(type)")
+        }
         try query("CREATE INDEX IF NOT EXISTS health_time ON health_checks(timestamp)")
         try query("""
         CREATE TABLE IF NOT EXISTS health_daily (

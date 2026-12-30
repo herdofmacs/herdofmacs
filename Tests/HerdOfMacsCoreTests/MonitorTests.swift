@@ -45,14 +45,14 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(SystemSampler.interval(onBattery: false, lowPower: true), 30)
     }
     func testStateShowsTheMostUrgentCondition() {
-        func state(_ age: Double?, _ health: String?, battery: Bool = false, update: Bool = true) -> MacState {
-            Monitor.state(age: age, health: health, onBattery: battery, hasUpdate: update)
+        func state(_ age: Double?, _ health: String?, update: Bool = true) -> MacState {
+            Monitor.state(age: age, health: health, hasUpdate: update)
         }
         XCTAssertEqual(state(nil, nil), .stopped)
         XCTAssertEqual(state(601, "CRITICAL"), .stopped)
-        XCTAssertEqual(state(60, "CRITICAL", battery: true), .alert)
+        XCTAssertEqual(state(60, "CRITICAL"), .alert)
         XCTAssertEqual(state(60, "DEGRADED"), .alert)
-        XCTAssertEqual(state(60, "DEGRADED", battery: true, update: false), .ok)
+        XCTAssertEqual(state(60, "HEALTHY", update: false), .ok)
         XCTAssertEqual(state(60, "HEALTHY"), .update)
     }
     func testOnlyAHigherVersionIsAnUpdate() {
@@ -69,6 +69,9 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(dashboard.state, .ok)
         XCTAssertEqual(dashboard.detail, "Last health check 1 minute ago")
         XCTAssertEqual(dashboard.rows.dropFirst().map(\.value), ["2026-12-27 04:00, OK", "Running"])
+        let reason = "🟠 Swap · 18.00 GiB · normal: below 16, critical from 32"
+        try database.insertHealth(["timestamp": .text(stamp(now)), "overall_status": .text("DEGRADED"), "issues": .text(reason)])
+        XCTAssertEqual(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now).detail, reason)
         XCTAssertEqual(Monitor(paths: try Paths(environment: ["HOME": directory.path + "/none"], repository: repository), runner: runner)
             .dashboard(latestRelease: nil).state, .stopped)
     }

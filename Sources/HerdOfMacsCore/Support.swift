@@ -24,6 +24,14 @@ func stamp(_ date: Date = Date()) -> String {
     return formatter.string(from: date)
 }
 func number(_ value: Double) -> String { String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value) }
+func whole(_ value: Double) -> String { String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), value.rounded(.down)) }
+/// A limit as the user wrote it: 16, not 16.00.
+func limit(_ value: Double) -> String { String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), value) }
+/// 45m, 1h or 3h 20m.
+func span(_ seconds: Double) -> String {
+    let minutes = Int(seconds / 60), hours = minutes / 60
+    return hours == 0 ? "\(minutes)m" : minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m"
+}
 func atomicWrite(_ text: String, to url: URL) throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url, options: .atomic)

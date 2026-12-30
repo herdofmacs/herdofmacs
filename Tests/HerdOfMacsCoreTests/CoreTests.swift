@@ -47,8 +47,16 @@ final class ConfigurationTests: TemporaryTest {
         XCTAssertEqual(settings.update?.tools, [])
         XCTAssertEqual(settings.warnAverage, 85)
     }
-    func testInvalidConfigFailsInsteadOfSilentlyDefaulting() {
+    func testInvalidConfigFailsInsteadOfSilentlyDefaulting() throws {
         XCTAssertThrowsError(try Settings.parse("remote_control: {enabled: maybe}"))
+        let defaults = try Settings.parse("{}")
+        XCTAssertEqual([defaults.swapDegraded, defaults.swapCritical, defaults.energyPrice], [16, 32, 0.3623])
+        XCTAssertEqual(defaults.currency, "€")
+        XCTAssertEqual(try Settings.parse("energy: {price_per_kwh: 0.18, currency: $}").currency, "$")
+        for config in ["swap: {degraded_gib: 0}", "swap: {degraded_gib: 40, critical_gib: 32}", "swap: {critical_gib: .inf}",
+                       "energy: {price_per_kwh: -1}", "energy: {price_per_kwh: .nan}", "energy: {currency: ''}"] {
+            XCTAssertThrowsError(try Settings.parse(config), config)
+        }
         for config in ["tempwatch: {consecutive: 0}", "update: {schedule: {hour: 24}}", "remote_control: {worktree: maybe}", "tempwatch: {warn_avg: hot}"] {
             XCTAssertThrowsError(try Settings.parse(config))
         }

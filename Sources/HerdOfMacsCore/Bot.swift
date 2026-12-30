@@ -6,13 +6,13 @@ struct BotCommand {
     var menu: String { "\(name) - \(arguments.isEmpty ? "" : arguments + " — ")\(description)" }
     static let healthNames = Set(all.filter { $0.group == "Health" }.map(\.name))
     static let all: [BotCommand] = """
-    Health|status||Health now, 24-hour percentiles and sign-ins
+    Health|status||Health now, what is wrong or unusual, and sign-ins
     Health|detail||Sensor readings, power use and network addresses
-    Health|history|[N]|Last N checks and 24-hour percentiles (default 5, max 20)
+    Health|history|[N]|Last N checks and how now compares (default 5, max 20)
     Health|cpu||CPU and load trends over 24 hours
-    Health|load||1m, 5m and 60m load with 24-hour trends
+    Health|load||Load now and its trend over 24 hours
     Health|memory||Memory and swap trends over 24 hours
-    Health|swap||Swap usage in MiB over 24 hours
+    Health|swap||Swap usage in GiB over 24 hours
     Health|thermal||Temperature and power trends over 24 hours
     Updates|update||Update software now and report the result when done
     Updates|update_log||Progress or result of the last update
