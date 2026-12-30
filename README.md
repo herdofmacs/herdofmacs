@@ -173,6 +173,7 @@ from 0.5.0. Within two minutes, all of this must work for 12 seconds without a b
 - `herd version` prints the new version, and its jobs are loaded.
 - The bot keeps running and has read its messages from Telegram. Skipped when this Mac runs no
   bot. On a Mac that is a [client](#several-macs-in-one-chat), this does not test that connection.
+  If another Mac or program reads the same bot, the new version stays and the bot tells you.
 - The menu bar app is running, if it was before the update.
 
 If a check fails, the updater puts the previous version back, checks it the same way and says

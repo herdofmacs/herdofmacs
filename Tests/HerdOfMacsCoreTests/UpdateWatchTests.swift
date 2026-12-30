@@ -157,4 +157,24 @@ final class UpdateWatchTests: TemporaryTest {
         try await loop.poll()
         XCTAssertEqual(readText(file), "\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n")
     }
+    func testAnotherReaderOfTheBotDoesNotFailTheUpdate() async throws {
+        let file = paths.data.appendingPathComponent("bot_ready"), bot = FakeBot()
+        var time = Date(timeIntervalSince1970: 10_000)
+        let loop = try BotLoop(transport: bot, offsetFile: paths.data.appendingPathComponent("bot_offset"), now: { time }) { _, _ in BotReply(text: "") }
+        func poll(_ status: Int?) async { bot.pollStatus = status; try? await loop.poll() }
+        await poll(401)
+        XCTAssertEqual(readText(file), "")
+        await poll(409)
+        XCTAssertEqual(readText(file), "\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n")
+        // A poll that works starts the minute again.
+        time += 59; await poll(nil)
+        time += 59; await poll(409)
+        XCTAssertEqual(bot.messages, [])
+        bot.fail = true
+        time += 60; await poll(409)
+        bot.fail = false
+        for _ in 0..<2 { await poll(409) }
+        XCTAssertEqual(bot.messages.count, 1)
+        XCTAssertTrue(bot.messages[0].contains("reads the same bot"))
+    }
 }
