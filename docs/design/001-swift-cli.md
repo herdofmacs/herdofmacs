@@ -572,7 +572,7 @@ All persistent state defaults to `~/.local/share/herdofmacs`:
 | `last_ntfy_push` | Reading time (epoch) of the last successful ntfy push |
 | `bot_offset` | Next Telegram update ID, atomically replaced |
 | `session_names` | Session names generated today, one per line |
-| `bot_ready` | Process ID and version of the bot, written after its first successful poll |
+| `bot_ready` | Process ID and version of the bot, written after its first poll that works or that Telegram refuses because something else reads the bot (HTTP 409) |
 | `previous-app` | Copy of HerdOfMacs.app from before the last update |
 | `failed_update` | Last version that failed its checks, and the report |
 | `last_boot` | Boot session UUID of the last announced start |

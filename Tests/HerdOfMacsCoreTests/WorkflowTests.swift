@@ -259,13 +259,14 @@ final class FakeBot: BotTransport {
     init(chatID: String = "42") { self.chatID = chatID }
     var messages: [String] = []
     var fail = false
+    var pollStatus: Int?
     var replies: [BotReply] = []
     var answered: [String] = []
     func send(_ text: String) async throws { if fail { throw VitalsError("offline") }; messages.append(text) }
     func send(_ reply: BotReply) async throws { try await send(reply.text); replies.append(reply) }
     func answer(callback id: String) async throws { answered.append(id) }
     func document(_ file: URL, caption: String) async throws {}
-    func poll(offset: Int64) async throws -> [BotUpdate] { [] }
+    func poll(offset: Int64) async throws -> [BotUpdate] { if let pollStatus { throw Telegram.Rejection(status: pollStatus) }; return [] }
     func configure() async throws {}
     func typing() async throws {}
 }
