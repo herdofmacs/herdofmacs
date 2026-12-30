@@ -11,8 +11,10 @@ struct Tailnet {
     // The App Store version has no `tailscale` on PATH. Options on `up` fail when the
     // user has other settings, so it runs without any.
     func run(_ arguments: [String], timeout: Double = 15) -> ProcessResult? {
-        (try? runner.run(Invocation(executable: "tailscale", arguments: arguments, timeout: timeout)))
-            ?? (try? runner.run(Invocation(executable: "/usr/bin/env", arguments: ["TAILSCALE_BE_CLI=1", Self.app] + arguments, timeout: timeout)))
+        // A `tailscale` left by an earlier install can start and then fail to find its app: 126 or 127.
+        if let result = try? runner.run(Invocation(executable: "tailscale", arguments: arguments, timeout: timeout)),
+           ![126, 127].contains(result.status) { return result }
+        return try? runner.run(Invocation(executable: "/usr/bin/env", arguments: ["TAILSCALE_BE_CLI=1", Self.app] + arguments, timeout: timeout))
     }
     private func json(_ arguments: [String]) -> [String: Any]? { run(arguments).flatMap { commandJSON($0.output) } }
 
