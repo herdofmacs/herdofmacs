@@ -34,7 +34,7 @@ final class Telegram: Messaging {
     static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
         guard settings.telegramEnabled else { return ConsoleMessenger(tag: "Telegram is off") }
         let telegram = Telegram(try Credentials.load(paths, settings: settings))
-        if settings.commandSource == .mainMac { TopicFile(paths).attach(to: telegram, machine: settings.machineName) }
+        if settings.telegramRole == .client { TopicFile(paths).attach(to: telegram, machine: settings.machineName) }
         return telegram
     }
     init(_ credentials: Credentials, session: URLSession = URLSession(configuration: .ephemeral)) { self.credentials = credentials; self.session = session }
@@ -81,7 +81,7 @@ final class Telegram: Messaging {
             _ = try await request(method, fields: inMainChat(fields), timeout: timeout)
         }
     }
-    /// The main chat belongs to the main Mac, which would run a tapped button itself.
+    /// The main chat belongs to the gateway, which would run a tapped button itself.
     private func inMainChat(_ fields: [String: Any]) -> [String: Any] {
         guard let machine, let text = fields["text"] as? String else { return fields }
         var fields = fields

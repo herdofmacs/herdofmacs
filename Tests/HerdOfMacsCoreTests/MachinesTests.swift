@@ -10,13 +10,13 @@ final class MachinesTests: TemporaryTest {
     func machines() throws -> Machines { Machines(try Database(paths.database)) }
     func updates(_ text: String) throws -> [BotUpdate] { try JSONDecoder().decode([BotUpdate].self, from: Data(text.utf8)) }
 
-    func testCommandSourceSettings() throws {
-        XCTAssertEqual(try Settings.parse("{}").commandSource, .telegram)
-        XCTAssertFalse(try Settings.parse("{}").isMainMac)
-        XCTAssertTrue(try Settings.parse("telegram: {other_macs: true}").isMainMac)
-        XCTAssertFalse(try Settings.parse("telegram: {other_macs: true, commands: main-mac}").isMainMac)
-        XCTAssertFalse(try Settings.parse("telegram: {commands: none}").runsBot)
-        XCTAssertThrowsError(try Settings.parse("telegram: {commands: mini}"))
+    func testTelegramRoles() throws {
+        let alone = try Settings.parse("{}"), gateway = try Settings.parse("telegram: {role: gateway}")
+        let client = try Settings.parse("telegram: {role: client}"), notifier = try Settings.parse("telegram: {role: notifier}")
+        XCTAssertNil(alone.telegramRole)
+        XCTAssertEqual([gateway, client, notifier].map(\.telegramRole), [.gateway, .client, .notifier])
+        XCTAssertEqual([alone, gateway, client, notifier].map(\.runsBot), [true, true, true, false])
+        XCTAssertThrowsError(try Settings.parse("telegram: {role: mini}"))
     }
     func testOldCommandsAreNotRun() async throws {
         let bot = FakeBot(); var commands: [String] = []
@@ -77,7 +77,7 @@ final class MachinesTests: TemporaryTest {
         let store = try machines()
         for (id, seen) in [("a", 9950.0), ("b", 9500.0), ("c", 9000.0)] { try store.contact(id, name: id, now: seen); try store.set(id, state: .allowed) }
         try store.contact("d", name: "d", now: 9990)
-        let lines = try store.list(main: "mini", now: 10_000).split(separator: "\n").map { String($0.prefix(12)) }
+        let lines = try store.list(gateway: "mini", now: 10_000).split(separator: "\n").map { String($0.prefix(12)) }
         XCTAssertEqual(lines.map { $0.prefix(1) }, ["🟢", "🟢", "🟡", "💤", "❔"])
         try store.enqueue("/update", for: "a", update: 1, received: 10_000, now: 10_000)
         try store.remove("a")
@@ -86,14 +86,14 @@ final class MachinesTests: TemporaryTest {
     func testAllowAndRefuseButtonsAndCommandsElsewhere() async throws {
         let store = try machines(); try store.contact("nX", name: "studio", now: 1)
         func dispatcher(_ yaml: String) throws -> CommandDispatcher { CommandDispatcher(paths: paths, settings: try Settings.parse(yaml), runner: RecordingRunner()) }
-        let main = try dispatcher("telegram: {other_macs: true}")
+        let main = try dispatcher("telegram: {role: gateway}")
         _ = try await main.reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
         XCTAssertEqual(try store.machine("nX")?.state, .allowed)
         _ = try await main.reply(ParsedCommand("/refuse_machine nX"), ack: { _ in })
         XCTAssertEqual(try store.machine("nX")?.state, .refused)
         let picker = try await main.reply(ParsedCommand("/remove_machine"), ack: { _ in })
         XCTAssertEqual(picker.buttons, [[.init(text: "studio", data: "/remove_machine nX")]])
-        _ = try await dispatcher("telegram: {commands: main-mac}").reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
+        _ = try await dispatcher("telegram: {role: client}").reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
         XCTAssertEqual(try store.machine("nX")?.state, .refused)
     }
 }

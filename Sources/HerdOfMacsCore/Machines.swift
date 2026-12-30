@@ -1,6 +1,6 @@
 import Foundation
 
-/// The topic that the main Mac gave this one. Every job reads it.
+/// The topic that the gateway gave this Mac. Every job reads it.
 struct TopicFile {
     let url: URL
     init(_ paths: Paths) { url = paths.data.appendingPathComponent("telegram_topic") }
@@ -15,7 +15,7 @@ struct TopicFile {
     }
 }
 
-/// The main Mac's record of the other Macs and of the commands waiting for them.
+/// The gateway's record of the other Macs and of the commands waiting for them.
 final class Machines {
     enum State: String { case asking, waiting, allowed, refused }
     struct Machine: Equatable {
@@ -88,8 +88,8 @@ final class Machines {
         let end = received.timeIntervalSince1970 + BotLoop.commandLifetime
         return BotReply(text: "\(machine.name) is offline. It runs this if it is back by \(Outage.clock(end)).")
     }
-    func list(main: String, now: Double) throws -> String {
-        (["🟢 \(main) · main"] + (try all()).map { machine in
+    func list(gateway: String, now: Double) throws -> String {
+        (["🟢 \(gateway) · gateway"] + (try all()).map { machine in
             switch machine.state {
             case .asking, .waiting: return "❔ \(machine.name) · waiting for you to allow it"
             case .refused: return "⛔️ \(machine.name) · refused"
@@ -105,9 +105,9 @@ final class Machines {
 
 extension CommandDispatcher {
     func machinesReply(_ command: ParsedCommand, now: Date = Date()) throws -> BotReply {
-        guard settings.isMainMac else {
-            return BotReply(text: settings.commandSource == .mainMac ? "Send this in the main chat: the main Mac keeps the list."
-                : "This Mac works alone. To add others, set telegram.other_macs to true in config.yaml and restart the bot.")
+        guard settings.telegramRole == .gateway else {
+            return BotReply(text: settings.telegramRole == .client ? "Send this in the main chat: the gateway keeps the list."
+                : "This Mac works alone. To add others, set telegram.role to gateway in config.yaml and restart the bot.")
         }
         let reads = command.name == "list_machines" || command.arguments.isEmpty
         // The bot creates the database at its start.
@@ -115,7 +115,7 @@ extension CommandDispatcher {
         let machines = Machines(try Database(paths.database, readOnly: reads))
         if command.name == "list_machines" {
             try command.validateArity(0...0)
-            return BotReply(text: try machines.list(main: settings.machineName, now: now.timeIntervalSince1970))
+            return BotReply(text: try machines.list(gateway: settings.machineName, now: now.timeIntervalSince1970))
         }
         if command.name == "remove_machine" && command.arguments.isEmpty {
             let buttons = try machines.all().map { [BotReply.Button(text: $0.name, data: "/remove_machine \($0.id)")] }

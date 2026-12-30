@@ -172,7 +172,7 @@ from 0.5.0. Within two minutes, all of this must work for 12 seconds without a b
 
 - `herd version` prints the new version, and its jobs are loaded.
 - The bot keeps running and has read its messages from Telegram. Skipped when this Mac runs no
-  bot. On a Mac that gets its commands from the main Mac, this does not test that connection.
+  bot. On a Mac that is a [client](#several-macs-in-one-chat), this does not test that connection.
 - The menu bar app is running, if it was before the update.
 
 If a check fails, the updater puts the previous version back, checks it the same way and says
@@ -677,25 +677,25 @@ They restart together. The app controls which windows and tasks resume.
 
 ### Several Macs in one chat
 
-One bot can serve all your Macs. The main Mac, which should always be on, reads the bot's
-messages and answers in the main chat. Every other Mac gets its own topic: send `/status`
-there and that Mac answers. The other Macs connect to the main one over
+One bot can serve all your Macs. One Mac, which should always be on, is the gateway: it reads
+the bot's messages and answers in the main chat. Every other Mac is a client with its own
+topic: send `/status` there and that Mac answers. Clients connect to the gateway over
 [Tailscale](https://tailscale.com), so a laptop works from any network.
 
-1. Install version 0.5.0 or later on every Mac, and sign in to Tailscale with the same account.
-2. On the main Mac, set this in `config.yaml` and run `herd install`:
+1. Install version 0.6.0 or later on every Mac, and sign in to Tailscale with the same account.
+2. On the gateway, set this in `config.yaml` and run `herd install`:
 
    ```yaml
    telegram:
-     other_macs: true
+     role: gateway
    ```
 
-3. On each other Mac, store the same bot token and chat ID as in [Setup](#setup), set this
+3. On each client, store the same bot token and chat ID as in [Setup](#setup), set this
    and run `herd install`:
 
    ```yaml
    telegram:
-     commands: main-mac
+     role: client
    ```
 
 4. The main chat asks whether the Mac may join. Tap **Allow**.
@@ -703,22 +703,26 @@ there and that Mac answers. The other Macs connect to the main one over
 The chat must be a private one with your bot. `herd` turns on topics for the bot when the
 first Mac joins.
 
-| `telegram.commands` | This Mac |
+| `telegram.role` | This Mac |
 |---|---|
-| `telegram` (default) | Reads the bot's messages. Only one Mac may do this |
-| `main-mac` | Gets its commands from the main Mac, and replies to Telegram itself |
-| `none` | Sends alerts only |
+| Not set | Works alone: reads the bot's messages for itself. Do not use it on a second Mac |
+| `gateway` | Reads the bot's messages and passes commands to the clients. Only one Mac may be the gateway |
+| `client` | Gets its commands from the gateway, and replies to Telegram itself |
+| `notifier` | Sends alerts only |
+
+Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later versions ignore.
+[Replace them](.releasetools/mind-the-diff/) before you update.
 
 - **Idle Macs:** `/list_machines` shows when each Mac was last connected. After 10 minutes
   without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
-  The other Macs still announce a boot or shutdown, but not a restart of their bot.
-- **Offline Macs:** the main Mac keeps a command for 1 hour, then drops it and says so.
+  Clients still announce a boot or shutdown, but not a restart of their bot.
+- **Offline Macs:** the gateway keeps a command for 1 hour, then drops it and says so.
 - **Tailscale down:** the Mac opens it, or turns it on once. If that does not help, it explains
   the problem in Telegram after 5 minutes and then every hour, and says when it is back. Alerts
   do not need Tailscale. A closed laptop stays quiet.
-- **Main Mac down:** no Mac gets commands until it returns. Alerts still arrive.
+- **Gateway down:** no Mac gets commands until it returns. Alerts still arrive.
 - **Security:** the connection uses TLS with a key made from the bot token, and Tailscale must
-  confirm that the caller is your own device. It carries only the bot's commands. The main Mac
+  confirm that the caller is your own device. It carries only the bot's commands. The gateway
   listens on TCP port 47600 of its Tailscale address. A tailnet with its own access rules must
   allow that port between your Macs.
 - **Lost Mac:** remove it from Tailscale and with `/remove_machine`, then
@@ -865,8 +869,8 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | `/list_sessions` | Lists running Claude and Codex sessions |
 | `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
-| `/list_machines` | On the [main Mac](#several-macs-in-one-chat): your Macs, and when each was last connected |
-| `/remove_machine` | On the main Mac: shows a button for each Mac and removes the one you tap |
+| `/list_machines` | On the [gateway](#several-macs-in-one-chat): your Macs, and when each was last connected |
+| `/remove_machine` | On the gateway: shows a button for each Mac and removes the one you tap |
 | `/help` | Lists all commands |
 
 The bot only answers messages from `TELEGRAM_CHAT_ID` that start with `/`, and
