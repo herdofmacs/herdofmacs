@@ -100,6 +100,10 @@ final class Database {
         let metrics = MonitorMetric.allCases.map { "\($0.rawValue)_mean REAL, \($0.rawValue)_peak REAL" }
         // One row a minute from the menu bar app. `minute` is its start in Unix time.
         try query("CREATE TABLE IF NOT EXISTS metric_minutes (minute INTEGER PRIMARY KEY, \(metrics.joined(separator: ", ")))")
+        let minuteColumns = try query("PRAGMA table_info(metric_minutes)").compactMap { $0["name"]?.string }
+        for name in ["network_sent_mean", "network_sent_peak"] where !minuteColumns.contains(name) {
+            try query("ALTER TABLE metric_minutes ADD COLUMN \(name) REAL")
+        }
         try query("""
         CREATE TABLE IF NOT EXISTS machines (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL, topic INTEGER,

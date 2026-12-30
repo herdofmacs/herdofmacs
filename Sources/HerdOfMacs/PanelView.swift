@@ -24,7 +24,7 @@ struct PanelView: View {
                 MetricChart(name: "CPU", metric: .cpu, unit: "%", top: 100, model: model)
                 MetricChart(name: "Memory", metric: .memory, unit: "%", top: 100, model: model)
                 MetricChart(name: "CPU temperature", metric: .temperature, unit: " °C", top: 110, model: model)
-                MetricChart(name: "Network down", metric: .network, unit: " MB/s", top: nil, model: model)
+                MetricChart(name: "Network, MB/s", metric: .received, sent: .sent, unit: "", top: nil, model: model)
             }
             Divider()
             ForEach(dashboard.rows, id: \.name) { row in
@@ -58,37 +58,56 @@ struct PanelView: View {
     }
 }
 
-/// One metric: its value now, and one point a minute for the last hour.
+/// One metric, or traffic in both directions: its value now, and one point a minute for the last hour.
 private struct MetricChart: View {
     let name: String
     let metric: MonitorMetric
+    var sent: MonitorMetric?
     let unit: String
     let top: Double?
     @ObservedObject var model: AppModel
     @State private var hovered: Date?
 
-    private struct Point: Identifiable { let id: Date; let mean, peak: Double }
-    private func text(_ value: Double) -> String { String(format: top == nil ? "%.1f" : "%.0f", value) + unit }
+    private struct Series: Identifiable { let id: MonitorMetric; let arrow, spoken: String; let color: Color }
+    private var series: [Series] {
+        guard let sent else { return [Series(id: metric, arrow: "", spoken: "", color: .blue)] }
+        return [Series(id: metric, arrow: "↓ ", spoken: "Received ", color: .blue), Series(id: sent, arrow: "↑ ", spoken: "Sent ", color: .orange)]
+    }
+    private func text(_ value: Double?) -> String { value.map { String(format: top == nil ? "%.1f" : "%.0f", $0) + unit } ?? "–" }
 
     var body: some View {
-        let points = model.dashboard.minutes.compactMap { minute in
-            minute.values[metric].map { Point(id: minute.start, mean: $0.mean, peak: $0.peak) }
-        }
-        let selected = hovered.flatMap { date in points.min { abs($0.id.timeIntervalSince(date)) < abs($1.id.timeIntervalSince(date)) } }
+        let minutes = model.dashboard.minutes.filter { $0.values[metric] != nil }
+        let selected = hovered.flatMap { date in minutes.min { abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date)) } }
+        let highest = minutes.flatMap { minute in series.compactMap { minute.values[$0.id]?.mean } }.max() ?? 0
+        let now = series.map { line in (line, text(selected.map { $0.values[line.id]?.mean } ?? model.sample[line.id])) }
         let end = Date()
         VStack(alignment: .leading, spacing: 2) {
-            Text(selected.map { "\($0.id.formatted(date: .omitted, time: .shortened)), peak \(text($0.peak))" } ?? name)
+            Text(selected.map { minute in
+                "\(minute.start.formatted(date: .omitted, time: .shortened)), peak " + series.map { $0.arrow + text(minute.values[$0.id]?.peak) }.joined(separator: " ")
+            } ?? name)
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text((selected?.mean ?? model.sample[metric]).map(text) ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
-            Chart(points) { point in
-                AreaMark(x: .value("Time", point.id), y: .value(name, point.mean)).foregroundStyle(Color.blue.opacity(0.12))
-                LineMark(x: .value("Time", point.id), y: .value(name, point.mean)).foregroundStyle(Color.blue).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
-                if point.id == selected?.id {
-                    RuleMark(x: .value("Time", point.id)).foregroundStyle(Color.secondary.opacity(0.5))
+            HStack(spacing: 10) {
+                ForEach(now, id: \.0.id) { series, value in
+                    (Text(series.arrow).foregroundColor(series.color) + Text(value)).accessibilityLabel(series.spoken + value)
+                }
+            }
+            .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1)
+            Chart {
+                ForEach(series) { series in
+                    ForEach(minutes.filter { $0.values[series.id] != nil }, id: \.start) { minute in
+                        let mean = minute.values[series.id]?.mean ?? 0
+                        AreaMark(x: .value("Time", minute.start), y: .value(name, mean), series: .value("Series", series.id.rawValue), stacking: .unstacked)
+                            .foregroundStyle(series.color.opacity(0.12))
+                        LineMark(x: .value("Time", minute.start), y: .value(name, mean), series: .value("Series", series.id.rawValue))
+                            .foregroundStyle(series.color).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    }
+                }
+                if let selected {
+                    RuleMark(x: .value("Time", selected.start)).foregroundStyle(Color.secondary.opacity(0.5))
                 }
             }
             .chartXScale(domain: end.addingTimeInterval(-3600)...end)
-            .chartYScale(domain: 0...(top ?? max(1, (points.map(\.mean).max() ?? 0) * 1.2)))
+            .chartYScale(domain: 0...(top ?? max(1, highest * 1.2)))
             .chartXAxis(.hidden)
             .chartYAxis { AxisMarks(values: [0]) { _ in AxisGridLine() } }
             .chartOverlay { chart in
