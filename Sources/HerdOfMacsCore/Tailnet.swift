@@ -88,8 +88,8 @@ struct Outage: Codable, Equatable {
 /// Repairs Tailscale and reports while it is down.
 final class TailnetWatch {
     let tailnet: Tailnet, machine: String, file: URL
-    let send: (String) async throws -> Void
-    init(tailnet: Tailnet, machine: String, file: URL, send: @escaping (String) async throws -> Void) {
+    let send: (BotReply) async throws -> Void
+    init(tailnet: Tailnet, machine: String, file: URL, send: @escaping (BotReply) async throws -> Void) {
         self.tailnet = tailnet; self.machine = machine; self.file = file; self.send = send
     }
     private var turnedOnFile: URL { file.appendingPathExtension("on") }
@@ -100,7 +100,7 @@ final class TailnetWatch {
         if state == .running {
             guard let outage = saved else { return }
             if outage.postedAt != nil || outage.awake >= Outage.grace {
-                do { try await send(outage.recovery(machine, now)) } catch { return log("Could not report the tailnet: \(error)") }
+                do { try await send(BotReply(naming: machine, outage.recovery(machine, now))) } catch { return log("Could not report the tailnet: \(error)") }
             }
             try? FileManager.default.removeItem(at: file)
             return
@@ -118,7 +118,7 @@ final class TailnetWatch {
         case nil: break
         }
         if outage.shouldPost(now) {
-            do { try await send(outage.message(machine)); outage.postedAt = now } catch { log("Could not report the tailnet: \(error)") }
+            do { try await send(BotReply(naming: machine, outage.message(machine))); outage.postedAt = now } catch { log("Could not report the tailnet: \(error)") }
         }
         if let data = try? JSONEncoder().encode(outage) { try? atomicWrite(String(decoding: data, as: UTF8.self), to: file) }
     }

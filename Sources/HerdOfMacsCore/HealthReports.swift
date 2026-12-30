@@ -235,7 +235,7 @@ private struct HealthReports {
         let checks = zip(times, rows).map { time, row in [time, health(row), row["thermal_pressure"]?.string ?? "N/A"] }
         let summary = Metric.summary(rows.first ?? [:]) + [.swap]
         let metrics = zip(times, rows).map { time, row in [time] + summary.map { $0.display(row) } }
-        return [.heading("\(name) · Recent checks" + (sameDate ? " · \(date)" : "")),
+        return [.formatted([.bold(name), .italic(" · Recent checks" + (sameDate ? " · \(date)" : ""))]),
                 .table([["Time", "Health", "Pressure"]] + checks),
                 .table([["Time"] + summary.map(\.label)] + metrics)]
     }
@@ -255,7 +255,7 @@ private struct HealthReports {
             let index = 23 - Int((now.timeIntervalSince1970 - epoch) / 3600)
             if hours.indices.contains(index) { hours[index].append(row) }
         }
-        var blocks: [ReportBlock] = [.heading("\(name) · \(command == "cpu" ? "CPU" : command.capitalized) · 24h")]
+        var blocks: [ReportBlock] = [.formatted([.bold(name), .italic(" · \(command == "cpu" ? "CPU" : command.capitalized) · 24h")])]
         if command == "load" {
             blocks.append(.heading(latest["timestamp"]?.string ?? "Time unavailable"))
             blocks.append(overview(metrics))

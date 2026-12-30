@@ -77,7 +77,7 @@ final class MachinesTests: TemporaryTest {
         let store = try machines()
         for (id, seen) in [("a", 9950.0), ("b", 9500.0), ("c", 9000.0)] { try store.contact(id, name: id, now: seen); try store.set(id, state: .allowed) }
         try store.contact("d", name: "d", now: 9990)
-        let lines = try store.list(gateway: "mini", now: 10_000).split(separator: "\n").map { String($0.prefix(12)) }
+        let lines = try store.list(gateway: "mini", now: 10_000).plain.split(separator: "\n").map { String($0.prefix(12)) }
         XCTAssertEqual(lines.map { $0.prefix(1) }, ["🟢", "🟢", "🟡", "💤", "❔"])
         try store.enqueue("/update", for: "a", update: 1, received: 10_000, now: 10_000)
         try store.remove("a")
@@ -227,6 +227,9 @@ final class LinkTests: TemporaryTest {
         try await eventually("asks to join") { try store.machine("nLAPTOP")?.state == .asking }
         try await server.announce()
         XCTAssertEqual(texts().filter { $0.contains("wants to join") }.count, 1)
+        let question = try XCTUnwrap(sent.first { ($0.1["text"] as? String)?.contains("wants to join") == true }?.1)
+        XCTAssertTrue((question["text"] as? String)?.hasPrefix("<b>laptop</b> wants") == true)
+        XCTAssertNotNil(question["reply_markup"], "a formatted message keeps its buttons")
         try await server.announce()
         XCTAssertEqual(texts().filter { $0.contains("wants to join") }.count, 1)
         let now = Date().timeIntervalSince1970
@@ -243,13 +246,13 @@ final class LinkTests: TemporaryTest {
         missingTopic = 101
         let sender = telegram(); TopicFile(paths).attach(to: sender, machine: "laptop")
         try await sender.send("alert")
-        XCTAssertEqual(texts().last, "laptop: alert")
+        XCTAssertEqual(texts().last, "<b>laptop</b>: alert")
         XCTAssertEqual(TopicFile(paths).lost, 101)
     }
     func testWrongTokenAndForeignDevicesGetNothing() async throws {
         let port = UInt16.random(in: 20000...40000), server = try server(port)
         let wrong = await client(port, token: "123:WRONG").find([Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1")])
-        XCTAssertNil(wrong.0); XCTAssertTrue(wrong.1.contains("different bot token"), wrong.1)
+        XCTAssertNil(wrong.0); XCTAssertTrue(wrong.1.map(\.plain).joined().contains("different bot token"), wrong.1.map(\.plain).joined())
         server.identify = { _ in nil }
         let foreign = await client(port).find([Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1")])
         XCTAssertNil(foreign.0)
@@ -259,7 +262,7 @@ final class LinkTests: TemporaryTest {
         let port = UInt16.random(in: 20000...40000); let server = try server(port)
         let node = Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1"), other = Tailnet.Node(id: "s", name: "studio", address: "127.0.0.1")
         let result = await client(port).find([node, other])
-        XCTAssertNil(result.0); XCTAssertTrue(result.1.contains("mini and studio"), result.1)
+        XCTAssertNil(result.0); XCTAssertTrue(result.1.map(\.plain).joined().contains("mini and studio"), result.1.map(\.plain).joined())
         withExtendedLifetime(server) {}
     }
     func testCommandFinishedBeforeTheConnectionDroppedIsConfirmedLater() async throws {
@@ -295,7 +298,7 @@ final class LinkTests: TemporaryTest {
         let client = client(port), lock = NSLock(); var reports: [String] = [], fail = true
         client.report = { text in
             lock.lock(); defer { lock.unlock() }
-            reports.append(text); if fail { throw VitalsError("offline") }
+            reports.append(text.text); if fail { throw VitalsError("offline") }
         }
         tasks.append(Task { await client.run() })
         try await Task.sleep(nanoseconds: 3_000_000_000)
@@ -313,7 +316,7 @@ final class LinkTests: TemporaryTest {
         try await sender.send(picker); try await sender.send(picker)
         XCTAssertEqual(sent.count, 2)
         XCTAssertTrue(sent.allSatisfy { $0.1["reply_markup"] == nil })
-        XCTAssertTrue(texts().allSatisfy { $0.hasPrefix("laptop: End which session?") })
+        XCTAssertTrue(texts().allSatisfy { $0.hasPrefix("<b>laptop</b>: End which session?") })
     }
     func testOwnSleepDoesNotMakeOthersIdle() async throws {
         let server = try server(UInt16.random(in: 20000...40000)), store = server.machines, start = Date().timeIntervalSince1970
@@ -330,14 +333,14 @@ final class LinkTests: TemporaryTest {
         func at(_ seconds: Double) async throws { try await server.announce(Date(timeIntervalSince1970: start + seconds)) }
         try store.contact("a", name: "laptop", now: start); try store.set("a", state: .allowed)
         try await at(1); try await at(2)
-        XCTAssertEqual(texts(), ["👋 laptop joined"])
+        XCTAssertEqual(texts(), ["👋 <b>laptop</b> joined"])
         try await at(590); XCTAssertEqual(texts().count, 1)
         try await at(700); try await at(800); XCTAssertEqual(texts().count, 2)
         // A brief contact is not a return.
         try store.contact("a", name: "laptop", now: start + 900); try await at(901); XCTAssertEqual(texts().count, 2)
         for second in stride(from: 930.0, through: 1050, by: 30) { try store.contact("a", name: "laptop", now: start + second) }
         try await at(1051); try await at(1052)
-        XCTAssertEqual(texts().last, "🟢 laptop is connected again"); XCTAssertEqual(texts().count, 3)
+        XCTAssertEqual(texts().last, "🟢 <b>laptop</b> is connected again"); XCTAssertEqual(texts().count, 3)
         XCTAssertTrue(sent.allSatisfy { $0.1["disable_notification"] as? Bool == true })
     }
 }

@@ -205,7 +205,7 @@ struct Updater {
         return status == "OK" ? 0 : (result.status == 0 ? 1 : result.status)
     }
 
-    private static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.bold(text), .text(" · \(name)")]) }
+    private static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.text("\(text) · "), .bold(name)]) }
     /// What an update did, in the style of /status: the outcome, then errors, new versions and restarts.
     static func report(name: String, status: String, dryRun: Bool, seconds: Double, summary: UpdateSummary, restarted: [String], notes: [String]) -> BotReply {
         func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
