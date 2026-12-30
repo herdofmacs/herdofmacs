@@ -3,14 +3,15 @@ import Foundation
 import IOKit.ps
 #endif
 
-package enum MonitorMetric: String, CaseIterable, Sendable { case cpu, memory, temperature, network }
-/// CPU and memory in percent, temperature in °C, network download in MB/s.
+/// The raw values name the columns of `metric_minutes`, so they never change.
+package enum MonitorMetric: String, CaseIterable, Sendable { case cpu, memory, temperature, received = "network", sent = "network_sent" }
+/// CPU and memory in percent, temperature in °C, network traffic in MB/s.
 package typealias MetricSample = [MonitorMetric: Double]
 
 /// Reads the Mac's counters directly, because the app does it every 3 seconds.
 final class SystemSampler {
     private var cpu: (busy: Double, total: Double)?
-    private var received: (bytes: UInt64, at: Date)?
+    private var traffic: (received: UInt64, sent: UInt64, at: Date)?
 
     static func interval(onBattery: Bool, lowPower: Bool) -> TimeInterval { onBattery || lowPower ? 30 : 3 }
 
@@ -27,12 +28,14 @@ final class SystemSampler {
         }
         sample[.memory] = Self.memoryUsed()
         sample[.temperature] = (try? TemperatureSample.read())?.cpu_die_max
-        if let bytes = Self.receivedBytes() {
+        if let bytes = Self.networkBytes() {
             // Counters restart when an interface is removed.
-            if let received, bytes >= received.bytes, now > received.at {
-                sample[.network] = Double(bytes - received.bytes) / now.timeIntervalSince(received.at) / 1_000_000
+            if let traffic, bytes.received >= traffic.received, bytes.sent >= traffic.sent, now > traffic.at {
+                let seconds = now.timeIntervalSince(traffic.at)
+                sample[.received] = Double(bytes.received - traffic.received) / seconds / 1_000_000
+                sample[.sent] = Double(bytes.sent - traffic.sent) / seconds / 1_000_000
             }
-            received = (bytes, now)
+            traffic = (bytes.received, bytes.sent, now)
         }
         return sample
     }
@@ -58,14 +61,14 @@ final class SystemSampler {
         let pages = Double(info.internal_page_count) - Double(info.purgeable_count) + Double(info.wire_count) + Double(info.compressor_page_count)
         return pages * Double(sysconf(_SC_PAGESIZE)) / Double(ProcessInfo.processInfo.physicalMemory) * 100
     }
-    /// Bytes received on Ethernet and Wi-Fi. VPN traffic already passes through them.
-    private static func receivedBytes() -> UInt64? {
+    /// Bytes received and sent on Ethernet and Wi-Fi. VPN traffic already passes through them.
+    private static func networkBytes() -> (received: UInt64, sent: UInt64)? {
         var query = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0], size = 0
         guard sysctl(&query, 6, nil, &size, nil, 0) == 0 else { return nil }
         var buffer = [UInt8](repeating: 0, count: size)
         guard sysctl(&query, 6, &buffer, &size, nil, 0) == 0 else { return nil }
         return buffer.withUnsafeBytes { raw in
-            var total: UInt64 = 0, offset = 0
+            var received: UInt64 = 0, sent: UInt64 = 0, offset = 0
             while offset + MemoryLayout<if_msghdr>.size <= size {
                 let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
                 guard header.ifm_msglen > 0 else { break }
@@ -73,12 +76,13 @@ final class SystemSampler {
                     let message = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
                     var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
                     if if_indextoname(UInt32(message.ifm_index), &name) != nil, String(cString: name).hasPrefix("en") {
-                        total += message.ifm_data.ifi_ibytes
+                        received += message.ifm_data.ifi_ibytes
+                        sent += message.ifm_data.ifi_obytes
                     }
                 }
                 offset += Int(header.ifm_msglen)
             }
-            return total
+            return (received, sent)
         }
     }
     #else

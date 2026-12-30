@@ -195,9 +195,9 @@ ditto ~/.local/share/herdofmacs/previous-app /Applications/HerdOfMacs.app
 #### Menu bar
 
 The app shows an apple in the menu bar and no Dock icon. `herd install` opens it, and
-it then opens at login. Click the apple for CPU, memory, temperature and network over
-the last hour, free disk space, the last update and the Telegram bot. Quit stops only
-this display: the background jobs keep running.
+it then opens at login. Click the apple for CPU, memory, temperature, and network
+traffic received (↓) and sent (↑) over the last hour, free disk space, the last update
+and the Telegram bot. Quit stops only this display: the background jobs keep running.
 
 | Apple | Meaning |
 |---|---|

@@ -19,7 +19,19 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(saved.values[.cpu]?.mean, 20)
         XCTAssertEqual(saved.values[.cpu]?.peak, 30)
         XCTAssertEqual(saved.values[.temperature]?.peak, 50)
-        XCTAssertNil(saved.values[.network])
+        XCTAssertNil(saved.values[.received])
+    }
+    func testAddsSentTrafficToAnOlderDatabase() throws {
+        do {
+            let database = try Database(paths.database)
+            for name in ["network_sent_mean", "network_sent_peak"] { try database.query("ALTER TABLE metric_minutes DROP COLUMN \(name)") }
+            try database.query("INSERT INTO metric_minutes (minute,network_mean,network_peak) VALUES (1800000000,2,3)")
+        }
+        let database = try Database(paths.database)
+        try database.insert(MetricMinute(start: Date(timeIntervalSince1970: 1_800_000_060), samples: [[.received: 4, .sent: 5]]))
+        let minutes = try database.minutes(since: .distantPast)
+        XCTAssertEqual(minutes.map { $0.values[.received]?.mean }, [2, 4])
+        XCTAssertEqual(minutes.map { $0.values[.sent]?.mean }, [nil, 5])
     }
     func testCompactKeepsSevenDaysOfMinutes() throws {
         let database = try Database(paths.database)
@@ -70,7 +82,7 @@ final class MonitorTests: TemporaryTest {
             let value = try XCTUnwrap(sample[metric])
             XCTAssertTrue((0...100).contains(value), "\(metric): \(value)")
         }
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(sample[.network]), 0)
+        for metric in [MonitorMetric.received, .sent] { XCTAssertGreaterThanOrEqual(try XCTUnwrap(sample[metric]), 0) }
     }
     #endif
 }
