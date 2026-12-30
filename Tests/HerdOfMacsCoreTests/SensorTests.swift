@@ -72,7 +72,7 @@ final class SensorTests: TemporaryTest {
     }
 
     func testAPartAlertsOnlyWhenTwoChecksInARowAreHot() async throws {
-        let base = HealthTests().healthyRunner()
+        let base = healthyRunner()
         var collector = HealthCollector(runner: base, settings: try Settings.parse("{}"), map: m1)
         let checks: [(core: Double, battery: Double, airflow: Double, warnings: [String], critical: [String])] = [
             (96, 30, 99, [], []), (91, 30, 99, ["CPU cores temperature · 91 °C · normal: below 90, critical from 95"], []),
