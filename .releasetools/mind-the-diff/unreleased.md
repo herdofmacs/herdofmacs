@@ -7,14 +7,14 @@ rules back.
 
 | Reading | 0.6.0 | From this release on |
 |---|---|---|
-| Chip | Degraded when the hottest sensor reaches 85 °C, critical from 95 °C | Degraded when the average reaches 85 °C. Critical when the hottest sensor reaches 95 °C, as before |
+| Chip | Degraded when the hottest sensor reaches 85 °C, critical from 95 °C | Degraded when the average reaches 85 °C, critical when the hottest sensor reaches 95 °C |
 | CPU cores | No alert | Degraded from 105 °C, critical from 110 °C |
 | GPU | No alert | Degraded from 90 °C, critical from 95 °C |
 | SSD | No alert | Degraded from 70 °C, critical from 80 °C |
 | Battery | No alert | Degraded from 45 °C, critical from 55 °C |
 
-The alerts for cores, GPU, SSD and battery need two checks in a row at the limit. The alerts that
-`tempwatch.warn_avg` sets are the same as before.
+Each limit has to be reached in two checks in a row, except the one for the chip average. The alerts
+that `tempwatch.warn_avg` sets are the same as before.
 
 ### Where
 
