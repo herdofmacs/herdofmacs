@@ -70,6 +70,13 @@ struct Updater {
     let runner: Running
     let messenger: Messaging
     var desktopApps: () -> [DesktopApp] = { [] }
+    /// Throws when this version cannot read its token or reach Telegram.
+    var telegramWorks: () async throws -> Void = {}
+    /// Seconds a new version must work without a break, longer than launchd's 10-second restart delay.
+    var settle = 12.0
+    /// Seconds a new version gets to start working.
+    var limit = 120.0
+    var interval = 1.0
     static func running(_ paths: Paths) -> Bool {
         if JobLock.isHeld(paths.data.appendingPathComponent("update.lock")) { return true }
         // During migration an older shell updater may still own update.pid.
@@ -130,7 +137,10 @@ struct Updater {
         let warning = settings.marketplaceWarning.map { "Warning: \($0)\n" } ?? ""
         if !warning.isEmpty { log(warning.trimmingCharacters(in: .newlines)) }
         log("Starting topgrade; log: \(logFile.path)")
-        let desktops = dryRun ? [] : desktopApps().map { ($0, $0.version()) }
+        let menu = dryRun || paths.app == nil ? nil : menuApp()
+        // switchApp restarts the menu bar app together with the jobs.
+        let desktops = dryRun ? [] : desktopApps().filter { $0.identifier != menu?.identifier }.map { ($0, $0.version()) }
+        if !dryRun { try saveApp() }
         let appVersion = paths.installedAppVersion
         let result = try runner.run(Invocation(executable: "topgrade", arguments: args, directory: paths.home, timeout: settings.updateTimeout, logFile: logFile))
         let summary = UpdateSummary(result.output)
@@ -169,8 +179,10 @@ struct Updater {
         var selfUpdate = ""
         if !dryRun && paths.app != nil && paths.installedAppVersion != appVersion {
             // Homebrew replaced the app; its jobs still run the old program.
-            do { selfUpdate = try reinstall(paths.program, logFile: logFile) }
-            catch { selfUpdate = "restarting herdofmacs failed: \(error)"; status = "FAILED" }
+            do {
+                selfUpdate = try await switchApp(from: appVersion, menu: menu, logFile: logFile)
+                if let menu { restarted.append(menu.name) }
+            } catch { selfUpdate = "\(error)"; status = "FAILED" }
         } else if !dryRun && paths.app == nil && settings.update?.self_update == true {
             do { selfUpdate = try updateCheckout(logFile: logFile) }
             catch { selfUpdate = "self-update failed: \(error)"; status = "FAILED" }
@@ -232,14 +244,22 @@ struct Updater {
         }
         let lock = try JobLock(file)
         defer { withExtendedLifetime(lock) {} }
-        let menuApp = desktopApps().filter { $0.identifier == "\(Paths.label).app" }.map { ($0, $0.version()) }
-        let before = paths.installedAppVersion
+        let menu = menuApp(), before = paths.installedAppVersion
         _ = try runner.output("brew", ["update"], timeout: 600)
-        _ = try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800)
-        guard paths.installedAppVersion != before else { return "Homebrew has no newer version of HerdOfMacs than \(before ?? "this one")." }
-        let result = try reinstall(paths.program, logFile: nil)
-        for (app, version) in menuApp { _ = try await app.restartIfChanged(from: version) }
-        return result
+        try saveApp()
+        let upgrade = Result { try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800) }
+        guard paths.installedAppVersion != before else {
+            _ = try upgrade.get()
+            return "Homebrew has no newer version of HerdOfMacs than \(before ?? "this one")."
+        }
+        do { return try await switchApp(from: before, menu: menu, logFile: nil) } catch {
+            // The window that asked for this update has closed by now.
+            do {
+                try await messenger.send(BotReply(blocks: [Self.title("🟠 Update finished with errors", settings.machineName),
+                                                           .heading("Errors"), .paragraph("• \(error)")]))
+            } catch { log("Cannot report the failed update: \(error)") }
+            throw error
+        }
     }
     func reinstall(_ program: URL, logFile: URL?) throws -> String {
         let install = try runner.run(Invocation(executable: program.path, arguments: ["install", "--from-update"],

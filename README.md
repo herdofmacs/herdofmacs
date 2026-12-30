@@ -146,7 +146,7 @@ item. The [Quickstart](#quickstart) installs it with Homebrew.
 
 The launchd jobs run the program inside the app, and `herd install` removes its own
 `~/.local/bin` links once Homebrew provides the command. When the weekly update upgrades
-the app, it reinstalls the jobs so they run the new version.
+the app, it reinstalls the jobs so they run the new version, then checks that version.
 `update.self_update` applies only to a checkout.
 
 #### App Management permission
@@ -165,6 +165,33 @@ Disk Access.
 Each update tests the permission before it starts. If it is off, the update is skipped,
 command-line tools included, and Telegram tells you how to turn it on. An SSH session has
 its own permission, so `herd update` over SSH can work while the app's is off.
+
+#### After a bad update
+
+Each update, weekly or from "Update and restart", keeps a copy of the installed version and
+checks the new one. Within two minutes, all of this must work for 12 seconds without a break:
+
+- `herd version` prints the new version, and its jobs are loaded.
+- The bot keeps running and has read its messages from Telegram. Skipped when this Mac runs no
+  bot. On a Mac that gets its commands from the main Mac, this does not test that connection.
+- The menu bar app is running, if it was before the update.
+
+If a check fails, the updater puts the previous version back, checks it the same way and says
+which version failed and why, in Telegram and in the menu bar window. When the previous version
+cannot use Telegram either, because of the network or a locked vault, the new version stays.
+
+Homebrew still lists the version that failed as installed. That keeps later updates from
+installing it again, and the next release installs normally. To try the same version again, run
+`brew reinstall --cask herdofmacs`, then `herd install`.
+
+Nothing checks the new version after a manual `brew upgrade`, or if the Mac restarts or the
+updater stops during the check. To go back by hand:
+
+```bash
+rm -rf /Applications/HerdOfMacs.app
+ditto ~/.local/share/herdofmacs/previous-app /Applications/HerdOfMacs.app
+/Applications/HerdOfMacs.app/Contents/Helpers/herd install
+```
 
 #### Menu bar
 
@@ -986,7 +1013,7 @@ The health check warns when fewer than 30 days remain.
 | `topgrade.toml` | topgrade config, also linked to `~/.config/topgrade.toml` |
 
 Data lives in `~/.local/share/herdofmacs/` (`herdofmacs.db`, update logs,
-bot offset, last announced boot, last ntfy push). Agent logs go to `/tmp/herdofmacs-<name>.log` and `.err`.
+bot offset, last announced boot, last ntfy push, a copy of the previous app). Agent logs go to `/tmp/herdofmacs-<name>.log` and `.err`.
 
 ## License
 

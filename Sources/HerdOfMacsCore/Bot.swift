@@ -280,6 +280,7 @@ actor BotLoop {
     let reload: (() async throws -> BotTransport)?
     let offsetFile: URL
     var offset: Int64
+    private var connected = false
     let handler: (ParsedCommand, Messaging) async throws -> BotReply
     let power: PowerEvents?
     let stopping: () -> Bool
@@ -358,7 +359,14 @@ actor BotLoop {
         // A revoked token can prevent the next batch from ever arriving.
         await reloadIfRequested()
         await power?.announceStart(transport)
-        try await process(transport.poll(offset: offset))
+        let updates = try await transport.poll(offset: offset)
+        if !connected {
+            // The updater waits for this before it accepts a new version.
+            try atomicWrite("\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n",
+                            to: offsetFile.deletingLastPathComponent().appendingPathComponent("bot_ready"))
+            connected = true
+        }
+        try await process(updates)
         let time = now()
         if lastPoll.map({ time.timeIntervalSince($0) >= 60 }) ?? true {
             try atomicWrite("\(Int64(time.timeIntervalSince1970))\n", to: pollFile)

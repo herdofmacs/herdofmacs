@@ -1,0 +1,160 @@
+import XCTest
+@testable import HerdOfMacsCore
+
+/// A fake Mac: Homebrew installs 1.1.0 over 1.0.0, and each flag breaks one thing in the new version.
+final class UpdateWatchTests: TemporaryTest {
+    private var app: URL { directory.appendingPathComponent("Applications/HerdOfMacs.app") }
+    private let runner = RecordingRunner(), messenger = RecordingMessenger()
+    private var badVersion = "1.1.0"
+    private var herdStarts = true, installs = true, botStays = true, botConnects = true, menuStays = true, jobsLoad = true
+    private var telegram = true, oldBroken = false
+    private var pid = 100, menuRunning = false, menuVersion = "1.0.0"
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let resources = app.appendingPathComponent("Contents/Resources")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        paths = try Paths(environment: ["HOME": directory.path], repository: resources)
+        try setVersion("1.0.0")
+        runner.respond = { [unowned self] in try respond($0) }
+    }
+    private func setVersion(_ version: String) throws {
+        let info = ["CFBundleShortVersionString": version, "CFBundleVersion": version, "CFBundleIdentifier": "com.herdofmacs.app"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
+    }
+    private func respond(_ call: Invocation) throws -> ProcessResult {
+        let version = paths.installedAppVersion ?? "", bad = version == badVersion || oldBroken
+        func result(_ works: Bool, _ output: String = "") -> ProcessResult { ProcessResult(status: works ? 0 : 1, output: output) }
+        switch (call.executable, call.arguments.first) {
+        case ("topgrade", _):
+            try setVersion("1.1.0")
+            return result(true, "―― 12:00:00 - Summary ――\nHomebrew: OK\n")
+        case ("brew", "upgrade"): try setVersion("1.1.0"); return result(true)
+        case (paths.program.path, "version"): return result(!bad || herdStarts, "herd \(version)\n")
+        case (paths.program.path, "install"):
+            guard !bad || installs else { return result(false) }
+            pid += 1
+            if !bad || botConnects { try atomicWrite("\(pid) herd \(version)\n", to: paths.data.appendingPathComponent("bot_ready")) }
+            return result(true)
+        case ("launchctl", "print"):
+            guard call.arguments[1].hasSuffix(".bot") else { return result(!bad || jobsLoad || !call.arguments[1].hasSuffix(".compact")) }
+            // launchd starts a crashing bot again and again, each time with a new process ID.
+            if bad && !botStays { pid += 1; try atomicWrite("\(pid) herd \(version)\n", to: paths.data.appendingPathComponent("bot_ready")) }
+            return result(true, "gui/501/com.herdofmacs.bot = {\n\tstate = running\n\texit timeout = 5\n\tpid = \(pid)\n}")
+        default: return result(true)
+        }
+    }
+    private func updater(_ settings: String = "{}") throws -> Updater {
+        var updater = Updater(paths: paths, settings: try Settings.parse(settings), runner: runner, messenger: messenger)
+        updater.desktopApps = { [unowned self] in
+            guard menuRunning else { return [] }
+            return [DesktopApp(name: "HerdOfMacs", identifier: "com.herdofmacs.app", url: app, exited: { !self.menuRunning },
+                               quit: { self.menuRunning = false; return true }, reopen: {
+                self.menuVersion = self.paths.installedAppVersion ?? ""
+                self.menuRunning = self.menuVersion != self.badVersion || self.menuStays
+            })]
+        }
+        updater.telegramWorks = { [unowned self] in if !telegram { throw VitalsError("offline") } }
+        (updater.settle, updater.limit, updater.interval) = (0.03, 0.15, 0.01)
+        return updater
+    }
+    /// Runs the weekly update and returns its report.
+    private func update(_ settings: String = "{}") async throws -> String {
+        _ = try await updater(settings).run()
+        return try XCTUnwrap(messenger.messages.last)
+    }
+    private func status() throws -> String? { try Database(paths.database).query("SELECT status FROM update_runs ORDER BY id DESC LIMIT 1").first?["status"]?.string }
+
+    func testAWorkingUpdateStays() async throws {
+        menuRunning = true
+        let report = try await update()
+        XCTAssertEqual(paths.installedAppVersion, "1.1.0")
+        XCTAssertEqual(menuVersion, "1.1.0")
+        XCTAssertTrue(report.contains("herdofmacs: now 1.1.0, reinstalled"), report)
+        XCTAssertTrue(report.contains("Restarted\n\nHerdOfMacs"), report)
+        XCTAssertEqual(try status(), "OK")
+    }
+    func testEachFailureGoesBackAndSaysWhy() async throws {
+        let failures: [(String, () -> Void)] = [
+            ("herd version", { self.herdStarts = false }), ("installation failed", { self.installs = false }),
+            ("restarting", { self.botStays = false }), ("did not connect", { self.botConnects = false }),
+            ("menu bar app", { self.menuStays = false }), ("compact job", { self.jobsLoad = false })]
+        for (reason, fail) in failures {
+            (herdStarts, installs, botStays, botConnects, menuStays, jobsLoad) = (true, true, true, true, true, true)
+            menuRunning = true
+            try setVersion("1.0.0")
+            fail()
+            let report = try await update()
+            XCTAssertEqual(paths.installedAppVersion, "1.0.0", reason)
+            XCTAssertEqual(menuVersion, "1.0.0", reason)
+            XCTAssertTrue(menuRunning, reason)
+            XCTAssertEqual(readText(paths.data.appendingPathComponent("bot_ready")), "\(pid) herd 1.0.0\n", reason)
+            for text in [reason, "HerdOfMacs 1.1.0 failed", "Went back to 1.0.0"] { XCTAssertTrue(report.contains(text), report) }
+            XCTAssertEqual(try status(), "FAILED")
+        }
+        // Otherwise macOS holds the restored app until someone approves it on the screen.
+        XCTAssertEqual(runner.calls.filter { $0.executable == "/usr/bin/xattr" && $0.arguments.contains("com.apple.quarantine") }.count, failures.count)
+    }
+    func testNoRevertWhenTheOldVersionCannotReachTelegramEither() async throws {
+        // The network is down or the vault is locked: the bot, or the installer's credential check, fails in both versions.
+        telegram = false
+        for fail in [{ self.botConnects = false }, { self.installs = false }] {
+            (botConnects, installs) = (true, true)
+            try setVersion("1.0.0")
+            fail()
+            let report = try await update()
+            XCTAssertEqual(paths.installedAppVersion, "1.1.0")
+            XCTAssertTrue(report.contains("1.1.0 stays"), report)
+        }
+    }
+    func testAShortTelegramOutageGetsASecondCheck() async throws {
+        botConnects = false
+        var updater = try updater()
+        updater.telegramWorks = { self.botConnects = true }
+        _ = try await updater.run()
+        XCTAssertEqual(paths.installedAppVersion, "1.1.0")
+        XCTAssertEqual(try status(), "OK")
+    }
+    func testWithoutABotOnlyItsCheckIsSkipped() async throws {
+        botConnects = false
+        for settings in ["telegram: {enabled: false}", "telegram: {commands: none}"] {
+            jobsLoad = true
+            try setVersion("1.0.0")
+            _ = try await update(settings)
+            XCTAssertEqual(paths.installedAppVersion, "1.1.0", settings)
+            try setVersion("1.0.0")
+            jobsLoad = false
+            _ = try await update(settings)
+            XCTAssertEqual(paths.installedAppVersion, "1.0.0", settings)
+        }
+    }
+    func testAFailedRevertIsReported() async throws {
+        (herdStarts, oldBroken) = (false, true)
+        let report = try await update()
+        XCTAssertTrue(report.contains("Going back to 1.0.0 failed"), report)
+        XCTAssertTrue(report.contains("1.0.0 is installed"), report)
+        XCTAssertTrue(report.contains("herd install"), report)
+    }
+    func testUpdateAndRestartSendsTheFailureAndThePanelShowsIt() async throws {
+        botStays = false
+        do { _ = try await updater().upgradeApp(); XCTFail("The bad version was accepted") }
+        catch { XCTAssertTrue("\(error)".contains("Went back to 1.0.0"), "\(error)") }
+        XCTAssertEqual(messenger.messages.count, 1)
+        XCTAssertTrue(messenger.messages[0].contains("Went back to 1.0.0"))
+        let monitor = Monitor(paths: paths, runner: runner)
+        let same = monitor.dashboard(latestRelease: "1.1.0"), newer = monitor.dashboard(latestRelease: "1.2.0")
+        XCTAssertNil(same.newVersion)
+        XCTAssertTrue(try XCTUnwrap(same.updateFailure).contains("1.1.0 failed"))
+        XCTAssertEqual(newer.newVersion, "1.2.0")
+        XCTAssertNil(newer.updateFailure)
+        try setVersion("1.1.0")
+        XCTAssertNil(monitor.dashboard(latestRelease: "1.1.0").updateFailure)
+    }
+    func testBotRecordsItsFirstPoll() async throws {
+        let file = paths.data.appendingPathComponent("bot_ready")
+        let loop = try BotLoop(transport: FakeBot(), offsetFile: paths.data.appendingPathComponent("bot_offset")) { _, _ in BotReply(text: "") }
+        XCTAssertEqual(readText(file), "")
+        try await loop.poll()
+        XCTAssertEqual(readText(file), "\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n")
+    }
+}

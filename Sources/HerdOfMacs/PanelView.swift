@@ -19,7 +19,7 @@ struct PanelView: View {
                     Text(dashboard.detail).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if dashboard.newVersion != nil || model.upgrading || model.upgradeMessage != nil { updateRow }
+            if dashboard.newVersion != nil || dashboard.updateFailure != nil || model.upgrading || model.upgradeMessage != nil { updateRow }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], spacing: 14) {
                 MetricChart(name: "CPU", metric: .cpu, unit: "%", top: 100, model: model)
                 MetricChart(name: "Memory", metric: .memory, unit: "%", top: 100, model: model)
@@ -45,7 +45,8 @@ struct PanelView: View {
 
     private var updateRow: some View {
         HStack {
-            Text(model.upgradeMessage ?? (model.upgrading ? "Updating. This can wait for a running update." : "Version \(model.dashboard.newVersion ?? "") is ready"))
+            Text(model.upgrading ? "Updating. This can wait for a running update."
+                : model.dashboard.updateFailure ?? model.upgradeMessage ?? "Version \(model.dashboard.newVersion ?? "") is ready")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()

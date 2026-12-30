@@ -516,6 +516,21 @@ leaves the active update job alone. Build/install errors make the run FAILED.
 The build is allowed 600 seconds and reinstallation 180 seconds; Git operations
 are bounded. Detached-HEAD/default-branch errors are reported rather than reset.
 
+When Homebrew replaced the app, the old process, still in memory, checks the new
+version ([UpdateWatch.swift](../../Sources/HerdOfMacsCore/UpdateWatch.swift)). It copies the
+bundle to `previous-app` before Homebrew runs. After the reinstall, `herd version`, the
+loaded jobs, the bot and the menu bar app must all work for 12 seconds without a break,
+within 120 seconds. The bot counts once `bot_ready` names its process ID and version. On
+failure the updater restores the copy, reinstalls from it, runs the same checks and marks the
+run FAILED.
+
+- Bot and installer failures count only if the old version can read its token and call
+  `getMe`. The new version then gets a second check, in case Telegram has just come back.
+- Homebrew keeps the failed version in its record, so it does not install that version again.
+  Reinstalling the old cask would lose this, and needs a cask file the tap no longer has.
+- If the updater is interrupted, the new version stays and nobody checks it. A second
+  watcher job would cover that short window, but would itself need installing and updating.
+
 A topgrade `--dry-run` does not restart jobs or self-update; it still executes
 configured version checks and records a run/log. `--no-notify` is separate.
 Results include duration, step outcome, upgrades, restart results, and self-update
@@ -535,6 +550,9 @@ All persistent state defaults to `~/.local/share/herdofmacs`:
 | `last_notification` | Last successful health notification epoch and status |
 | `last_ntfy_push` | Reading time (epoch) of the last successful ntfy push |
 | `bot_offset` | Next Telegram update ID, atomically replaced |
+| `bot_ready` | Process ID and version of the bot, written after its first successful poll |
+| `previous-app` | Copy of HerdOfMacs.app from before the last update |
+| `failed_update` | Last version that failed its checks, and the report |
 | `last_boot` | Boot session UUID of the last announced start |
 | `bot_state` | `running`, `recovered` or `paused`, and the epoch it began |
 | `update.pid` | Active updater PID; removed on orderly exit |
@@ -720,5 +738,6 @@ Before rollout on the always-on Mac:
 
 Rollback requires stopping the new jobs and reinstalling a known-good previous
 revision; retain the config/data backup and inspect any local file formats before
-restoring. No automated rollback, autonomous login/trust acceptance, background
+restoring. The app goes back by itself after a failed self-update; a checkout does
+not. No autonomous login/trust acceptance, background
 macOS OS upgrades, or new web-access surface is introduced.
