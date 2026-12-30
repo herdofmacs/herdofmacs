@@ -153,6 +153,8 @@ final class AppBundleTests: TemporaryTest {
         let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"))
         let responsible = unsafeBitCast(symbol, to: Responsible.self)
         for disclaim in [true, false] {
+            // Under a tmux server without a parent app, every process is responsible for itself.
+            if !disclaim && responsible(getpid()) == getpid() { throw XCTSkip("No responsible process to inherit here") }
             let file = directory.appendingPathComponent("pid-\(disclaim)")
             let finished = expectation(description: "child \(disclaim)")
             Thread.detachNewThread {
