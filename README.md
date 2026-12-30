@@ -906,10 +906,11 @@ Each problem gets one line with its value, how long it has lasted and the normal
 | CPU | At least 90% busy while the 15-minute load is at or above the core count | Never |
 | Swap | From `swap.degraded_gib` (16) | From `swap.critical_gib` (32), or from `degraded_gib` when the disk is too full to hold `critical_gib` |
 | Battery | Under 1 hour left | Under 30 minutes left |
-| Disk SMART | Unavailable | Failing |
+| Disk SMART | Never | Failing |
+| Any reading | Unavailable in 2 checks in a row | Never |
 
-A reading that is unavailable, CPU throttling and a drifted `features` setting are
-degraded too. Running on battery is healthy while an hour or more is left, and until macOS has an
+CPU throttling and a drifted `features` setting are degraded too. The first time a reading is
+unavailable, the report names it with 🟡 and the reason, and the Mac stays healthy. Running on battery is healthy while an hour or more is left, and until macOS has an
 estimate. Swap in use below the limit shows as 🟡 and leaves the Mac healthy.
 
 The table in `/status` compares each reading with the last 24 hours:

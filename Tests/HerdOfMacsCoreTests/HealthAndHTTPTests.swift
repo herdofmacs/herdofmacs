@@ -101,12 +101,48 @@ final class HealthTests: TemporaryTest {
             XCTAssertEqual(power.count, warnings, "\(report.warnings)")
         }
     }
+    func testAReadingThatFailsTwiceInARowIsAProblem() async throws {
+        let base = healthyRunner(), runner = RecordingRunner(), messenger = RecordingMessenger()
+        var result: ProcessResult? = ProcessResult(status: 143, output: "secret output", timedOut: true)
+        runner.respond = { call in
+            guard call.arguments.contains("/usr/bin/powermetrics") else { return try base.respond(call) }
+            if let result { return result }
+            throw VitalsError("offline")
+        }
+        let check = HealthCheck(paths: paths, collector: HealthCollector(runner: runner, settings: try Settings.parse("{}"),
+                                                                         sensor: { try TemperatureSample(sensors: ["tdie": 42]) }), messenger: messenger)
+        let start = 100000.0
+        func run(_ seconds: Double) async throws -> HealthReport { try await check.run(now: Date(timeIntervalSince1970: start + seconds)) }
+        let first = try await run(0)
+        XCTAssertEqual(first.status, "HEALTHY")
+        XCTAssertEqual(first.issues, ["🟡 Thermal pressure · unavailable · powermetrics took more than 20s · degraded if the next check fails too"])
+        XCTAssertFalse(first.text.contains("secret output"))
+        XCTAssertTrue(messenger.messages.last!.contains("🟡 Thermal pressure · unavailable just now"), messenger.messages.last!)
+        result = ProcessResult(status: 1, output: "")
+        let second = try await run(60)
+        XCTAssertEqual(second.status, "DEGRADED")
+        XCTAssertEqual(second.issues, ["🟠 Thermal pressure · unavailable · powermetrics exited with 1"])
+        XCTAssertTrue(messenger.messages.last!.contains("🟠 Thermal pressure · unavailable for 1m · powermetrics exited with 1"), messenger.messages.last!)
+        result = nil
+        let third = try await run(120)
+        XCTAssertEqual(third.issues, ["🟠 Thermal pressure · unavailable · powermetrics did not start"])
+        let afterSleep = try await run(120 + 3600)
+        XCTAssertEqual(afterSleep.status, "HEALTHY", "a check from before a sleep is not the one before")
+        runner.respond = base.respond
+        let recovered = try await run(120 + 3660)
+        XCTAssertEqual(recovered.issues, [])
+    }
     func testMissingTelemetryIsNotHealthy() throws {
         let runner = RecordingRunner(); runner.respond = { _ in throw VitalsError("offline") }
-        let report = HealthCollector(runner: runner, settings: try Settings.parse("{}"), sensor: { throw VitalsError("no sensors") }).collect()
+        let collector = HealthCollector(runner: runner, settings: try Settings.parse("features: {prevent_sleep: true}"), sensor: { throw VitalsError("no sensors") })
+        var previous = collector.collect(now: Date(timeIntervalSince1970: 100000)).values
+        previous["epoch"] = .number(100000)
+        let report = collector.collect(now: Date(timeIntervalSince1970: 100060), previous: previous)
         XCTAssertEqual(report.status, "DEGRADED")
         XCTAssertEqual(report.values["cpu_idle_pct"], .null)
-        XCTAssertFalse(report.warnings.isEmpty)
+        XCTAssertEqual(report.warnings.count, Set(report.warnings).count)
+        XCTAssertTrue(report.warnings.contains("Power settings · unavailable · pmset did not start"), "\(report.warnings)")
+        XCTAssertTrue(report.notices.isEmpty)
     }
     func testSwapThresholdsUseBinaryUnits() throws {
         let full = "normal: below 16, critical because only 10.00 GiB of disk is free"
