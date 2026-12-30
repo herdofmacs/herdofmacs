@@ -75,7 +75,8 @@ shell files only bootstrap builds or forward old entry points.
 - Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
   bot_offset, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
 - SQLite uses bound parameters, busy timeouts and idempotent schema
-  migration. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
+  migration. The previous version must still read the database, because a failed
+  self-update goes back to it: only add tables or nullable columns. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
   Bot queries open the database read-only. Reports round temperatures down
   to whole degrees and show core counts and total RAM as integers. Render
   other measurements with two decimals.
@@ -102,6 +103,9 @@ shell files only bootstrap builds or forward old entry points.
 - `Installer` owns dependency checks, migrations, links, sudoers and plists.
   Dry runs must not mutate user configuration, system settings or services.
   Never stop a running updater during self-installation.
+- `UpdateWatch.swift` runs in the old version and checks the new one. Keep what it reads
+  stable across releases: the output of `herd version`, `install --from-update`, the job
+  labels and the `bot_ready` format. A change there makes every update go back.
 - A `v*` tag in `herdofmacs/herdofmacs` runs `release.yml`: test and build, then
   sign, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
   the `release` environment; never run package code there. That environment and the

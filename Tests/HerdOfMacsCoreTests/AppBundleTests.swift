@@ -62,14 +62,14 @@ final class AppBundleTests: TemporaryTest {
         XCTAssertEqual(target("herd"), program.path)
     }
     func testUpdateRestartsJobsOnlyWhenTheAppChanged() async throws {
-        let settings = try Settings.parse("update: {self_update: true}")
+        let settings = try Settings.parse("{telegram: {enabled: false}, update: {self_update: true}}")
         for upgraded in [false, true] {
             let runner = RecordingRunner()
             runner.respond = { call in
                 if call.executable == "topgrade", upgraded { try self.setVersion("1.1.0") }
-                return ProcessResult(status: 0, output: "")
+                return ProcessResult(status: 0, output: call.arguments == ["version"] ? "herd 1.1.0" : "")
             }
-            _ = try await Updater(paths: paths, settings: settings, runner: runner, messenger: RecordingMessenger()).run()
+            _ = try await Updater(paths: paths, settings: settings, runner: runner, messenger: RecordingMessenger(), settle: 0).run()
             let installs = runner.calls.filter { $0.executable == program.path && $0.arguments.first == "install" }.map(\.arguments)
             XCTAssertEqual(installs, upgraded ? [["install", "--from-update"]] : [])
             XCTAssertFalse(runner.calls.contains { $0.executable == "git" })
@@ -79,10 +79,10 @@ final class AppBundleTests: TemporaryTest {
         let runner = RecordingRunner()
         runner.respond = { call in
             if call.arguments.first == "upgrade" { try self.setVersion("1.1.0") }
-            return ProcessResult(status: 0, output: "")
+            return ProcessResult(status: 0, output: call.arguments == ["version"] ? "herd 1.1.0" : "")
         }
         var lock: JobLock? = try JobLock(paths.data.appendingPathComponent("update.lock"))
-        let updater = Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: RecordingMessenger())
+        let updater = Updater(paths: paths, settings: try Settings.parse("telegram: {enabled: false}"), runner: runner, messenger: RecordingMessenger(), settle: 0)
         let upgrade = Task { try await updater.upgradeApp(poll: 0.05) }
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(runner.calls.isEmpty)
@@ -90,7 +90,8 @@ final class AppBundleTests: TemporaryTest {
         lock = nil
         let result = try await upgrade.value
         XCTAssertEqual(result, "herdofmacs: now 1.1.0, reinstalled")
-        XCTAssertEqual(runner.calls.map(\.arguments), [["update"], ["upgrade", "--cask", "herdofmacs"], ["install", "--from-update"]])
+        XCTAssertEqual(runner.calls.filter { !["launchctl", "/usr/bin/xattr"].contains($0.executable) }.map(\.arguments),
+                       [["update"], ["upgrade", "--cask", "herdofmacs"], ["version"], ["install", "--from-update"]])
         let unchanged = try await updater.upgradeApp()
         XCTAssertTrue(unchanged.contains("no newer version"))
     }

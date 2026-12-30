@@ -259,9 +259,14 @@ public enum Application {
             }
             try await bot.run(); return 0
         }
+        let telegramWorks = { _ = try await Telegram(Credentials.load(paths, settings: settings)).request("getMe", fields: [:], timeout: 10) }
         if command == "update" && args.contains("--app") {
             guard args == ["--app"] else { throw VitalsError("Usage: herd update --app") }
-            print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: ConsoleMessenger(), desktopApps: DesktopApp.running).upgradeApp())
+            // A locked vault must not block the button, so the report then goes only to the log.
+            let messenger: Messaging = skipsNotifications(args) ? ConsoleMessenger()
+                : (try? Telegram.notifier(paths, settings: settings)) ?? ConsoleMessenger(tag: "Telegram is unavailable")
+            print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
+                                    telegramWorks: telegramWorks).upgradeApp())
             return 0
         }
         let skip = skipsNotifications(args)
@@ -275,7 +280,7 @@ public enum Application {
         case "tempwatch":
             print(try await TemperatureWatcher(paths: paths, settings: settings, messenger: messenger).run(sample: TemperatureSample.read())); return 0
         case "update":
-            let updater = Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running)
+            let updater = Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running, telegramWorks: telegramWorks)
             return try await updater.run(dryRun: args.contains("--dry-run"))
         default: throw VitalsError("Unknown command")
         }

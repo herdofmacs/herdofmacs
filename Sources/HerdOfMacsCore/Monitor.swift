@@ -11,6 +11,8 @@ package struct Dashboard: Sendable {
     package let title: String
     package let detail: String
     package let newVersion: String?
+    /// Why the last update went back to this version, until a newer one is out.
+    package let updateFailure: String?
     package let minutes: [MetricMinute]
     package let rows: [(name: String, value: String)]
 }
@@ -45,7 +47,8 @@ package final class Monitor: @unchecked Sendable {
             SELECT overall_status, power_source, strftime('%s', timestamp, 'utc') AS epoch FROM health_checks ORDER BY id DESC LIMIT 1
             """).first
         let age = (check?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 }
-        let newVersion = version.flatMap { current in latestRelease.flatMap { Self.isNewer($0, than: current) ? $0 : nil } }
+        let failed = FailedUpdate(paths).flatMap { failed in version.flatMap { Self.isNewer(failed.version, than: $0) ? failed : nil } }
+        let newVersion = version.flatMap { current in latestRelease.flatMap { Self.isNewer($0, than: failed?.version ?? current) ? $0 : nil } }
         let state = Self.state(age: age, health: check?["overall_status"]?.string, onBattery: check?["power_source"]?.string == "Battery", hasUpdate: newVersion != nil)
         let checked = age.map { "Last health check \(Self.ago($0))" } ?? "No health check yet. Run herd install in Terminal."
         let title: String, detail: String
@@ -55,7 +58,7 @@ package final class Monitor: @unchecked Sendable {
         case .alert: (title, detail) = ("This Mac needs attention", "Run herd detail in Terminal for the reasons")
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
-        return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion,
+        return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
                          rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())])
     }
