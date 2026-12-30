@@ -292,8 +292,9 @@ two minutes old, they collect a live snapshot without writing a row.
 | Power source | `pmset -g batt`; AC, Battery, or Unknown, with the battery's percentage and minutes left | Under 60 minutes left warns; under 30 is critical. No estimate is healthy. An unknown source warns |
 | Prevent-sleep feature | `pmset -g` when enabled | Sleep setting other than 0, including unknown, warns and suggests reinstallation |
 
-Collector subprocesses have 20-second limits. Failed collection commands add
-warnings; unavailable numeric fields remain SQL NULL. The highest issue severity
+Collector subprocesses have 20-second limits. A reading that is unavailable, with its command's
+failure as the reason, is a 🟡 notice. It warns when it was also unavailable in the check
+before, at most 5 minutes earlier. Unavailable numeric fields remain SQL NULL. The highest issue severity
 wins: any critical issue yields `CRITICAL`; otherwise any warning yields
 `DEGRADED`; otherwise the check is `HEALTHY`. `issues` stores one line per problem,
 `🟠 Name · value · normal: range`, and NULL when there is none. Reports, alerts and the menu

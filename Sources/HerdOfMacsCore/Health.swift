@@ -7,12 +7,14 @@ struct HealthReport {
     var values: [String: SQLValue] = [:]
     var warnings: [String] = []
     var critical: [String] = []
+    /// Shown, but not a problem yet.
+    var notices: [String] = []
     var sections: [String] = []
     /// One line per problem, critical ones first: "🟠 Name · value · normal: range".
-    var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } }
+    var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } + notices.map { "🟡 \($0)" } }
     var status: String { !critical.isEmpty ? "CRITICAL" : (!warnings.isEmpty ? "DEGRADED" : "HEALTHY") }
     var text: String {
-        (["Health Check — \(status)"] + sections + critical.map { "CRITICAL: \($0)" } + warnings.map { "WARNING: \($0)" }).joined(separator: "\n")
+        (["Health Check — \(status)"] + sections + critical.map { "CRITICAL: \($0)" } + warnings.map { "WARNING: \($0)" } + notices.map { "NOTICE: \($0)" }).joined(separator: "\n")
     }
 }
 
@@ -60,12 +62,24 @@ struct HealthCollector {
         return values
     }
 
-    func collect(now: Date = Date()) -> HealthReport {
+    /// `previous` is the last stored check. A reading counts as a problem when it fails in two checks in a row.
+    func collect(now: Date = Date(), previous: Readings.Row? = nil) -> HealthReport {
         var report = HealthReport()
         report.values["timestamp"] = .text(stamp(now))
-        func command(_ name: String, _ args: [String]) -> String {
-            do { return try runner.output(name, args, timeout: 20) }
-            catch { report.warnings.append("\(name) · unavailable"); return "" }
+        var missing: [(name: String, reason: String?)] = []
+        func unavailable(_ name: String, _ reason: String? = nil) {
+            if !missing.contains(where: { $0.name == name }) { missing.append((name, reason)) }
+        }
+        func command(_ reading: String, _ name: String, _ args: [String]) -> String {
+            let tool = name == "sudo" ? URL(fileURLWithPath: args[1]).lastPathComponent : name
+            // Name the exit status only: a tool's output does not belong in an alert.
+            guard let result = try? runner.run(Invocation(executable: name, arguments: args, timeout: 20)) else {
+                unavailable(reading, "\(tool) did not start"); return ""
+            }
+            guard result.succeeded else {
+                unavailable(reading, result.timedOut ? "\(tool) took more than 20s" : "\(tool) exited with \(result.status)"); return ""
+            }
+            return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         func field(_ key: String, _ pattern: String, _ text: String) -> Double? {
             let value = capture(pattern, in: text).flatMap(Double.init)
@@ -79,16 +93,16 @@ struct HealthCollector {
             report.sections.append("CPU die: avg \(number(sample.cpu_die_avg))°C / max \(number(sample.cpu_die_max))°C")
             let issue = "CPU temperature · \(whole(sample.cpu_die_max)) °C · normal: below 85, critical from 95"
             if sample.cpu_die_max >= 95 { report.critical.append(issue) } else if sample.cpu_die_max >= 85 { report.warnings.append(issue) }
-        } catch { report.warnings.append("CPU temperature · unavailable") }
+        } catch { unavailable("CPU temperature") }
 
-        let power = command("sudo", ["-n", "/usr/bin/powermetrics", "--samplers", "thermal,cpu_power,gpu_power", "-n", "1", "-i", "1000"])
+        let power = command("Thermal pressure", "sudo", ["-n", "/usr/bin/powermetrics", "--samplers", "thermal,cpu_power,gpu_power", "-n", "1", "-i", "1000"])
         let pressure = capture(#"pressure level\s*:\s*(\w+)"#, in: power)?.lowercased()
         report.values["thermal_pressure"] = pressure.map(SQLValue.text) ?? .null
         switch pressure {
         case "nominal": break
         case "moderate": report.warnings.append("Thermal pressure · moderate · normal: nominal")
         case "heavy", "critical", "trapping", "sleeping": report.critical.append("Thermal pressure · \(pressure!) · normal: nominal")
-        default: report.warnings.append("Thermal pressure · unavailable")
+        default: unavailable("Thermal pressure")
         }
         for (key, pattern) in [
             ("cpu_power_mw", #"^CPU Power:\s*([0-9.]+)"#), ("gpu_power_mw", #"^GPU Power:\s*([0-9.]+)"#),
@@ -101,20 +115,20 @@ struct HealthCollector {
         report.values.merge(Self.coreActivity(power)) { _, perCore in perCore }
         report.sections.append(power)
 
-        let snapshots = command("top", ["-l", "2", "-s", "1", "-n", "5"])
+        let snapshots = command("CPU usage", "top", ["-l", "2", "-s", "1", "-n", "5"])
         let top = snapshots.range(of: "Processes:", options: .backwards).map { String(snapshots[$0.lowerBound...]) } ?? snapshots
         _ = field("cpu_user_pct", #"CPU usage:\s*([0-9.]+)% user"#, top)
         _ = field("cpu_sys_pct", #"([0-9.]+)% sys"#, top)
         let idle = field("cpu_idle_pct", #"([0-9.]+)% idle"#, top)
-        if idle == nil { report.warnings.append("CPU usage · unavailable") }
+        if idle == nil { unavailable("CPU usage") }
         report.sections.append(top)
-        let memory = command("sysctl", ["-n", "hw.memsize"])
+        let memory = command("Memory size", "sysctl", ["-n", "hw.memsize"])
         report.values["memory_total_gb"] = Double(memory).map { .number(($0 / 1073741824).rounded(.down)) } ?? .null
-        let vm = command("vm_stat", [])
+        let vm = command("Memory", "vm_stat", [])
         for (key, label) in [("memory_free_pages", "free"), ("memory_active_pages", "active"), ("memory_compressed_pages", "stored in compressor")] {
             _ = field(key, "Pages \(label):\\s*([0-9]+)", vm)
         }
-        let swapText = command("sysctl", ["-n", "vm.swapusage"])
+        let swapText = command("Swap", "sysctl", ["-n", "vm.swapusage"])
         let swap = field("swap_used_mb", #"used\s*=\s*([0-9.]+)M"#, swapText)
         if let used = swap.map({ $0 / 1024 }) {
             let degraded = settings.swapDegraded, critical = settings.swapCritical
@@ -125,36 +139,36 @@ struct HealthCollector {
             } else if used >= degraded {
                 report.warnings.append("Swap · \(number(used)) GiB · normal: below \(limit(degraded)), critical from \(limit(critical))")
             }
-        } else { report.warnings.append("Swap · unavailable") }
+        } else { unavailable("Swap") }
         report.sections.append("Memory: \(memory) bytes\n\(vm)\nSwap: \(swapText)")
 
-        let diskText = command("diskutil", ["info", "-plist", "disk0"])
+        let diskText = command("Disk SMART", "diskutil", ["info", "-plist", "disk0"])
         let disk = (try? PropertyListSerialization.propertyList(from: Data(diskText.utf8), format: nil)) as? [String: Any]
         let smart = disk?["SMARTStatus"] as? String
         report.values["disk_smart_status"] = smart.map(SQLValue.text) ?? .null
         if smart?.lowercased() == "failing" { report.critical.append("Disk SMART · failing · normal: verified") }
-        else if smart == nil { report.warnings.append("Disk SMART · unavailable") }
+        else if smart == nil { unavailable("Disk SMART") }
         if let result = try? runner.run(Invocation(executable: "sudo", arguments: ["-n", "smartctl", "-a", "disk0"], timeout: 20)),
            let health = capture(#"^.*(?:overall.*health|smart.*result).*?(PASSED|FAILED)"#, in: result.output), health.uppercased() == "FAILED" {
             report.critical.append("smartctl · FAILED · normal: PASSED")
         }
         report.sections.append("Disk SMART: \(smart ?? "unavailable")")
 
-        let cores = Double(command("sysctl", ["-n", "hw.ncpu"]))
+        let cores = Double(command("Core count", "sysctl", ["-n", "hw.ncpu"]))
         report.values["cpu_cores"] = cores.map(SQLValue.number) ?? .null
-        let load = command("sysctl", ["-n", "vm.loadavg"])
+        let load = command("Load average", "sysctl", ["-n", "vm.loadavg"])
         let loads = load.replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "").split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
         for (index, key) in ["load_avg_1", "load_avg_5", "load_avg_15"].enumerated() {
             report.values[key] = loads.indices.contains(index) ? .number(loads[index]) : .null
         }
-        if loads.count < 3 { report.warnings.append("Load average · unavailable") }
+        if loads.count < 3 { unavailable("Load average") }
         // Load alone jumps after a wake while the CPU is idle, and one busy sample is normal. Together they mean sustained work.
         else if let cores, cores > 0, let idle, 100 - idle >= 90, loads[2] >= cores {
             report.warnings.append("CPU · \(number(100 - idle))% busy, 15-minute load \(number(loads[2])) · normal: below 90% or load below \(limit(cores))")
         }
-        report.sections.append("Uptime: \(command("uptime", []))")
+        report.sections.append("Uptime: \(command("Uptime", "uptime", []))")
 
-        let thermal = command("pmset", ["-g", "therm"])
+        let thermal = command("Thermal throttling", "pmset", ["-g", "therm"])
         let speed = capture(#"CPU_Speed_Limit\s*=\s*([0-9]+)"#, in: thermal).flatMap(Double.init)
         let throttled = speed.map { $0 < 100 } ?? false
         report.values["thermal_throttled"] = .number(throttled ? 1 : 0)
@@ -163,10 +177,10 @@ struct HealthCollector {
             !thermal.lowercased().contains("no thermal warning") && !thermal.lowercased().contains("no performance warning") {
             report.warnings.append("Thermal warnings · recorded · normal: none")
         }
-        let battery = command("pmset", ["-g", "batt"])
+        let battery = command("Power source", "pmset", ["-g", "batt"])
         let source = battery.contains("AC Power") ? "AC" : (battery.contains("Battery Power") ? "Battery" : "Unknown")
         report.values["power_source"] = .text(source)
-        if source == "Unknown" { report.warnings.append("Power source · unknown · normal: AC or battery") }
+        if source == "Unknown" { unavailable("Power source") }
         report.values["battery_pct"] = .null
         report.values["battery_minutes"] = .null
         if source == "Battery", let percent = capture(#"InternalBattery.*?([0-9]+)%"#, in: battery).flatMap(Double.init) {
@@ -182,18 +196,27 @@ struct HealthCollector {
         }
         report.sections.append("\(thermal)\n\(battery)")
         if settings.features?.prevent_sleep == true || settings.features?.restart_after_power_loss == true {
-            let power = command("pmset", ["-g"])
-            if settings.features?.prevent_sleep == true {
+            let power = command("Power settings", "pmset", ["-g"])
+            if !power.isEmpty, settings.features?.prevent_sleep == true {
                 let sleep = capture(#"^\s*sleep\s+([0-9]+)"#, in: power)
-                if sleep != "0" { report.warnings.append("System sleep · \(sleep ?? "unknown") · normal: 0, re-run herd install") }
+                if sleep == nil { unavailable("System sleep") }
+                else if sleep != "0" { report.warnings.append("System sleep · \(sleep!) · normal: 0, re-run herd install") }
             }
-            if settings.features?.restart_after_power_loss == true {
+            if !power.isEmpty, settings.features?.restart_after_power_loss == true {
                 let restart = capture(#"^\s*autorestart\s+([0-9]+)"#, in: power)
-                if restart != "1" { report.warnings.append("Restart after power loss · \(restart ?? "unknown") · normal: 1, re-run herd install") }
+                if restart == nil { unavailable("Restart after power loss") }
+                else if restart != "1" { report.warnings.append("Restart after power loss · \(restart!) · normal: 1, re-run herd install") }
             }
         }
         if let home, let warning = CredentialKey(home: home, settings: settings, runner: runner, now: now).warning() {
             report.warnings.append(warning)
+        }
+        let recent = (previous?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 <= 300 } ?? false
+        for (name, reason) in missing {
+            let issue = "\(name) · unavailable" + (reason.map { " · \($0)" } ?? "")
+            // One failed reading is common right after a wake.
+            if recent, Readings.problems(previous).contains(where: { $0.dropFirst(2).hasPrefix("\(name) · unavailable") }) { report.warnings.append(issue) }
+            else { report.notices.append(issue + " · degraded if the next check fails too") }
         }
         report.values["overall_status"] = .text(report.status)
         report.values["issues"] = report.issues.isEmpty ? .null : .text(report.issues.joined(separator: "\n"))
@@ -209,8 +232,8 @@ struct HealthCheck {
     func run(notify: Bool = true, now: Date = Date()) async throws -> HealthReport {
         let lock = try JobLock(paths.data.appendingPathComponent("healthcheck.lock"))
         defer { withExtendedLifetime(lock) {} }
-        let report = collector.collect(now: now)
         let database = try Database(paths.database)
+        let report = collector.collect(now: now, previous: try database.lastDay(now: now).first)
         try database.insertHealth(report.values)
         if notify, let topic = collector.settings.ntfy?.topic {
             let ntfy = Ntfy(topic: topic, stateFile: paths.data.appendingPathComponent("last_ntfy_push"), session: ntfySession)

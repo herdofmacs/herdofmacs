@@ -55,7 +55,7 @@ extension CommandDispatcher {
         case "status", "detail":
             var current = reports
             if day.first?["epoch"]?.double.map({ now.timeIntervalSince1970 - $0 <= 120 }) != true {
-                var fresh = HealthCollector(runner: runner, settings: settings, home: paths.home).collect(now: now).values
+                var fresh = HealthCollector(runner: runner, settings: settings, home: paths.home).collect(now: now, previous: day.first).values
                 fresh["epoch"] = .number(now.timeIntervalSince1970)
                 current = HealthReports(settings: settings, day: [fresh] + day, now: now)
             }
