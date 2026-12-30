@@ -143,7 +143,9 @@ shell files only bootstrap builds or forward old entry points.
   traversal/symlink escapes. Preserve shared Claude/Codex session limits.
 - Claude runs `claude [--worktree name] --rc name`. Codex sessions
   require a running app-server with Remote Control connected.
-  Use `--remote unix://<socket-path>` for the verified socket. Leave the
+  Use `--remote unix://<socket-path>` for the verified socket, except with
+  `--worktree`: Codex refuses both together, and uses the same server without
+  `--remote`. Leave the
   daemon lifecycle to Codex. With `remote_control.enabled: false`, refuse
   new sessions. Never send Codex pairing codes to Telegram.
 - Start tmux with `disclaim: true`, so agents never get the app's macOS permissions.

@@ -175,7 +175,9 @@ struct Sessions {
             command += ["--rc", name]
         } else {
             let endpoint = try await requireCodexServer()
-            command += ["--remote", endpoint, "-C", Self.tmuxArgument(directory.path)]
+            // Codex refuses `--worktree` with `--remote`. Without it, Codex uses the same running server.
+            if !worktree { command += ["--remote", endpoint] }
+            command += ["-C", Self.tmuxArgument(directory.path)]
             if worktree { command += ["--worktree"] }
         }
         // tmux receives an argv vector, not an interpolated shell command. This call may

@@ -767,6 +767,30 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertFalse(launch.arguments.contains("--worktree"))
         XCTAssertFalse(launch.arguments.contains { $0.contains("dangerously") || $0.contains("ask-for-approval") })
     }
+    func testCodexWorktreeLaunchOmitsRemote() async throws {
+        // Codex refuses `--worktree` together with `--remote`.
+        let folder = try project("Owner/Repo")
+        try trust("codex", [folder])
+        for mode in ["always", "named"] {
+            let runner = RecordingRunner()
+            runner.respond = { [runningServer] invocation in
+                switch invocation.arguments.first {
+                case "has-session", "list-sessions": return ProcessResult(status: 1, output: "")
+                case "app-server": return ProcessResult(status: 0, output: runningServer)
+                default: return ProcessResult(status: 0, output: "")
+                }
+            }
+            let base = try sessions(runner: runner)
+            var sessions = Sessions(paths: paths, settings: try Settings.parse("remote_control: {projects_dir: '\(directory.path)/projects', worktree: \(mode)}"), runner: runner)
+            sessions.environment = base.environment
+            sessions.codexStatus = base.codexStatus
+            _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "worktree-test", ack: { _ in })
+            XCTAssertTrue(runner.calls.contains { $0.arguments == ["app-server", "daemon", "version"] }, "The server check must stay")
+            let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
+            let codex = try XCTUnwrap(launch.arguments.firstIndex { $0.hasSuffix("/codex") })
+            XCTAssertEqual(Array(launch.arguments[codex...].dropFirst().prefix(4)), ["-C", folder.path, "--worktree", ";"], mode)
+        }
+    }
     func testPlistsUseNativeCLIAndKeepSchedules() throws {
         let installer = Installer(paths: paths, settings: try Settings.parse("update: {schedule: {weekday: 3, hour: 2, minute: 15}}"), runner: RecordingRunner(), dryRun: true)
         for job in installer.jobs {

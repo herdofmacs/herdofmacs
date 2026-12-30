@@ -957,7 +957,9 @@ sessions. You can still list and end existing sessions.
 - **Codex** requires a running app-server with Remote Control connected.
   The bot finds the socket with `codex app-server daemon version`,
   checks the connection through that socket and starts
-  `codex --remote unix://<socket-path> -C <folder> [--worktree]`.
+  `codex --remote unix://<socket-path> -C <folder>`, or
+  `codex -C <folder> --worktree` for a session with a worktree. Codex refuses
+  `--worktree` with `--remote`, and connects to the same app-server without it.
   If either check fails, the bot refuses the launch. Codex manages its
   own daemon. The bot never starts or restarts it.
 - **Pairing** a phone with the Codex app happens on the Mac: run

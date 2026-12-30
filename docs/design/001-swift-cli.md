@@ -438,7 +438,8 @@ Claude starts with `--rc <name>`. For Codex sessions,
 herdofmacs reads the running app-server's socket path from
 `codex app-server daemon version`. The server must report `connected`
 through `remoteControl/status/read` within five seconds. Sessions use
-`--remote unix://<socket-path>`. The bot never requests pairing codes.
+`--remote unix://<socket-path>`, except with `--worktree`: Codex refuses both
+together, and uses the same server without `--remote`. The bot never requests pairing codes.
 The bot leaves the daemon and its settings untouched.
 
 With `remote_control.enabled: false`, the bot refuses new sessions.
