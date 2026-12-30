@@ -23,7 +23,7 @@ struct PanelView: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], spacing: 14) {
                 MetricChart(name: "CPU", metric: .cpu, unit: "%", top: 100, model: model)
                 MetricChart(name: "Memory", metric: .memory, unit: "%", top: 100, model: model)
-                MetricChart(name: "CPU temperature", metric: .temperature, unit: " °C", top: 110, model: model)
+                MetricChart(name: "Chip temperature", metric: .temperature, unit: " °C", top: 110, model: model)
                 MetricChart(name: "Network, MB/s", metric: .received, sent: .sent, unit: "", top: nil, model: model)
             }
             Divider()

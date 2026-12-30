@@ -216,6 +216,8 @@ final class TemperatureTests: TemporaryTest {
         XCTAssertThrowsError(try TemperatureSample(sensors: ["tdie": .nan, "battery": 20]))
         let sample = try TemperatureSample(sensors: ["tdie\"one": 40.12, "tdie2": 50.12, "invalid": 200])
         XCTAssertEqual(sample.cpu_die_avg, 45.12)
+        let full = try TemperatureSample(sensors: ["tdie": 40], smc: ["Ta0p": 33.3, "TW0P": 29, "Tbad": 0])
+        XCTAssertEqual(full.smc, ["Ta0p": 33.3, "TW0P": 29])
         XCTAssertEqual(try JSONDecoder().decode(TemperatureSample.self, from: JSONEncoder().encode(sample)), sample)
     }
     func testSustainedSpikeRealertAndRecovery() throws {

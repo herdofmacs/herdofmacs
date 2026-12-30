@@ -25,6 +25,9 @@ int mv_take_reload(void);
 // Boot and shutdown history, newest first. Returns the number of records.
 typedef struct { int is_boot; double time; } mv_power_record;
 int mv_power_records(mv_power_record *records, size_t capacity);
+// Temperatures in °C from the System Management Controller, every key that has one. Returns their number.
+typedef struct { char key[5]; double value; } mv_smc_reading;
+int mv_smc_temperatures(mv_smc_reading *readings, size_t capacity);
 int mv_boot_id(char *output, size_t capacity);
 // Call the watch once at launch; imminent then reports a shutdown under way.
 void mv_watch_shutdown(void);

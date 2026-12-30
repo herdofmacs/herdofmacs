@@ -28,8 +28,8 @@ private struct Metric {
     static let free = Metric("Free GiB", "memory_free_pages", convert: gibibytes)
     static let compressed = Metric("Compressed GiB", "memory_compressed_pages", convert: gibibytes)
     static let swap = Metric("Swap GiB", "swap_used_mb", convert: { $0 / 1024 })
-    static let temperature = Metric("Die °C", "cpu_die_temp_avg", format: whole)
-    static let peak = Metric("Hottest °C", "cpu_die_temp_max", format: whole)
+    static let temperature = Metric("Chip avg °C", "cpu_die_temp_avg", format: whole)
+    static let peak = Metric("Chip hottest °C", "cpu_die_temp_max", format: whole)
     static let power = Metric("Chip W", "combined_power_mw", convert: { $0 / 1000 })
     static func summary(_ row: Reading) -> [Metric] { [.load(row), .cpu, .temperature, .power] }
 
@@ -59,7 +59,7 @@ extension ReportBlock {
 }
 
 extension CommandDispatcher {
-    func healthReply(_ command: ParsedCommand, now: Date = Date()) throws -> BotReply {
+    func healthReply(_ command: ParsedCommand, now: Date = Date(), map: SensorMap = .current) throws -> BotReply {
         try command.validateArity(command.name == "history" ? 0...1 : 0...0)
         guard let count = Int(command.arguments.first ?? "5"), count > 0 else {
             throw VitalsError("History count must be a positive integer")
@@ -67,12 +67,17 @@ extension CommandDispatcher {
         let db = FileManager.default.fileExists(atPath: paths.database.path) ? try Database(paths.database, readOnly: true) : nil
         let day = try db?.lastDay(now: now) ?? []
         let reports = HealthReports(settings: settings, day: day, now: now)
+        // The tables are missing until the first check after an update.
+        var sensors = (try? db?.sensorHistory(now: now, map: map)) ?? SensorHistory()
         var blocks: [ReportBlock]
         switch command.name {
         case "status", "detail":
             var current = reports
             if day.first?["epoch"]?.double.map({ now.timeIntervalSince1970 - $0 <= 120 }) != true {
-                var fresh = HealthCollector(runner: runner, settings: settings, home: paths.home).collect(now: now, previous: day.first).values
+                let report = HealthCollector(runner: runner, settings: settings, map: map, home: paths.home)
+                    .collect(now: now, previous: day.first, hottest: sensors.hottest(at: now))
+                if let sample = report.temperatures { sensors.add(sample, at: now, map: map) }
+                var fresh = report.values
                 fresh["epoch"] = .number(now.timeIntervalSince1970)
                 current = HealthReports(settings: settings, day: [fresh] + day, now: now)
             }
@@ -83,6 +88,7 @@ extension CommandDispatcher {
             } else {
                 blocks.append(current.overview(Metric.summary(current.latest)))
             }
+            blocks += temperatures(sensors.levels.prefix(command.name == "detail" ? SensorPart.allCases.count : 5))
             let signIns = SignIns(paths: paths, runner: runner, now: now)
             let key = CredentialKey(home: paths.home, settings: settings, runner: runner, now: now)
             blocks.append(.heading("Sign-ins"))
@@ -104,8 +110,32 @@ extension CommandDispatcher {
         default:
             guard !day.isEmpty else { return BotReply(text: "No health checks in the last 24h.") }
             blocks = reports.trends(command.name)
+            if command.name == "thermal" { blocks.insert(contentsOf: thermals(sensors, steady: (try? db?.steadySensors(now: now, map: map)) ?? 0), at: 1) }
         }
         return BotReply(blocks: blocks)
+    }
+
+    /// Like the load averages: a high 15m says that a part has been hot for a while, and a high 1m alone that it just became so.
+    private func temperatures(_ levels: ArraySlice<SensorHistory.Level>) -> [ReportBlock] {
+        guard !levels.isEmpty else { return [] }
+        return [.table([["Hottest °C", "1m", "5m", "15m"]] + levels.map { [$0.part.rawValue, whole($0.now)] + [$0.five, $0.fifteen].map { $0.map(whole) ?? "N/A" } })]
+    }
+
+    private func thermals(_ sensors: SensorHistory, steady: Int) -> [ReportBlock] {
+        guard let newest = sensors.newest else { return [] }
+        func change(_ value: Double?) -> String {
+            guard let value else { return "N/A" }
+            let degrees = Int(value.rounded())
+            return degrees > 0 ? "+\(degrees)" : "\(degrees)"
+        }
+        var blocks: [ReportBlock] = [.paragraph("°C at \(stamp(Date(timeIntervalSince1970: newest))), and the change from 15m and 1h before")]
+        blocks += sensors.levels.map { level in
+            .table([[level.part.rawValue, "Now", "15m", "1h"]] + sensors.changes(level.part).map { [$0.key, whole($0.now), change($0.quarter), change($0.hour)] })
+        }
+        if sensors.unnamed > 0 {
+            blocks.append(.paragraph("\(sensors.unnamed) more sensors have no known part" + (steady > 0 ? ", and \(steady) of them never change" : "") + ". herd temps prints them all."))
+        }
+        return blocks
     }
 }
 

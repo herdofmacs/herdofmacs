@@ -89,6 +89,12 @@ final class Database {
         samples INTEGER NOT NULL, mean REAL, p50 REAL, p90 REAL, p99 REAL,
         PRIMARY KEY(day, metric, state))
         """)
+        // Every temperature sensor, one reading per health check. Sensors.swift guesses what each one measures.
+        try query("CREATE TABLE IF NOT EXISTS sensors (id INTEGER PRIMARY KEY, source TEXT NOT NULL, key TEXT NOT NULL, UNIQUE(source, key))")
+        try query("""
+        CREATE TABLE IF NOT EXISTS sensor_readings (
+        time INTEGER NOT NULL, sensor INTEGER NOT NULL, value REAL NOT NULL, PRIMARY KEY(time, sensor)) WITHOUT ROWID
+        """)
         try query("""
         CREATE TABLE IF NOT EXISTS temp_spikes (
         id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, cpu_die_temp_avg REAL,

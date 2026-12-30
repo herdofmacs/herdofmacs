@@ -61,7 +61,7 @@ package final class Monitor: @unchecked Sendable {
         }
         return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
-                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())])
+                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now))
     }
 
     /// Health checks run every minute, so 10 minutes without one means that the jobs stopped.
@@ -93,6 +93,13 @@ package final class Monitor: @unchecked Sendable {
         return String(tag.dropFirst())
     }
 
+    private func temperatures(_ database: Database?, now: Date) -> [(name: String, value: String)] {
+        guard let sensors = try? database?.sensorHistory(now: now), sensors.isFresh(at: now, within: 600) else { return [] }
+        return sensors.levels.prefix(5).map { level in
+            let means = [("5m", level.five), ("15m", level.fifteen)].compactMap { name, value in value.map { "\(name) \(whole($0))" } }
+            return (level.part.rawValue, "\(whole(level.now)) °C" + (means.isEmpty ? "" : " (\(means.joined(separator: ", ")))"))
+        }
+    }
     private func disk() -> String {
         guard let values = try? FileManager.default.attributesOfFileSystem(forPath: paths.home.path),
               let free = (values[.systemFreeSize] as? NSNumber)?.doubleValue, let size = (values[.systemSize] as? NSNumber)?.doubleValue else { return "Unknown" }

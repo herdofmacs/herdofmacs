@@ -205,6 +205,17 @@ final class HealthTests: TemporaryTest {
             }
         }
     }
+    func testOneHotSensorIsHealthyUntil95AndTheAverageWarnsFrom85() throws {
+        func report(_ sensors: [String: Double]) throws -> HealthReport {
+            HealthCollector(runner: healthyRunner(), settings: try Settings.parse("{}"),
+                            sensor: { try TemperatureSample(sensors: sensors) }).collect()
+        }
+        let spot = try report(["tdie1": 94.9, "tdie2": 40])
+        XCTAssertEqual(spot.status, "HEALTHY", spot.text)
+        let average = try report(["tdie1": 90, "tdie2": 80])
+        XCTAssertEqual(average.warnings, ["Chip average temperature · 85 °C · normal: below 85"])
+        XCTAssertEqual(try report(["tdie1": 95, "tdie2": 40]).critical, ["Chip temperature · 95 °C · normal: below 95"])
+    }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
         let messenger = RecordingMessenger()
         let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("machine_name: Mac Mini"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
@@ -218,7 +229,7 @@ final class HealthTests: TemporaryTest {
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121601))
         XCTAssertEqual(messenger.messages.count, 3)
         XCTAssertTrue(messenger.messages.last!.contains("CRITICAL"))
-        XCTAssertTrue(messenger.messages.last!.contains("🔴 CPU temperature · 95 °C just now · normal: below 85, critical from 95"), messenger.messages.last!)
+        XCTAssertTrue(messenger.messages.last!.contains("🔴 Chip temperature · 95 °C just now · normal: below 95"), messenger.messages.last!)
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121661))
         XCTAssertEqual(messenger.messages.count, 3)
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121901))

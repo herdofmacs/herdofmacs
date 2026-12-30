@@ -31,8 +31,8 @@ shell files only bootstrap builds or forward old entry points.
   agent, and Telegram has one `/new_session_<agent>` per entry in
   `Sessions.agents`. Offer inline buttons for every value a Telegram user must
   choose.
-- `Sources/CProcess` is a small POSIX adapter for process groups and timeout
-  cleanup; keep application logic in Swift. Do not add shell pipelines.
+- `Sources/CProcess` is a small C adapter for process groups, timeout cleanup, power
+  events and SMC temperatures; keep application logic in Swift. Do not add shell pipelines.
 
 ## GitHub Actions runner guidance
 
@@ -76,10 +76,12 @@ shell files only bootstrap builds or forward old entry points.
   bot_offset, session_names, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
 - SQLite uses bound parameters, busy timeouts and idempotent schema
   migration. The previous version must still read the database, because a failed
-  self-update goes back to it: only add tables or nullable columns. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
+  self-update goes back to it: only add tables or nullable columns. Preserve health_checks, sensors, sensor_readings, temp_spikes, update_runs and metric_minutes schemas.
   Bot queries open the database read-only. Reports round temperatures down
   to whole degrees and show core counts and total RAM as integers. Render
   other measurements with two decimals.
+- `Sensors.swift` guesses what each temperature sensor measures, per chip generation. Keep guesses out of the
+  database, and never alert on a sensor without a known part.
 - A health problem is one line: `Name · value · normal: range`. The name before the first
   ` · ` must stay the same between checks, because reports use it to tell how long the
   problem has lasted. Menu bar, alerts and reports all show the stored `issues`.

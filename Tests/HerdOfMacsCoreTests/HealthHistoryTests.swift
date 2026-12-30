@@ -40,7 +40,7 @@ final class HealthHistoryTests: TemporaryTest {
             return nil
         }
         XCTAssertEqual(tables[0], [["Metric", "Now", "Usual", "Trend"], ["Load /10", "4.00", "N/A", "Needs more history"],
-                                   ["CPU %", "4.00", "N/A", "Needs more history"], ["Die °C", "34", "N/A", "Needs more history"],
+                                   ["CPU %", "4.00", "N/A", "Needs more history"], ["Chip avg °C", "34", "N/A", "Needs more history"],
                                    ["Chip W", "1.25", "N/A", "Needs more history"]])
         XCTAssertEqual(status.blocks.dropLast().last, .heading("Sign-ins"))
         let detail = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
@@ -53,8 +53,8 @@ final class HealthHistoryTests: TemporaryTest {
         for rows in groups {
             XCTAssertEqual(rows[0], ["Metric", "Now", "1h avg", "p50", "p90", "p99"])
         }
-        XCTAssertEqual(groups[0][1], ["Die °C", "34", "33", "34", "37", "37"])
-        XCTAssertEqual(groups[0][2], ["Hottest °C", "39", "38", "39", "42", "42"])
+        XCTAssertEqual(groups[0][1], ["Chip avg °C", "34", "33", "34", "37", "37"])
+        XCTAssertEqual(groups[0][2], ["Chip hottest °C", "39", "38", "39", "42", "42"])
         XCTAssertEqual(groups[1][1], ["Load /10", "4.00", "3.00", "4.00", "7.00", "7.00"])
         XCTAssertEqual(groups[3].map { $0[1] }, ["Now", "1.00", "N/A", "N/A", "0.18"])
         XCTAssertEqual(groups[4].map { $0[1] }, ["Now", "1.25", "N/A", "N/A"])
@@ -85,7 +85,7 @@ final class HealthHistoryTests: TemporaryTest {
         let reply = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
         XCTAssertTrue(reply.blocks.contains(.table([
             ["Metric", "Now", "1h avg", "p50", "p90", "p99"],
-            ["Die °C", "30", "34", "33", "80", "80"], ["Hottest °C", "N/A", "N/A", "N/A", "N/A", "N/A"]
+            ["Chip avg °C", "30", "34", "33", "80", "80"], ["Chip hottest °C", "N/A", "N/A", "N/A", "N/A", "N/A"]
         ])))
     }
 
@@ -101,7 +101,7 @@ final class HealthHistoryTests: TemporaryTest {
         for command in ["/cpu", "/memory", "/thermal"] {
             let reply = try dispatcher.healthReply(ParsedCommand(command), now: now)
             XCTAssertTrue(reply.blocks.contains(.chart(String(repeating: "·", count: 21) + "▁·█")))
-            XCTAssertTrue(reply.plain.contains(command == "/thermal" ? "Die °C · 4 to 8" : "4.00 to 8.00"))
+            XCTAssertTrue(reply.plain.contains(command == "/thermal" ? "Chip avg °C · 4 to 8" : "4.00 to 8.00"))
             XCTAssertTrue(reply.plain.contains("No readings"))
         }
         let swap = try dispatcher.healthReply(ParsedCommand("/swap"), now: now)
@@ -236,7 +236,7 @@ final class HealthHistoryTests: TemporaryTest {
         XCTAssertTrue(reply.blocks.contains(.paragraph("⚡ Chip · 48.00 Wh in 24h · $0.02 a day, $8.76 a year")), reply.plain)
         XCTAssertTrue(reply.blocks.contains(.table([
             ["Metric", "Now", "Usual", "Trend"], ["Load /10", "6.00", "up to 2.00", "High for 1h 2m, ↑ 114% in 1h"],
-            ["CPU %", "50.00", "up to 10.00", "High for 4m, ↑ 133% in 1h"], ["Die °C", "48", "up to 40", "High for 29m, ↑ 8 °C in 1h"],
+            ["CPU %", "50.00", "up to 10.00", "High for 4m, ↑ 133% in 1h"], ["Chip avg °C", "48", "up to 40", "High for 29m, ↑ 8 °C in 1h"],
             ["Chip W", "2.00", "up to 2.00", "Usual"]
         ])), reply.plain)
     }

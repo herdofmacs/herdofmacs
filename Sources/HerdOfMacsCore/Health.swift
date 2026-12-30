@@ -10,6 +10,7 @@ struct HealthReport {
     /// Shown, but not a problem yet.
     var notices: [String] = []
     var sections: [String] = []
+    var temperatures: TemperatureSample?
     /// One line per problem, critical ones first: "🟠 Name · value · normal: range".
     var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } + notices.map { "🟡 \($0)" } }
     var status: String { !critical.isEmpty ? "CRITICAL" : (!warnings.isEmpty ? "DEGRADED" : "HEALTHY") }
@@ -21,7 +22,8 @@ struct HealthReport {
 struct HealthCollector {
     let runner: Running
     let settings: Settings
-    var sensor: () throws -> TemperatureSample = TemperatureSample.read
+    var sensor: () throws -> TemperatureSample = { try TemperatureSample.read(everything: true) }
+    var map = SensorMap.current
     /// Home directory for the Telegram key expiry check; nil skips it.
     var home: URL? = nil
     /// Why the Telegram secrets cannot be read, or nil when they can. Only the health job sets it.
@@ -65,7 +67,8 @@ struct HealthCollector {
     }
 
     /// `previous` is the last stored check. A reading counts as a problem when it fails in two checks in a row.
-    func collect(now: Date = Date(), previous: Readings.Row? = nil) -> HealthReport {
+    /// `hottest` holds each part's temperature in that check, because a core can be hot for a few seconds in ordinary use.
+    func collect(now: Date = Date(), previous: Readings.Row? = nil, hottest: [SensorPart: Double] = [:]) -> HealthReport {
         var report = HealthReport()
         report.values["timestamp"] = .text(stamp(now))
         var missing: [(name: String, reason: String?)] = []
@@ -92,10 +95,22 @@ struct HealthCollector {
             let sample = try sensor()
             report.values["cpu_die_temp_avg"] = .number(sample.cpu_die_avg)
             report.values["cpu_die_temp_max"] = .number(sample.cpu_die_max)
-            report.sections.append("CPU die: avg \(number(sample.cpu_die_avg))°C / max \(number(sample.cpu_die_max))°C")
-            let issue = "CPU temperature · \(whole(sample.cpu_die_max)) °C · normal: below 85, critical from 95"
-            if sample.cpu_die_max >= 95 { report.critical.append(issue) } else if sample.cpu_die_max >= 85 { report.warnings.append(issue) }
-        } catch { unavailable("CPU temperature") }
+            report.temperatures = sample
+            let parts = sample.parts(map)
+            report.sections.append("Chip: average \(number(sample.cpu_die_avg))°C / hottest sensor \(number(sample.cpu_die_max))°C"
+                + SensorPart.allCases.compactMap { part in part == .chip ? nil : parts[part]?.values.max().map { "\n\(part.rawValue): \(number($0))°C" } }.joined())
+            for part in SensorPart.allCases {
+                guard let limits = part.limits, let current = parts[part]?.values.max(), let last = hottest[part] else { continue }
+                let issue = "\(part.rawValue) temperature · \(whole(current)) °C · normal: below \(limit(limits.degraded)), critical from \(limit(limits.critical))"
+                if min(current, last) >= limits.critical { report.critical.append(issue) } else if min(current, last) >= limits.degraded { report.warnings.append(issue) }
+            }
+            // The hottest sensor passes 85 °C under ordinary load, so only the average warns there.
+            if sample.cpu_die_max >= 95 {
+                report.critical.append("Chip temperature · \(whole(sample.cpu_die_max)) °C · normal: below 95")
+            } else if sample.cpu_die_avg >= 85 {
+                report.warnings.append("Chip average temperature · \(whole(sample.cpu_die_avg)) °C · normal: below 85")
+            }
+        } catch { unavailable("Chip temperature") }
 
         let power = command("Thermal pressure", "sudo", ["-n", "/usr/bin/powermetrics", "--samplers", "thermal,cpu_power,gpu_power", "-n", "1", "-i", "1000"])
         let pressure = capture(#"pressure level\s*:\s*(\w+)"#, in: power)?.lowercased()
@@ -236,8 +251,10 @@ struct HealthCheck {
         let lock = try JobLock(paths.data.appendingPathComponent("healthcheck.lock"))
         defer { withExtendedLifetime(lock) {} }
         let database = try Database(paths.database)
-        let report = collector.collect(now: now, previous: try database.lastDay(now: now).first)
+        let report = collector.collect(now: now, previous: try database.lastDay(now: now).first,
+                                       hottest: try database.sensorHistory(now: now, map: collector.map).hottest(at: now))
         try database.insertHealth(report.values)
+        if let sample = report.temperatures { try database.insert(sample, at: now) }
         if notify, let topic = collector.settings.ntfy?.topic {
             let ntfy = Ntfy(topic: topic, stateFile: paths.data.appendingPathComponent("last_ntfy_push"), session: ntfySession)
             // A failed push must not stop the check or its alert; the next run retries.

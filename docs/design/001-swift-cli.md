@@ -280,7 +280,8 @@ two minutes old, they collect a live snapshot without writing a row.
 
 | Area | Source and recorded/displayed information | Grading |
 |---|---|---|
-| CPU die temperature | Shared IOKit reader; average and maximum in °C | Maximum ≥85°C warns; ≥95°C is critical; unavailable sensors warn |
+| Chip temperature | Shared IOKit reader; average and maximum of the `tdie` sensors in °C | Average ≥85°C warns; maximum ≥95°C is critical; unavailable sensors warn |
+| Other temperatures | Every SMC and IOHID sensor, see [design 004](004-temperature-sensors.md) | CPU cores ≥105°C warn, ≥110°C are critical; GPU 90 and 95°C; SSD 70 and 80°C; battery 45 and 55°C; each needs two checks in a row |
 | Thermal pressure | `sudo -n /usr/bin/powermetrics --samplers thermal,cpu_power,gpu_power -n 1 -i 1000` | Nominal is normal; moderate warns; heavy/critical/trapping/sleeping are critical; unknown pressure warns |
 | Power and clusters | powermetrics CPU/GPU/combined mW, mean per-core idle percentages and active-time-weighted MHz by cluster. Cluster totals supply missing per-core data. | No separate power threshold |
 | Fan information | Raw powermetrics report, including fan/RPM lines when provided | No independent numeric fan table or threshold |
@@ -332,7 +333,8 @@ product names and temperature events, and ignores non-finite values and values
 outside the open interval 0–150°C. Sensor names containing `tdie` supply the die
 average and maximum. Values are rounded to two decimals; absence of die samples
 is an error instead of a zero-temperature success. The reader's output is Codable
-JSON with `cpu_die_avg`, `cpu_die_max`, and `sensors`.
+JSON with `cpu_die_avg`, `cpu_die_max`, `sensors`, `smc` and `parts`.
+`herd temps` and the health check read the SMC temperatures, which takes 0.7 seconds; the app and the temperature job do not.
 
 Every scheduled temperature check performs these transitions:
 
@@ -385,7 +387,7 @@ does. Restarting other Macs is available only in the terminal.
 | `load` | Show the 1-minute load beside its usual range and the core count. Chart it over 24 hours. |
 | `memory` | Chart memory and swap usage over 24 hours |
 | `swap` | Chart hourly mean swap usage in GiB over 24 hours |
-| `thermal` | Chart die temperatures and chip power over 24 hours |
+| `thermal` | List each named temperature sensor with its change from 15 minutes and 1 hour before, and chart die temperatures and chip power over 24 hours |
 | `update` | Kickstart the independent update job unless it is running |
 | `update_log` | Latest run status/failures and summary, or a recent live log tail; stale RUNNING rows display as INTERRUPTED |
 | `outdated` | Refresh Homebrew metadata, then query Homebrew, mise, rustup and macOS for available updates; install nothing |
@@ -587,6 +589,8 @@ SQL NULL represents absent numeric measurements. The retained schema is:
 | Table | Fields |
 |---|---|
 | `health_checks` | `id`, `timestamp`, `thermal_pressure`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `cpu_power_mw`, `gpu_power_mw`, `combined_power_mw`, `e_cluster_freq_mhz`, `p_cluster_freq_mhz`, `e_cluster_idle_pct`, `p_cluster_idle_pct`, `cpu_user_pct`, `cpu_sys_pct`, `cpu_idle_pct`, `memory_total_gb`, `memory_free_pages`, `memory_active_pages`, `memory_compressed_pages`, `swap_used_mb`, `disk_smart_status`, `load_avg_1`, `load_avg_5`, `load_avg_15`, `cpu_cores`, `thermal_throttled`, `power_source`, `overall_status`, `issues`, `battery_pct`, `battery_minutes` |
+| `sensors` | `id`, `source`, `key` |
+| `sensor_readings` | `time`, `sensor`, `value` |
 | `health_daily` | `day`, `metric`, `state`, `samples`, `mean`, `p50`, `p90`, `p99` |
 | `temp_spikes` | `id`, `timestamp`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `streak`, `alerted` |
 | `update_runs` | `id`, `started_at`, `finished_at`, `duration_s`, `status`, `exit_code`, `ok_steps`, `failed_steps`, `upgraded`, `restarted`, `log_path` |
