@@ -173,6 +173,7 @@ from 0.5.0. Within two minutes, all of this must work for 12 seconds without a b
 - `herd version` prints the new version, and its jobs are loaded.
 - The bot keeps running and has read its messages from Telegram. Skipped when this Mac runs no
   bot. On a Mac that is a [client](#several-macs-in-one-chat), this does not test that connection.
+  If another Mac or program reads the same bot, the new version stays and the bot tells you.
 - The menu bar app is running, if it was before the update.
 
 If a check fails, the updater puts the previous version back, checks it the same way and says
@@ -271,7 +272,7 @@ make reboot                        # planned restart of this Mac that skips the 
 
 The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
 `bot`, `config check`, `config repair`, `credentials check`, `permissions`, `reboot`, `connect`,
-`command`, `install`, `uninstall`, and `version`. Run `herd help` for options.
+`attach-session`, `command`, `install`, `uninstall`, and `version`. Run `herd help` for options.
 Every Telegram command works in the terminal under the same name, with hyphens:
 `/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
 `--agent claude` or `--agent codex`, where Telegram has one command per agent, and
@@ -282,6 +283,10 @@ Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
 `herd-bot`, and `apple-temps` are aliases of the same executable.
 The old `scripts/*.sh` paths forward to it for existing installations.
 `make run ARGS="command help"` lists all local and Telegram commands.
+
+`herd attach-session --machine macmini.local` opens a tmux session on another Mac in
+this terminal and reconnects after sleep or network loss. See
+[Sessions on another Mac](#sessions-on-another-mac).
 
 `herd connect macmini.local` opens Screen Sharing to another Mac. It fills in the
 account saved by `herd reboot setup`; pass `user@host` to choose another.
@@ -1079,6 +1084,73 @@ sessions. You can still list and end existing sessions.
   running, the session gets that server's permissions instead.
 - `claude --worktree --tmux` isn't used because it tries to attach a
   terminal, which the bot (a launchd job) doesn't have.
+
+### Sessions on another Mac
+
+From a laptop, work in a session that runs on another Mac. The terminal connection
+comes back by itself after the laptop sleeps or changes network.
+
+```bash
+herd attach-session --machine studio                # choose a session on studio
+herd attach-session --machine admin@studio work-claude
+herd new-session --machine studio --agent claude ~/git/my-project fix-login
+```
+
+`--machine` takes what `ssh` takes: `host`, `user@host` or an alias from
+`~/.ssh/config`. There is no Telegram command for this.
+
+**Attach** needs only SSH and tmux on the other machine, so it also works with a Mac
+or a Linux host that does not have `herd`.
+
+- The name is the tmux session name. For a session that `herd` started, that is the
+  name plus the agent: `work-claude`.
+- Without a name, `herd` lists the sessions there and asks for one. Sessions that
+  `herd` started come first, then all other tmux sessions, each group by name.
+- A session that does not exist is an error. `attach-session` never creates one.
+- Other terminals attached to the same session stay attached.
+
+**Reconnect** starts when the connection drops:
+
+1. `herd` restores the terminal and prints
+   `Connection to studio lost. Retrying every 2 s. Ctrl-C to stop.`
+2. It tries again every 2 seconds, with no limit, until the machine answers or you
+   press Ctrl-C.
+3. When the machine answers, the session opens where you left it. The programs in it
+   never stopped, because tmux kept them running there.
+
+Detaching (`Ctrl-b d`) or ending the session ends the command. If the session is gone
+when the machine answers again, for example after a restart, `herd` says so and stops.
+
+**Start** uses the other Mac's own `herd` when it has one: its trusted folders,
+session limit, worktree setting and folder picker apply, as in `herd new-session`
+there. Then `herd` attaches to the new session.
+
+Without `herd` on the other machine, `herd` prints
+`herd is not installed on studio; starting a plain session.` and starts the agent in
+tmux itself. That path has limits:
+
+- The directory is required. The name defaults to the folder name.
+- There is no trust check, session limit or worktree. In a folder the agent does not
+  trust, it asks in the session, where you are attached to answer.
+- Claude runs with `--name` and `--rc`, so the Claude app shows it.
+- Codex runs as `codex -C <folder>`, without the Remote Control check, so the Codex
+  app may not show it.
+
+Limits of all three commands:
+
+- **Keys only.** `herd` runs `ssh` with `BatchMode=yes`, so it never shows a password
+  or host-key prompt, on the first connection or on a retry. Run `ssh <host>` once
+  to accept the host key, and use a key that needs no passphrase prompt (an agent or
+  the keychain).
+- **First connection.** A host that does not answer at the start is an error, so a
+  mistyped name does not retry forever. Retries begin only after the host answered once.
+- **Delay.** SSH needs about 10 seconds to notice a dead connection after the laptop
+  wakes.
+- **Path.** The remote commands run in the account's login shell (`$SHELL -lc`), so
+  Homebrew's `tmux` is found when your shell profile sets the path.
+- **Names.** A session name or folder with a quote or a backslash is refused.
+- **`~`.** Your own shell expands `~/git/x` to this Mac's home folder before `herd`
+  sees it. Quote it (`'~/git/x'`) to mean the other machine's home.
 
 Session, folder and restart pickers show eight choices per page, with Previous/Next
 buttons when needed. `/kill_session claude/name` or `/kill_session codex/name`

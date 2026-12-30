@@ -304,6 +304,8 @@ actor BotLoop {
     let offsetFile: URL
     var offset: Int64
     private var connected = false
+    private var conflictStart: Date?
+    private var reportedConflict = false
     let handler: (ParsedCommand, Messaging) async throws -> BotReply
     let power: PowerEvents?
     let stopping: () -> Bool
@@ -393,17 +395,36 @@ actor BotLoop {
             if let note { try await asked.send(note) }
         }
     }
+    /// The updater waits for this before it accepts a new version.
+    private func recordConnection() throws {
+        guard !connected else { return }
+        try atomicWrite("\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n",
+                        to: offsetFile.deletingLastPathComponent().appendingPathComponent("bot_ready"))
+        connected = true
+    }
+    /// Says once that something else reads this bot. A restart causes a short conflict with the bot's own last poll.
+    private func reportConflict() async {
+        let start = conflictStart ?? now()
+        conflictStart = start
+        guard !reportedConflict, now().timeIntervalSince(start) >= 60 else { return }
+        do {
+            try await transport.send("\(power?.machineName ?? "This Mac") may miss commands: another Mac or program reads the same bot. Only one may. If it is a Mac, set telegram.role to gateway on one Mac and to client on the others, then run herd install on each.")
+            reportedConflict = true
+        } catch { log("Cannot report the Telegram conflict: \(error)") }
+    }
     func poll() async throws {
         // A revoked token can prevent the next batch from ever arriving.
         await reloadIfRequested()
         await power?.announceStart(home(transport))
-        let updates = try await transport.poll(offset: offset)
-        if !connected {
-            // The updater waits for this before it accepts a new version.
-            try atomicWrite("\(ProcessInfo.processInfo.processIdentifier) \(Application.version)\n",
-                            to: offsetFile.deletingLastPathComponent().appendingPathComponent("bot_ready"))
-            connected = true
+        let updates: [BotUpdate]
+        do { updates = try await transport.poll(offset: offset) } catch let error as Telegram.Rejection where error.status == 409 {
+            // Telegram accepted the token, and an older version would meet the same conflict.
+            try recordConnection()
+            await reportConflict()
+            throw error
         }
+        conflictStart = nil
+        try recordConnection()
         try await process(updates)
         let time = now()
         if lastPoll.map({ time.timeIntervalSince($0) >= 60 }) ?? true {

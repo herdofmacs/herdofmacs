@@ -22,7 +22,8 @@ public enum Application {
         ("reboot", "[--machine name] [--password-secret reference] [--dry-run]", "Reboot another Mac past FileVault once;\nasks which if not given"),
         ("reboot setup", "user@host [--password-secret [reference]] [--dry-run]", "Deploy a restricted restart key over normal\nSSH; asks for an optional password to store,\nor reads stdin"),
         ("connect", "[user@]host", "Open Screen Sharing to another Mac"),
-        ("new-session", "--agent claude|codex [directory] [name]", "Start an agent session to control from its\nmobile app; asks which trusted folder if no\ndirectory is given"),
+        ("new-session", "--agent claude|codex [directory] [name] [--machine [user@]host]", "Start an agent session to control from its\nmobile app; asks which trusted folder if no\ndirectory is given. With --machine, start it\non that Mac over SSH and attach to it"),
+        ("attach-session", "--machine [user@]host [name]", "Open a tmux session on another Mac over SSH\nand reconnect after sleep or network loss;\nasks which session if no name is given"),
         ("list-sessions", "", "List running Claude and Codex sessions"),
         ("kill-session", "[name]", "End an agent session"),
         ("list-directories", "", "List the trusted folders Telegram can start\na session in"),
@@ -77,11 +78,17 @@ public enum Application {
     static func skipsNotifications(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         args.contains("--no-notify") || environment["SKIP_TELEGRAM"] == "1"
     }
+    /// Takes `--machine <host>` out of the arguments.
+    static func machine(_ args: inout [String]) -> String? {
+        guard let flag = args.firstIndex(of: "--machine"), flag + 1 < args.count else { return nil }
+        defer { args.removeSubrange(flag...flag + 1) }
+        return args[flag + 1]
+    }
     static func newSession(_ args: [String]) throws -> (agent: String, directory: String?, name: String?) {
         let flag = args.firstIndex(of: "--agent") ?? args.endIndex
         let rest = Array(args[..<flag] + args.dropFirst(flag + 2))
         guard flag + 1 < args.count, Sessions.agents.contains(args[flag + 1]), rest.count <= 2, !rest.contains(where: { $0.hasPrefix("-") }) else {
-            throw VitalsError("Usage: herd new-session --agent \(Sessions.agents.joined(separator: "|")) [directory] [name]")
+            throw VitalsError("Usage: herd new-session --agent \(Sessions.agents.joined(separator: "|")) [directory] [name] [--machine [user@]host]")
         }
         return (args[flag + 1], rest.first, rest.dropFirst().first)
     }
@@ -113,7 +120,7 @@ public enum Application {
         let allowed: [String: Set<String>] = ["temps": [], "compact": [], "healthcheck": ["--no-notify"], "tempwatch": ["--no-notify"],
             "update": ["--dry-run", "--no-notify", "--app"], "bot": ["--print-commands"], "credentials": ["check"],
             "install": ["--dry-run", "--from-update"], "uninstall": ["--dry-run"], "config": ["check", "repair"], "permissions": ["--probe"]]
-        if !["command", "reboot", "connect", "new-session"].contains(command) {
+        if !["command", "reboot", "connect", "new-session", "attach-session"].contains(command) {
             guard let flags = allowed[command], args.allSatisfy({ flags.contains($0) }) else { throw VitalsError("Unknown command or option. Run herd help.") }
         }
         if command == "bot" && args.contains("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
@@ -148,6 +155,17 @@ public enum Application {
             if let warning = try Settings.load(paths).marketplaceWarning { throw VitalsError(warning) }
             print("Configuration is valid and permits marketplace updates.")
             return 0
+        }
+        // Another machine's sessions follow its settings, not this Mac's.
+        if command == "attach-session" || (command == "new-session" && args.contains("--machine")) {
+            let host = machine(&args), remote = RemoteSessions(runner: ProcessRunner())
+            if command == "new-session" {
+                let request = try newSession(args)
+                guard let host else { throw VitalsError("Usage: herd new-session --agent \(Sessions.agents.joined(separator: "|")) [directory] [name] [--machine [user@]host]") }
+                return try remote.attach(host: host, name: remote.start(host: host, agent: request.agent, directory: request.directory, name: request.name))
+            }
+            guard let host, args.count <= 1, !args.contains(where: { $0.hasPrefix("-") }) else { throw VitalsError("Usage: herd attach-session --machine [user@]host [name]") }
+            return try remote.attach(host: host, name: args.first)
         }
         let settings = try Settings.load(paths)
         if command == "connect" {
