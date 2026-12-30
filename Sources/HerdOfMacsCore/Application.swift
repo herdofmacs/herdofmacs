@@ -5,7 +5,7 @@ public enum Application {
     /// The release in HerdOfMacs.app, `git describe` in a checkout.
     public static let version = "herd " + String(cString: mv_version())
     static let commands: [(name: String, arguments: String, text: String)] = [
-        ("temps", "", "Read Apple Silicon die temperatures as JSON"),
+        ("temps", "", "Read all Apple Silicon temperatures as JSON"),
         ("healthcheck", "[--no-notify]", "Collect metrics, store a check, send alerts"),
         ("compact", "", "Summarize whole days older than a week"),
         ("status | detail | history", "[N]", "Read health reports"),
@@ -119,7 +119,7 @@ public enum Application {
         if command == "bot" && args.contains("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
         if command == "temps" {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            print(String(decoding: try encoder.encode(TemperatureSample.read()), as: UTF8.self)); return 0
+            print(String(decoding: try encoder.encode(TemperatureSample.read(everything: true)), as: UTF8.self)); return 0
         }
         if command == "permissions" && args == ["--probe"] { print(AppManagement.probe().rawValue); return 0 }
         let paths = try Paths()

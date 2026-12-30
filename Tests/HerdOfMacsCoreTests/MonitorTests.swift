@@ -33,6 +33,19 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(minutes.map { $0.values[.received]?.mean }, [2, 4])
         XCTAssertEqual(minutes.map { $0.values[.sent]?.mean }, [nil, 5])
     }
+    func testAddsInsideCaseTemperatureToAnOlderDatabase() throws {
+        do {
+            let database = try Database(paths.database)
+            for name in ["inside_case_mean", "inside_case_peak"] { try database.query("ALTER TABLE metric_minutes DROP COLUMN \(name)") }
+            try database.query("ALTER TABLE health_checks DROP COLUMN inside_case_temp")
+        }
+        let database = try Database(paths.database)
+        try database.insert(MetricMinute(start: now, samples: [[.insideCase: 41]]))
+        XCTAssertEqual(try database.minutes(since: .distantPast).first?.values[.insideCase]?.mean, 41)
+        try database.insertHealth(["timestamp": .text(stamp(now)), "cpu_die_temp_avg": .number(50), "inside_case_temp": .number(41.9)])
+        let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
+        XCTAssertTrue(try dispatcher.healthReply(ParsedCommand("/thermal"), now: now).plain.contains("Case °C (approx.) · 41 to 41"))
+    }
     func testCompactKeepsSevenDaysOfMinutes() throws {
         let database = try Database(paths.database)
         for days in [6.9, 7.1] { try database.insert(MetricMinute(start: now.addingTimeInterval(-days * 86400), samples: [[.cpu: 1]])) }

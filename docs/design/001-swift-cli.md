@@ -280,7 +280,7 @@ two minutes old, they collect a live snapshot without writing a row.
 
 | Area | Source and recorded/displayed information | Grading |
 |---|---|---|
-| CPU die temperature | Shared IOKit reader; average and maximum in °C | Maximum ≥85°C warns; ≥95°C is critical; unavailable sensors warn |
+| Chip temperature | Shared IOKit reader; average and maximum in °C, and the SMC sensor `Ta0p` inside the case | Average ≥85°C warns; maximum ≥95°C is critical; unavailable sensors warn |
 | Thermal pressure | `sudo -n /usr/bin/powermetrics --samplers thermal,cpu_power,gpu_power -n 1 -i 1000` | Nominal is normal; moderate warns; heavy/critical/trapping/sleeping are critical; unknown pressure warns |
 | Power and clusters | powermetrics CPU/GPU/combined mW, mean per-core idle percentages and active-time-weighted MHz by cluster. Cluster totals supply missing per-core data. | No separate power threshold |
 | Fan information | Raw powermetrics report, including fan/RPM lines when provided | No independent numeric fan table or threshold |
@@ -332,7 +332,8 @@ product names and temperature events, and ignores non-finite values and values
 outside the open interval 0–150°C. Sensor names containing `tdie` supply the die
 average and maximum. Values are rounded to two decimals; absence of die samples
 is an error instead of a zero-temperature success. The reader's output is Codable
-JSON with `cpu_die_avg`, `cpu_die_max`, and `sensors`.
+JSON with `cpu_die_avg`, `cpu_die_max`, `sensors`, `smc` and, where the Mac has it, `inside_case`.
+Only `herd temps` reads all SMC temperatures; the jobs and the app read `Ta0p` alone.
 
 Every scheduled temperature check performs these transitions:
 
@@ -586,7 +587,7 @@ SQL NULL represents absent numeric measurements. The retained schema is:
 
 | Table | Fields |
 |---|---|
-| `health_checks` | `id`, `timestamp`, `thermal_pressure`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `cpu_power_mw`, `gpu_power_mw`, `combined_power_mw`, `e_cluster_freq_mhz`, `p_cluster_freq_mhz`, `e_cluster_idle_pct`, `p_cluster_idle_pct`, `cpu_user_pct`, `cpu_sys_pct`, `cpu_idle_pct`, `memory_total_gb`, `memory_free_pages`, `memory_active_pages`, `memory_compressed_pages`, `swap_used_mb`, `disk_smart_status`, `load_avg_1`, `load_avg_5`, `load_avg_15`, `cpu_cores`, `thermal_throttled`, `power_source`, `overall_status`, `issues`, `battery_pct`, `battery_minutes` |
+| `health_checks` | `id`, `timestamp`, `thermal_pressure`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `cpu_power_mw`, `gpu_power_mw`, `combined_power_mw`, `e_cluster_freq_mhz`, `p_cluster_freq_mhz`, `e_cluster_idle_pct`, `p_cluster_idle_pct`, `cpu_user_pct`, `cpu_sys_pct`, `cpu_idle_pct`, `memory_total_gb`, `memory_free_pages`, `memory_active_pages`, `memory_compressed_pages`, `swap_used_mb`, `disk_smart_status`, `load_avg_1`, `load_avg_5`, `load_avg_15`, `cpu_cores`, `thermal_throttled`, `power_source`, `overall_status`, `issues`, `battery_pct`, `battery_minutes`, `inside_case_temp` |
 | `health_daily` | `day`, `metric`, `state`, `samples`, `mean`, `p50`, `p90`, `p99` |
 | `temp_spikes` | `id`, `timestamp`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `streak`, `alerted` |
 | `update_runs` | `id`, `started_at`, `finished_at`, `duration_s`, `status`, `exit_code`, `ok_steps`, `failed_steps`, `upgraded`, `restarted`, `log_path` |

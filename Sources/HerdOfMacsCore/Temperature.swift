@@ -1,3 +1,4 @@
+import CProcess
 import Foundation
 #if os(macOS)
 import IOKit
@@ -10,17 +11,26 @@ import IOKit
 #endif
 
 struct TemperatureSample: Codable, Equatable {
+    // The "tdie" sensors sit on the chip but not in the CPU cores, which the SMC shows about 25 °C hotter under load.
     let cpu_die_avg: Double
     let cpu_die_max: Double
+    /// Slow to rise and fall, like the air inside the case. Apple does not document it, and some Macs lack it.
+    let inside_case: Double?
     let sensors: [String: Double]
-    init(sensors: [String: Double]) throws {
-        self.sensors = sensors.filter { $0.value.isFinite && $0.value > 0 && $0.value < 150 }
+    let smc: [String: Double]
+    static let insideCaseKey = "Ta0p"
+    init(sensors: [String: Double], smc: [String: Double] = [:]) throws {
+        func valid(_ readings: [String: Double]) -> [String: Double] { readings.filter { $0.value.isFinite && $0.value > 0 && $0.value < 150 } }
+        self.sensors = valid(sensors)
+        self.smc = valid(smc)
+        inside_case = self.smc[Self.insideCaseKey]
         let die = self.sensors.filter { $0.key.contains("tdie") }.map(\.value)
         guard !die.isEmpty else { throw VitalsError("No Apple Silicon die-temperature sensors available") }
         cpu_die_avg = (die.reduce(0, +) / Double(die.count) * 100).rounded() / 100
         cpu_die_max = ((die.max() ?? 0) * 100).rounded() / 100
     }
-    static func read() throws -> TemperatureSample {
+    /// `everything` adds all SMC temperatures; otherwise only the one inside the case is read.
+    static func read(everything: Bool = false) throws -> TemperatureSample {
         #if os(macOS) && arch(arm64)
         guard let client = createClient(kCFAllocatorDefault)?.takeRetainedValue() else { throw VitalsError("Cannot open IOKit temperature service") }
         setMatching(client, ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5] as CFDictionary)
@@ -32,7 +42,12 @@ struct TemperatureSample: Codable, Equatable {
             let value = floatValue(event, 15 << 16)
             if value.isFinite && value > 0 && value < 150 { sensors[product] = (value * 100).rounded() / 100 }
         }
-        return try TemperatureSample(sensors: sensors)
+        var readings = [mv_smc_reading](repeating: mv_smc_reading(), count: everything ? 1024 : 1)
+        let count = Int(mv_smc_temperatures(everything ? nil : insideCaseKey, &readings, readings.count))
+        let smc = readings.prefix(count).map { reading in
+            (withUnsafeBytes(of: reading.key) { String(decoding: $0.prefix(4), as: UTF8.self) }, (reading.value * 100).rounded() / 100)
+        }
+        return try TemperatureSample(sensors: sensors, smc: Dictionary(smc) { first, _ in first })
         #else
         throw VitalsError("Temperature sensors require an Apple Silicon Mac")
         #endif

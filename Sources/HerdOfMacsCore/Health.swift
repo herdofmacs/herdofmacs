@@ -21,7 +21,7 @@ struct HealthReport {
 struct HealthCollector {
     let runner: Running
     let settings: Settings
-    var sensor: () throws -> TemperatureSample = TemperatureSample.read
+    var sensor: () throws -> TemperatureSample = { try TemperatureSample.read() }
     /// Home directory for the Telegram key expiry check; nil skips it.
     var home: URL? = nil
     /// Why the Telegram secrets cannot be read, or nil when they can. Only the health job sets it.
@@ -92,10 +92,16 @@ struct HealthCollector {
             let sample = try sensor()
             report.values["cpu_die_temp_avg"] = .number(sample.cpu_die_avg)
             report.values["cpu_die_temp_max"] = .number(sample.cpu_die_max)
-            report.sections.append("CPU die: avg \(number(sample.cpu_die_avg))°C / max \(number(sample.cpu_die_max))°C")
-            let issue = "CPU temperature · \(whole(sample.cpu_die_max)) °C · normal: below 85, critical from 95"
-            if sample.cpu_die_max >= 95 { report.critical.append(issue) } else if sample.cpu_die_max >= 85 { report.warnings.append(issue) }
-        } catch { unavailable("CPU temperature") }
+            report.values["inside_case_temp"] = sample.inside_case.map(SQLValue.number) ?? .null
+            report.sections.append("Chip: average \(number(sample.cpu_die_avg))°C / hottest sensor \(number(sample.cpu_die_max))°C"
+                + (sample.inside_case.map { "\nInside case (approx.): \(number($0))°C" } ?? ""))
+            // The hottest sensor passes 85 °C under ordinary load, so only the average warns there.
+            if sample.cpu_die_max >= 95 {
+                report.critical.append("Chip temperature · \(whole(sample.cpu_die_max)) °C · normal: below 95")
+            } else if sample.cpu_die_avg >= 85 {
+                report.warnings.append("Chip average temperature · \(whole(sample.cpu_die_avg)) °C · normal: below 85")
+            }
+        } catch { unavailable("Chip temperature") }
 
         let power = command("Thermal pressure", "sudo", ["-n", "/usr/bin/powermetrics", "--samplers", "thermal,cpu_power,gpu_power", "-n", "1", "-i", "1000"])
         let pressure = capture(#"pressure level\s*:\s*(\w+)"#, in: power)?.lowercased()

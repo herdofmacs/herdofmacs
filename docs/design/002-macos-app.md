@@ -114,7 +114,7 @@ license.
 - The app is a menu bar item (`LSUIElement`), so it has no Dock icon and does not
   appear in the app switcher. It opens at login.
 - Clicking the item opens a small window: CPU, memory, temperature and network
-  for the last 60 minutes, then disk space, last update and bot status.
+  for the last 60 minutes, then the temperature inside the case, disk space, last update and bot status.
 - The item is a single-colour apple that follows the light or dark menu bar. Its
   face shows four states: all good, update ready (blue dot), trouble (red dot) and
   jobs stopped (asleep).

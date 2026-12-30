@@ -255,7 +255,7 @@ again replaces the old key line and sudoers file on the target.
 make build                         # release binary: bin/herd
 make test                          # unit/integration tests, no real services (XCTest: needs Xcode)
 make ci                            # lint, tests, release build and offline smoke checks
-make temps                         # JSON temperatures on Apple Silicon
+make temps                         # all temperatures as JSON on Apple Silicon
 make healthcheck ARGS=--no-notify  # collect and save without Telegram alerts or ntfy pushes
 make tempwatch ARGS=--no-notify
 make update ARGS="--dry-run --no-notify"
@@ -566,7 +566,7 @@ Anyone who knows the topic can read it and send to it. Pick a long random
 name, treat it like a password and do not commit it.
 
 Each message body is one line of JSON: the reading time in epoch seconds, the
-hottest CPU die sensor in °C and the busy CPU percentage. A value that is not
+hottest `tdie` chip sensor in °C and the busy CPU percentage. A value that is not
 available is `null`.
 
 ```json
@@ -906,7 +906,7 @@ Each problem gets one line with its value, how long it has lasted and the normal
 
 | Check | 🟠 Degraded | 🔴 Critical |
 |---|---|---|
-| CPU temperature | From 85 °C | From 95 °C |
+| Chip temperature | Average from 85 °C | Hottest sensor from 95 °C |
 | Thermal pressure | Moderate | Heavy or worse |
 | CPU | At least 90% busy while the 15-minute load is at or above the core count | Never |
 | Swap | From `swap.degraded_gib` (16) | From `swap.critical_gib` (32), or from `degraded_gib` when the disk is too full to hold `critical_gib` |
@@ -934,6 +934,13 @@ work. `/load` and `herd load` show the time of the latest stored check.
 
 `/detail` shows the current reading, the mean of the last hour, and the
 nearest-rank p50, p90 and p99 of the last 24 hours.
+**Chip temperature** is the hottest of the chip's `tdie` sensors. 85 to 90 °C is common under load
+while the outside of the Mac stays cool. The CPU cores are hotter still: about 25 °C more under
+load on a Mac mini M4. **Inside case (approx.)** is the SMC sensor `Ta0p`. It rises and falls
+slowly, like the air in the case, but Apple does not document it. Macs without it do not show it.
+`herd temps` prints every sensor, with the SMC ones under `smc` by their raw names. Some of those
+are not real temperatures, such as a constant 6.2.
+
 Reports round temperatures down to whole degrees Celsius after calculating
 statistics. Core counts and total RAM use whole numbers.
 
@@ -1056,7 +1063,7 @@ The health check warns when fewer than 30 days remain.
 | `Package.swift`, `Package.resolved` | Swift package and pinned YAML dependency |
 | `Sources/HerdOfMacsCore/` | Native jobs, bot, sessions, config, SQLite, HTTP and installation |
 | `Sources/herd/` | CLI executable entry point |
-| `Sources/CProcess/` | Small POSIX process-group/timeout adapter |
+| `Sources/CProcess/` | Small C adapter for process groups, timeouts, power events and SMC temperatures |
 | `Tests/HerdOfMacsCoreTests/` | Isolated tests with temporary state and fake external tools/HTTP |
 | `Makefile`, `install.sh` | Build/run targets and installation bootstrap |
 | `Sources/HerdOfMacs/`, `app/` | Menu bar app, its icons and `Info.plist`, and the Homebrew cask template |

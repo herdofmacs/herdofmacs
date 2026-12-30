@@ -28,8 +28,9 @@ private struct Metric {
     static let free = Metric("Free GiB", "memory_free_pages", convert: gibibytes)
     static let compressed = Metric("Compressed GiB", "memory_compressed_pages", convert: gibibytes)
     static let swap = Metric("Swap GiB", "swap_used_mb", convert: { $0 / 1024 })
-    static let temperature = Metric("Die °C", "cpu_die_temp_avg", format: whole)
-    static let peak = Metric("Hottest °C", "cpu_die_temp_max", format: whole)
+    static let temperature = Metric("Chip avg °C", "cpu_die_temp_avg", format: whole)
+    static let peak = Metric("Chip hottest °C", "cpu_die_temp_max", format: whole)
+    static let insideCase = Metric("Case °C (approx.)", "inside_case_temp", format: whole)
     static let power = Metric("Chip W", "combined_power_mw", convert: { $0 / 1000 })
     static func summary(_ row: Reading) -> [Metric] { [.load(row), .cpu, .temperature, .power] }
 
@@ -100,6 +101,8 @@ private struct HealthReports {
     var name: String { settings.machineName }
     var latest: Reading { day.first ?? [:] }
     var readings: Readings { Readings(day) }
+    /// Some Macs have no sensor inside the case.
+    var temperatures: [Metric] { [.temperature, .peak] + (day.contains { Metric.insideCase.value($0) != nil } ? [.insideCase] : []) }
 
     func health(_ row: Reading) -> String {
         switch row["overall_status"]?.string {
@@ -199,7 +202,7 @@ private struct HealthReports {
         return [
             .paragraph("p50, p90 and p99 cover the last 24h"),
             .heading("🌡 Temperature"),
-            statistics([.temperature, .peak]),
+            statistics(temperatures),
             labeled("Throttled", throttled),
             labeled("CPU", "\(cores(row)) cores"),
             statistics([.load(row), .cpu, Metric("User %", "cpu_user_pct"), Metric("System %", "cpu_sys_pct")]),
@@ -235,7 +238,7 @@ private struct HealthReports {
         case "load": metrics = [.load(latest)]
         case "memory": metrics = [.active, .free, .compressed, .swap]
         case "swap": metrics = [.swap]
-        default: metrics = [.temperature, .peak, .power]
+        default: metrics = temperatures + [.power]
         }
         var hours = Array(repeating: [Reading](), count: 24)
         for row in day {

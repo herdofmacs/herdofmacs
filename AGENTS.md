@@ -31,8 +31,8 @@ shell files only bootstrap builds or forward old entry points.
   agent, and Telegram has one `/new_session_<agent>` per entry in
   `Sessions.agents`. Offer inline buttons for every value a Telegram user must
   choose.
-- `Sources/CProcess` is a small POSIX adapter for process groups and timeout
-  cleanup; keep application logic in Swift. Do not add shell pipelines.
+- `Sources/CProcess` is a small C adapter for process groups, timeout cleanup, power
+  events and SMC temperatures; keep application logic in Swift. Do not add shell pipelines.
 
 ## GitHub Actions runner guidance
 
