@@ -8,6 +8,11 @@ telegram:
   # false runs the other jobs without Telegram: no bot, no secrets needed, and
   # alerts go to the job logs. Re-run install.sh after changing it.
   enabled: true
+  # Where this Mac's commands come from: telegram, main-mac (another Mac passes
+  # them on over Tailscale) or none (alerts only). Re-run herd install after changing it.
+  # commands: telegram
+  # On the one Mac that reads the bot: let your other Macs connect to it.
+  # other_macs: false
   token_secret: herdofmacs::TELEGRAM_TOKEN
   chat_id_secret: herdofmacs::TELEGRAM_CHAT_ID
   # Explicit paths keep terminal and launchd lookups consistent.

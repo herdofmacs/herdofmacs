@@ -133,7 +133,7 @@ struct Installer {
                 print("Preserve running update job; re-run install after it finishes if its plist changed")
                 continue
             }
-            if job == "bot" && !settings.telegramEnabled {
+            if job == "bot" && !settings.runsBot {
                 if loaded { try action("Stop \(label)") { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) } }
                 if fm.fileExists(atPath: destination.path) { try action("Remove \(destination.path)") { try fm.removeItem(at: destination) } }
                 continue

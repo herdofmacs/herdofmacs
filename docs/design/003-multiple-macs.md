@@ -1,8 +1,8 @@
 # 003: One Telegram chat for several Macs
 
-- **Status:** Option B chosen. Option A stays as a later option. The details below await approval.
+- **Status:** Approved. Option B is implemented. Option A stays as a later option.
 - **Date:** 2026-12-30
-- **Related:** [design 001](001-swift-cli.md), [issue 5](https://github.com/herdofmacs/herdofmacs/issues/5)
+- **Related:** [design 001](001-swift-cli.md), [issue 12](https://github.com/herdofmacs/herdofmacs/issues/12), [issue 5](https://github.com/herdofmacs/herdofmacs/issues/5)
 
 ## Goal
 
@@ -47,6 +47,7 @@ says where its commands come from:
 telegram:
   enabled: true
   commands: telegram   # telegram (default), main-mac (option B) or none
+  other_macs: true     # on the main Mac: accept the others. Off by default
 ```
 
 | Value | This Mac |
@@ -68,8 +69,8 @@ dispatcher and the commands stay the same for every source.
 
 ### Who may send commands
 
-The sender must be the owner, and the chat must be the configured one. Today only the chat is
-checked. Messages that do not start with `/` stay ignored.
+The chat must be the configured one, and with several Macs it must be a private chat. Only the owner
+can write there, so the sender needs no separate check. Messages that do not start with `/` stay ignored.
 
 ### Commands expire after 1 hour
 
@@ -145,10 +146,10 @@ Macs that both believe they are the main one would take each other's messages.
 
 1. A Mac reads `tailscale status --json` and keeps the online Macs that belong to the same user.
 2. It asks each one on the herd port, 47600 by default: "are you the main Mac?"
-3. It saves the Tailscale ID of the one that says yes, and uses only that Mac from then on.
+3. It uses the one that says yes, and asks again whenever the connection ends.
 4. If two say yes, it uses neither and reports both names.
 
-Moving the main role: change the setting on both Macs, then run `herd find-main` on the others.
+Moving the main role: change the setting on both Macs. The others find the new one by themselves.
 
 ### Trust
 
@@ -173,7 +174,7 @@ that they have the key, and every message is encrypted and protected from change
 - The main Mac listens only on its Tailscale address, never on Wi-Fi or `localhost`.
 - For each connection it runs `tailscale whois` on the caller's address and port. The caller must
   belong to the same Tailscale user. Tagged servers and other people's devices are refused.
-- The other Mac checks that the main Mac has the saved Tailscale ID.
+- The other Mac connects only to online Macs of the same Tailscale user.
 - A new Mac is not trusted yet. The main chat shows "studio wants to join" with **Allow** and
   **Refuse**. Until then it receives nothing.
 - Only the commands in `BotCommand.all` can be sent, and the receiving Mac validates them again.
@@ -281,12 +282,14 @@ Tested on 2026-12-30 on one Mac with Tailscale 1.106.5:
   were refused before the listener received anything. Both ends were on one Mac.
 - `tailscale status` and `tailscale whois` agree on the ID and user of a second Mac.
 
-Still to test:
+- In a private chat with topics, a message sent without a topic goes to the main chat. A deleted topic
+  gives the error "message thread not found". The bot can turn topics on itself.
+- A launchd job reopened Tailscale after its app was ended. `tailscale up` with only `--timeout`
+  failed, because this Mac has other settings, so `herd` uses no options.
+
+Still to test, in [issue 13](https://github.com/herdofmacs/herdofmacs/issues/13):
 
 - B: a connection between two Macs, made from the launchd job, and any firewall prompt.
-- B: where Telegram puts a message sent without a topic in a private chat that has topics. This is not documented.
-- B: that `herd` can reopen Tailscale and run `tailscale up` from the launchd job. Trying it cuts the
-  connection, so it needs someone at the Mac.
 - A: several bots in one group, and private messages between bots.
 - Both: that `pmset -g systemstate` leaves out `Graphics` when a closed laptop wakes briefly.
 

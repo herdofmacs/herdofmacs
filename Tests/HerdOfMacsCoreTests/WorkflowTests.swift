@@ -385,8 +385,8 @@ final class BotTests: TemporaryTest {
         XCTAssertEqual(offset, 2)
     }
     func testMenuMatchesREADMEAndDispatchTable() throws {
-        XCTAssertEqual(BotCommand.all.count, 17)
-        XCTAssertEqual(Set(BotCommand.all.map(\.name)).count, 17)
+        XCTAssertEqual(BotCommand.all.count, 19)
+        XCTAssertEqual(Set(BotCommand.all.map(\.name)).count, 19)
         let readme = try String(contentsOf: repository.appendingPathComponent("README.md"))
         for command in BotCommand.all { XCTAssertTrue(readme.contains(command.menu), command.menu) }
     }

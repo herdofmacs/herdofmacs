@@ -20,13 +20,20 @@ struct ConsoleMessenger: Messaging {
 final class Telegram: Messaging {
     struct Rejection: Error, CustomStringConvertible {
         let status: Int
+        var topicMissing = false
         var description: String { "Telegram rejected the request (HTTP \(status))" }
     }
     let credentials: Credentials
     let session: URLSession
+    /// The topic that messages go to; nil is the main chat.
+    var topic: () -> Int64? = { nil }
+    var topicLost: (Int64) -> Void = { _ in }
     /// Where jobs send notifications: their log when Telegram is off.
     static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
-        settings.telegramEnabled ? Telegram(try Credentials.load(paths, settings: settings)) : ConsoleMessenger(tag: "Telegram is off")
+        guard settings.telegramEnabled else { return ConsoleMessenger(tag: "Telegram is off") }
+        let telegram = Telegram(try Credentials.load(paths, settings: settings))
+        if settings.commandSource == .mainMac { TopicFile(paths).attach(to: telegram) }
+        return telegram
     }
     init(_ credentials: Credentials, session: URLSession = URLSession(configuration: .ephemeral)) { self.credentials = credentials; self.session = session }
     static func reloaded(_ paths: Paths, botID: String, session: URLSession,
@@ -60,6 +67,18 @@ final class Telegram: Messaging {
         if !current.isEmpty { chunks.append(current) }
         return chunks
     }
+    /// Sends to this Mac's topic, or to the main chat when the topic was deleted.
+    func deliver(_ method: String, _ fields: [String: Any], silent: Bool = false, timeout: Double = 40) async throws {
+        var fields = fields
+        fields["chat_id"] = credentials.chatID
+        if silent { fields["disable_notification"] = true }
+        guard let topic = topic() else { _ = try await request(method, fields: fields, timeout: timeout); return }
+        do { _ = try await request(method, fields: fields.merging(["message_thread_id": topic]) { $1 }, timeout: timeout) }
+        catch let error as Rejection where error.topicMissing {
+            topicLost(topic)
+            _ = try await request(method, fields: fields, timeout: timeout)
+        }
+    }
     func request(_ method: String, fields: [String: Any], timeout: Double = 40) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: "https://api.telegram.org/bot\(credentials.token)/\(method)")!)
         request.httpMethod = "POST"; request.timeoutInterval = timeout
@@ -74,21 +93,31 @@ final class Telegram: Messaging {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], json["ok"] as? Bool == true else {
             // Do not print the URL/token, response body, or request headers.
-            throw Rejection(status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+            let reason = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["description"] as? String
+            throw Rejection(status: (response as? HTTPURLResponse)?.statusCode ?? 0, topicMissing: reason?.contains("message thread not found") == true)
         }
         return json
     }
-    func send(_ text: String) async throws {
+    func send(_ text: String) async throws { try await send(text, silent: false) }
+    func send(_ text: String, silent: Bool) async throws {
         for chunk in Self.chunks(text) {
             // Plain text avoids Markdown rejection of dynamic names, logs and URLs.
-            _ = try await request("sendMessage", fields: ["chat_id": credentials.chatID, "text": chunk])
+            try await deliver("sendMessage", ["text": chunk], silent: silent)
         }
     }
     func document(_ file: URL, caption: String) async throws {
+        let topic = topic()
+        do { try await upload(file, caption: caption, topic: topic) }
+        catch let error as Rejection where error.topicMissing {
+            topic.map(topicLost)
+            try await upload(file, caption: caption, topic: nil)
+        }
+    }
+    private func upload(_ file: URL, caption: String, topic: Int64?) async throws {
         let boundary = "herd-" + UUID().uuidString
         var body = Data()
         func append(_ text: String) { body.append(Data(text.utf8)) }
-        for (name, value) in [("chat_id", credentials.chatID), ("caption", String(caption.prefix(900)))] {
+        for (name, value) in [("chat_id", credentials.chatID), ("caption", String(caption.prefix(900)))] + (topic.map { [("message_thread_id", "\($0)")] } ?? []) {
             append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
         }
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"document\"; filename=\"update.log\"\r\nContent-Type: text/plain\r\n\r\n")

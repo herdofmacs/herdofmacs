@@ -22,6 +22,8 @@ struct BotCommand {
     Agent sessions|list_sessions||List running Claude and Codex sessions
     Agent sessions|kill_session|[name]|End a Claude or Codex session; with no name, pick one
     Agent sessions|list_directories||Trusted folders in ~/git you can start a session in
+    Machines|list_machines||Your Macs and when each was last connected
+    Machines|remove_machine||Pick a Mac to remove from this chat
     Help|help||List all commands
     """.split(separator: "\n").map {
         let fields = $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
@@ -75,6 +77,7 @@ struct CommandDispatcher {
     /// and validation as typed commands. Page numbers are one-based.
     func reply(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> BotReply {
         if BotCommand.healthNames.contains(command.name) { return try healthReply(command) }
+        if Machines.commands.contains(command.name) { return try machinesReply(command) }
         guard ["new_session_claude", "new_session_codex", "kill_session"].contains(command.name),
               command.arguments.isEmpty || command.arguments.first == "--page" else {
             return BotReply(text: try await dispatch(command, ack: ack))
@@ -205,6 +208,8 @@ struct BotUpdate: Decodable {
         struct Chat: Decodable { let id: Int64 }
         let chat: Chat
         let text: String?
+        var date: Double? = nil
+        var message_thread_id: Int64? = nil
     }
     /// A tapped inline button. `message` is the bot message carrying it.
     struct CallbackQuery: Decodable {
@@ -223,7 +228,10 @@ protocol BotTransport: Messaging {
     func typing() async throws
     /// Stops the tapped button's loading indicator.
     func answer(callback id: String) async throws
+    /// The same chat, in one Mac's topic.
+    func inTopic(_ id: Int64) -> BotTransport
 }
+extension BotTransport { func inTopic(_ id: Int64) -> BotTransport { self } }
 extension Telegram: BotTransport {
     var chatID: String { credentials.chatID }
     func poll(offset: Int64) async throws -> [BotUpdate] {
@@ -234,12 +242,12 @@ extension Telegram: BotTransport {
     func configure() async throws {
         _ = try await request("setMyCommands", fields: ["commands": BotCommand.all.map { ["command": $0.name, "description": ($0.arguments.isEmpty ? "" : $0.arguments + " — ") + $0.description] }])
     }
-    func typing() async throws { _ = try await request("sendChatAction", fields: ["chat_id": chatID, "action": "typing"], timeout: 5) }
+    func typing() async throws { try await deliver("sendChatAction", ["action": "typing"], timeout: 5) }
     func send(_ reply: BotReply) async throws {
         if !reply.blocks.isEmpty && reply.text.utf16.count <= 4000 {
             let html = reply.blocks.map(\.html).joined(separator: "\n\n")
             do {
-                _ = try await request("sendMessage", fields: ["chat_id": chatID, "text": html, "parse_mode": "HTML"])
+                try await deliver("sendMessage", ["text": html, "parse_mode": "HTML"])
                 return
             } catch let error as Rejection where [400, 404].contains(error.status) {
                 return try await send(reply.text)
@@ -247,9 +255,24 @@ extension Telegram: BotTransport {
         }
         guard !reply.buttons.isEmpty else { return try await send(reply.text) }
         let keyboard = reply.buttons.map { row in row.map { ["text": $0.text, "callback_data": $0.data] } }
-        _ = try await request("sendMessage", fields: ["chat_id": chatID, "text": String(reply.text.prefix(4000)), "reply_markup": ["inline_keyboard": keyboard]])
+        try await deliver("sendMessage", ["text": String(reply.text.prefix(4000)), "reply_markup": ["inline_keyboard": keyboard]])
     }
     func answer(callback id: String) async throws { _ = try await request("answerCallbackQuery", fields: ["callback_query_id": id], timeout: 5) }
+    /// Turns topics on when the first other Mac joins.
+    func createTopic(_ name: String) async throws -> Int64 {
+        let bot = try await request("getMe", fields: [:], timeout: 10)["result"] as? [String: Any]
+        if bot?["has_topics_enabled"] as? Bool != true {
+            _ = try await request("setMySettings", fields: ["has_topics_enabled": true, "allows_users_to_create_topics": false])
+        }
+        let topic = try await request("createForumTopic", fields: ["chat_id": chatID, "name": String(name.prefix(128))])["result"] as? [String: Any]
+        guard let id = topic?["message_thread_id"] as? Int64 else { throw VitalsError("Telegram returned no topic") }
+        return id
+    }
+    func inTopic(_ id: Int64) -> BotTransport {
+        let copy = Telegram(credentials, session: session)
+        copy.topic = { id }; copy.topicLost = topicLost
+        return copy
+    }
 }
 
 actor BotLoop {
@@ -260,15 +283,27 @@ actor BotLoop {
     let handler: (ParsedCommand, Messaging) async throws -> BotReply
     let power: PowerEvents?
     let stopping: () -> Bool
+    /// An older command could surprise the user, such as last night's update.
+    static let commandLifetime: TimeInterval = 3600
+    /// Passes a command from a topic on to that topic's Mac.
+    let route: ((_ text: String, _ topic: Int64, _ update: Int64, _ received: Date) throws -> BotReply?)?
+    let now: () -> Date
+    private let pollFile: URL
+    private var lastPoll: Date?
     init(transport: BotTransport, offsetFile: URL, power: PowerEvents? = nil,
          stopping: @escaping () -> Bool = { mv_cancelled() != 0 },
          reload: (() async throws -> BotTransport)? = nil,
+         route: ((_ text: String, _ topic: Int64, _ update: Int64, _ received: Date) throws -> BotReply?)? = nil,
+         now: @escaping () -> Date = Date.init,
          handler: @escaping (ParsedCommand, Messaging) async throws -> BotReply) throws {
-        self.reload = reload
+        self.reload = reload; self.route = route; self.now = now
         self.transport = transport; self.offsetFile = offsetFile; self.power = power; self.stopping = stopping; self.handler = handler
         let text = readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.isEmpty || Int64(text) != nil else { throw VitalsError("Invalid bot_offset") }
         offset = Int64(text) ?? 0
+        let poll = offsetFile.deletingLastPathComponent().appendingPathComponent("last_poll")
+        pollFile = poll
+        lastPoll = Double(readText(poll).trimmingCharacters(in: .whitespacesAndNewlines)).map(Date.init(timeIntervalSince1970:))
     }
     private func reloadIfRequested() async {
         guard let reload, mv_take_reload() != 0 else { return }
@@ -285,17 +320,28 @@ actor BotLoop {
             if stopping() { return }
             // A reload can arrive during a long poll or the previous command.
             await reloadIfRequested()
-            let transport = self.transport
+            var transport = self.transport
             var reply: BotReply?
-            var text: String?
-            if let message = update.message, String(message.chat.id) == transport.chatID, message.text?.hasPrefix("/") == true { text = message.text }
+            var text: String?, topic: Int64?
+            var sent = now()
+            if let message = update.message, String(message.chat.id) == transport.chatID, message.text?.hasPrefix("/") == true {
+                text = message.text; topic = message.message_thread_id
+                if let date = message.date { sent = Date(timeIntervalSince1970: date) }
+            }
             // A tapped button runs its command line, with the same checks as a
             // typed command; buttons on messages in other chats are ignored.
             if let callback = update.callback_query, let message = callback.message, String(message.chat.id) == transport.chatID {
                 try? await transport.answer(callback: callback.id)
-                text = callback.data
+                text = callback.data; topic = message.message_thread_id
+                // Telegram does not say when a button was tapped.
+                if let lastPoll, now().timeIntervalSince(lastPoll) > Self.commandLifetime { sent = lastPoll }
             }
-            if let text {
+            if let topic, route != nil { transport = transport.inTopic(topic) }
+            if let text, now().timeIntervalSince(sent) > Self.commandLifetime {
+                reply = BotReply(text: "⌛ Not run, because it is more than 1 hour old: \(text)")
+            } else if let text, let topic, let route {
+                do { reply = try route(text, topic, update.update_id, sent) } catch { reply = BotReply(text: "Command failed: \(error)") }
+            } else if let text {
                 try? await transport.typing()
                 do { reply = try await handler(ParsedCommand(text), transport) }
                 catch { reply = BotReply(text: "Command failed: \(error)") }
@@ -313,6 +359,11 @@ actor BotLoop {
         await reloadIfRequested()
         await power?.announceStart(transport)
         try await process(transport.poll(offset: offset))
+        let time = now()
+        if lastPoll.map({ time.timeIntervalSince($0) >= 60 }) ?? true {
+            try atomicWrite("\(Int64(time.timeIntervalSince1970))\n", to: pollFile)
+            lastPoll = time
+        }
     }
     func run() async throws {
         let lock = try JobLock(offsetFile.deletingLastPathComponent().appendingPathComponent("bot.lock"))
