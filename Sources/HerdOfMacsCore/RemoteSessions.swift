@@ -1,0 +1,130 @@
+import CProcess
+import Foundation
+
+/// Opens tmux sessions on another Mac or SSH host, and reconnects after sleep or network loss.
+/// Attaching needs only SSH and tmux there. Starting an agent uses the host's own `herd` when it has one.
+struct RemoteSessions {
+    let runner: Running
+    var cancelled: () -> Bool = { mv_cancelled() != 0 }
+    /// Waits before the next attempt, and returns early on Ctrl-C.
+    var wait: () -> Void = { for _ in 0..<20 where mv_cancelled() == 0 { Thread.sleep(forTimeInterval: 0.1) } }
+    var say: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+    var choose: ([String], [String], String) throws -> Int = { try promptForChoice($0, notes: $1, question: $2) }
+
+    /// A dead link is found in about 10 seconds. BatchMode stops a retry from asking for a password.
+    static let options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
+    /// Leaves the alternate screen, stops mouse and paste modes and shows the cursor: tmux could not do it.
+    static let restoreTerminal = "\u{1B}[?1049l\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l\u{1B}[?1006l\u{1B}[?2004l\u{1B}[?25h\n"
+
+    // shortcut: a quote or backslash is refused, because the remote login shell may be fish,
+    // which reads them differently inside quotes. Escape per shell if such names are needed.
+    static func word(_ text: String) throws -> String {
+        guard !text.isEmpty, text.rangeOfCharacter(from: CharacterSet(charactersIn: "'\\").union(.controlCharacters)) == nil else {
+            throw VitalsError("\(text.isEmpty ? "An empty value" : text) cannot be sent to another machine: it has a quote, a backslash or a control character")
+        }
+        return "'\(text)'"
+    }
+    /// SSH gives the remote shell one string. A plain SSH command gets no Homebrew path on macOS,
+    /// so the words run in the account's login shell.
+    static func remote(_ words: [String]) -> String {
+        "exec \"$SHELL\" -lc '" + words.joined(separator: " ").replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+    static func checked(_ host: String) throws -> String {
+        guard !host.isEmpty, !host.hasPrefix("-"), host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
+            throw VitalsError("Not a host: \(host)")
+        }
+        return host
+    }
+    /// Runs without the terminal and returns what the host printed.
+    private func ask(_ host: String, _ words: [String]) throws -> ProcessResult {
+        let result = try runner.run(Invocation(executable: "ssh", arguments: Self.options + ["--", host, Self.remote(words)], timeout: 30))
+        guard result.status != 255 else {
+            throw VitalsError("Cannot connect to \(host) without a prompt. Check that `ssh \(host)` works with a key.\n\(result.output.suffix(500))")
+        }
+        return result
+    }
+    /// herd's sessions first, then the others, each by name.
+    static func ordered(_ listing: String) -> [(session: String, agent: String)] {
+        // The prefix skips anything the login shell's profile prints.
+        let rows = listing.components(separatedBy: "\n").filter { $0.hasPrefix("herd:") }.map { row -> (session: String, agent: String) in
+            let fields = row.dropFirst(5).components(separatedBy: "|")
+            return (fields.dropLast().joined(separator: "|"), fields.last ?? "")
+        }
+        return rows.filter { Sessions.agents.contains($0.agent) }.sorted { $0.session < $1.session }
+            + rows.filter { !Sessions.agents.contains($0.agent) }.sorted { $0.session < $1.session }
+    }
+    func sessions(_ host: String) throws -> [(session: String, agent: String)] {
+        // tmux fails when no server runs, which means no sessions.
+        Self.ordered(try ask(host, ["tmux", "list-sessions", "-F", "'herd:#{session_name}|#{@rc_agent}'"]).output)
+    }
+
+    func attach(host: String, name: String?) throws -> Int32 {
+        let host = try Self.checked(host)
+        let session: String
+        if let name {
+            guard try ask(host, ["tmux", "has-session", "-t", Self.word("=" + name)]).succeeded else {
+                throw VitalsError("No tmux session named \(name) on \(host). Run herd attach-session --machine \(host) to choose one.")
+            }
+            session = name
+        } else {
+            let found = try sessions(host)
+            guard !found.isEmpty else { throw VitalsError("No tmux sessions on \(host).") }
+            session = found[try choose(found.map(\.session), found.map { $0.agent.isEmpty ? "" : "  (\($0.agent))" }, "Which session on \(host)?")].session
+        }
+        // The host answered above, so from here a failed connection is a lost one and is tried again.
+        let arguments = ["-t"] + Self.options + ["--", host, Self.remote(["tmux", "attach-session", "-t", try Self.word("=" + session)])]
+        var retried = false
+        while true {
+            let status = try runner.run(Invocation(executable: "ssh", arguments: arguments, timeout: 0, interactive: true)).status
+            if cancelled() { return status }
+            guard status == 255 else {
+                if retried && status != 0 { say("\(session) did not open again on \(host); it may have ended.") }
+                return status
+            }
+            if isatty(STDOUT_FILENO) != 0 { FileHandle.standardOutput.write(Data(Self.restoreTerminal.utf8)) }
+            say("Connection to \(host) lost. Retrying every 2 s. Ctrl-C to stop.")
+            retried = true
+            wait()
+            if cancelled() { return 130 }
+        }
+    }
+
+    /// Starts an agent on the host and returns its tmux session.
+    func start(host: String, agent: String, directory: String?, name: String?) throws -> String {
+        let host = try Self.checked(host)
+        guard Sessions.agents.contains(agent) else { throw VitalsError("Unknown agent") }
+        if let name, !Sessions.validName(name) { throw VitalsError("Session names accept letters, digits, - and _; maximum 40 characters") }
+        guard try ask(host, ["command", "-v", "herd"]).succeeded else { return try startPlain(host: host, agent: agent, directory: directory, name: name) }
+        let before = name == nil ? try sessions(host).map(\.session) : []
+        // The host's herd keeps its own rules: trusted folders, the session limit and worktrees. It may ask which folder.
+        let words = try ["herd", "new-session", "--agent", agent] + [directory, name].compactMap { $0 }.map(Self.word)
+        let status = try runner.run(Invocation(executable: "ssh", arguments: ["-t"] + Self.options + ["--", host, Self.remote(words)], timeout: 0, interactive: true)).status
+        guard status == 0 else { throw VitalsError("herd new-session failed on \(host) (status \(status)).") }
+        if let name { return "\(name)-\(agent)" }
+        let new = try sessions(host).map(\.session).filter { !before.contains($0) && $0.hasSuffix("-" + agent) }
+        guard new.count == 1 else { throw VitalsError("The session started, but herd cannot tell which one it is. Run herd attach-session --machine \(host) to choose it.") }
+        return new[0]
+    }
+    /// Without herd on the host there is no trust check, session limit, worktree or folder picker.
+    private func startPlain(host: String, agent: String, directory: String?, name: String?) throws -> String {
+        guard let directory else {
+            throw VitalsError("herd is not installed on \(host), so it cannot ask which folder. Pass one: herd new-session --machine \(host) --agent \(agent) <directory> [name]")
+        }
+        let folder = URL(fileURLWithPath: directory).lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression).prefix(26)
+        let name = name ?? String(folder), session = "\(name)-\(agent)"
+        guard Sessions.validName(name) else { throw VitalsError("Pass a session name: herd cannot make one from \(directory)") }
+        say("herd is not installed on \(host); starting a plain session.")
+        // Quoted text is not expanded on the host, so `~/` becomes its home folder here.
+        let path = Sessions.tmuxArgument(directory)
+        let folderWord = try path.hasPrefix("~/") ? "\"$HOME\"" + Self.word(String(path.dropFirst())) : Self.word(path)
+        // Codex gets no `--remote`: herd cannot check the host's app-server socket from here.
+        let command = agent == "claude" ? ["claude", "--name", name, "--rc", name] : ["codex", "-C", folderWord]
+        let option = ["';'", "set-option", "-t", "'=\(session):'"]
+        // tmux expands `#` in `-c`.
+        let result = try ask(host, ["tmux", "new-session", "-d", "-s", session, "-c", folderWord.replacingOccurrences(of: "#", with: "##")] + command
+                             + option + ["@rc_agent", agent] + option + ["@rc_dir", folderWord] + option + ["@rc_worktree", "0"]
+                             + option + ["status-left-length", "50"])
+        guard result.succeeded else { throw VitalsError("Cannot start \(agent) on \(host): \(result.output.suffix(500))") }
+        return session
+    }
+}

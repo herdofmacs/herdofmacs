@@ -163,6 +163,14 @@ shell files only bootstrap builds or forward old entry points.
   new sessions. Never send Codex pairing codes to Telegram.
 - Claude and Codex show the session's plain name; its tmux session is `<name>-<agent>`.
   `@rc_agent` marks herd's tmux sessions; never list or end one without it.
+  `attach-session`'s picker is the exception: it lists every tmux session on the other
+  machine, herd's first.
+- `RemoteSessions` reaches another machine with `ssh` only: `BatchMode=yes`, `--` before
+  the host, and every word through `RemoteSessions.word`, because SSH joins them into shell
+  text. Attaching needs only tmux there. Only exit status 255 is retried, and only after
+  the host answered once. Never create a session on attach, and never pass `tmux -D`.
+  Starting uses the host's own `herd new-session`; without it, a plain tmux session with
+  no trust check, limit or worktree. Keep the remote commands valid in zsh, bash and fish.
 - Codex lists a conversation only after a message or a goal. Set a paused goal and
   clear it. Never send a message or start a turn for the user.
 - Start tmux with `disclaim: true`, so agents never get the app's macOS permissions.
