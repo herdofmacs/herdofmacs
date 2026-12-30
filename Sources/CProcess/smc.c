@@ -39,7 +39,7 @@ static int append(io_connect_t smc, uint32_t key, mv_smc_reading *reading) {
     reading->value = value;
     return 1;
 }
-int mv_smc_temperatures(const char *key, mv_smc_reading *readings, size_t capacity) {
+int mv_smc_temperatures(mv_smc_reading *readings, size_t capacity) {
     io_service_t service = IOServiceGetMatchingService(0, IOServiceMatching("AppleSMC"));
     io_connect_t smc;
     if (!service) return 0;
@@ -48,9 +48,7 @@ int mv_smc_temperatures(const char *key, mv_smc_reading *readings, size_t capaci
     if (opened != KERN_SUCCESS) return 0;
     size_t count = 0;
     smc_message output;
-    if (key) {
-        if (strlen(key) == 4 && capacity > 0) count = (size_t)append(smc, FOUR(key[0], key[1], key[2], key[3]), readings);
-    } else if (read_key(smc, FOUR('#', 'K', 'E', 'Y'), FOUR('u', 'i', '3', '2'), &output)) {
+    if (read_key(smc, FOUR('#', 'K', 'E', 'Y'), FOUR('u', 'i', '3', '2'), &output)) {
         uint32_t total = FOUR(output.bytes[0], output.bytes[1], output.bytes[2], output.bytes[3]);
         for (uint32_t i = 0; i < total && count < capacity; i++) {
             smc_message input = {.command = SMC_KEY_AT_INDEX, .index = i};
@@ -61,5 +59,5 @@ int mv_smc_temperatures(const char *key, mv_smc_reading *readings, size_t capaci
     return (int)count;
 }
 #else
-int mv_smc_temperatures(const char *key, mv_smc_reading *readings, size_t capacity) { (void)key; (void)readings; (void)capacity; return 0; }
+int mv_smc_temperatures(mv_smc_reading *readings, size_t capacity) { (void)readings; (void)capacity; return 0; }
 #endif

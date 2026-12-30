@@ -76,6 +76,7 @@ extension Database {
     func compact(now: Date = Date()) throws {
         try query("DELETE FROM metric_minutes WHERE minute < ?", [.number(now.timeIntervalSince1970 - 7 * 86400)])
         let cutoff = String(stamp(now.addingTimeInterval(-7 * 86400)).prefix(10))
+        try compactSensors(before: cutoff)
         let days = try query("""
             SELECT DISTINCT date(timestamp) AS day FROM health_checks
             WHERE timestamp < ? AND date(timestamp) = substr(timestamp, 1, 10) ORDER BY day

@@ -27,9 +27,6 @@ struct PanelView: View {
                 MetricChart(name: "Network, MB/s", metric: .received, sent: .sent, unit: "", top: nil, model: model)
             }
             Divider()
-            if let degrees = model.sample[.insideCase] {
-                HStack { Text("Inside case (approx.)").foregroundStyle(.secondary); Spacer(); Text(String(format: "%.0f °C", degrees)).monospacedDigit() }.font(.callout)
-            }
             ForEach(dashboard.rows, id: \.name) { row in
                 HStack { Text(row.name).foregroundStyle(.secondary); Spacer(); Text(row.value).monospacedDigit() }.font(.callout)
             }

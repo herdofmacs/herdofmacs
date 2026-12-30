@@ -13,7 +13,7 @@ struct BotCommand {
     Health|load||Load now and its trend over 24 hours
     Health|memory||Memory and swap trends over 24 hours
     Health|swap||Swap usage in GiB over 24 hours
-    Health|thermal||Temperature and power trends over 24 hours
+    Health|thermal||Every named temperature sensor, and 24-hour trends
     Updates|update||Update software now and report the result when done
     Updates|update_log||Progress or result of the last update
     Updates|outdated||List available updates without installing them

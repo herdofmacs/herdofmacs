@@ -118,8 +118,7 @@ public enum Application {
         }
         if command == "bot" && args.contains("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
         if command == "temps" {
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-            print(String(decoding: try encoder.encode(TemperatureSample.read(everything: true)), as: UTF8.self)); return 0
+            print(try TemperatureSample.read(everything: true).json()); return 0
         }
         if command == "permissions" && args == ["--probe"] { print(AppManagement.probe().rawValue); return 0 }
         let paths = try Paths()

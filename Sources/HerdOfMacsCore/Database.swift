@@ -79,7 +79,7 @@ final class Database {
         for name in ["cpu_die_temp_avg", "cpu_die_temp_max"] where !columns.contains(name) {
             try query("ALTER TABLE health_checks ADD COLUMN \(name) REAL")
         }
-        for (name, type) in [("issues", "TEXT"), ("battery_pct", "REAL"), ("battery_minutes", "REAL"), ("inside_case_temp", "REAL")] where !columns.contains(name) {
+        for (name, type) in [("issues", "TEXT"), ("battery_pct", "REAL"), ("battery_minutes", "REAL")] where !columns.contains(name) {
             try query("ALTER TABLE health_checks ADD COLUMN \(name) \(type)")
         }
         try query("CREATE INDEX IF NOT EXISTS health_time ON health_checks(timestamp)")
@@ -88,6 +88,12 @@ final class Database {
         day TEXT NOT NULL, metric TEXT NOT NULL, state TEXT NOT NULL DEFAULT '',
         samples INTEGER NOT NULL, mean REAL, p50 REAL, p90 REAL, p99 REAL,
         PRIMARY KEY(day, metric, state))
+        """)
+        // Every temperature sensor, one reading per health check. Sensors.swift guesses what each one measures.
+        try query("CREATE TABLE IF NOT EXISTS sensors (id INTEGER PRIMARY KEY, source TEXT NOT NULL, key TEXT NOT NULL, UNIQUE(source, key))")
+        try query("""
+        CREATE TABLE IF NOT EXISTS sensor_readings (
+        time INTEGER NOT NULL, sensor INTEGER NOT NULL, value REAL NOT NULL, PRIMARY KEY(time, sensor)) WITHOUT ROWID
         """)
         try query("""
         CREATE TABLE IF NOT EXISTS temp_spikes (
@@ -104,7 +110,7 @@ final class Database {
         // One row a minute from the menu bar app. `minute` is its start in Unix time.
         try query("CREATE TABLE IF NOT EXISTS metric_minutes (minute INTEGER PRIMARY KEY, \(metrics.joined(separator: ", ")))")
         let minuteColumns = try query("PRAGMA table_info(metric_minutes)").compactMap { $0["name"]?.string }
-        for name in ["network_sent_mean", "network_sent_peak", "inside_case_mean", "inside_case_peak"] where !minuteColumns.contains(name) {
+        for name in ["network_sent_mean", "network_sent_peak"] where !minuteColumns.contains(name) {
             try query("ALTER TABLE metric_minutes ADD COLUMN \(name) REAL")
         }
         try query("""

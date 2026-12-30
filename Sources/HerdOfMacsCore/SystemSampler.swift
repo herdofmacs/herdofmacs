@@ -4,7 +4,7 @@ import IOKit.ps
 #endif
 
 /// The raw values name the columns of `metric_minutes`, so they never change.
-package enum MonitorMetric: String, CaseIterable, Sendable { case cpu, memory, temperature, insideCase = "inside_case", received = "network", sent = "network_sent" }
+package enum MonitorMetric: String, CaseIterable, Sendable { case cpu, memory, temperature, received = "network", sent = "network_sent" }
 /// CPU and memory in percent, temperature in °C, network traffic in MB/s.
 package typealias MetricSample = [MonitorMetric: Double]
 
@@ -27,9 +27,7 @@ final class SystemSampler {
             cpu = ticks
         }
         sample[.memory] = Self.memoryUsed()
-        let temperatures = try? TemperatureSample.read()
-        sample[.temperature] = temperatures?.cpu_die_max
-        sample[.insideCase] = temperatures?.inside_case
+        sample[.temperature] = (try? TemperatureSample.read())?.cpu_die_max
         if let bytes = Self.networkBytes() {
             // Counters restart when an interface is removed.
             if let traffic, bytes.received >= traffic.received, bytes.sent >= traffic.sent, now > traffic.at {

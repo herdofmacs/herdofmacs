@@ -835,7 +835,7 @@ cpu - CPU and load trends over 24 hours
 load - Load now and its trend over 24 hours
 memory - Memory and swap trends over 24 hours
 swap - Swap usage in GiB over 24 hours
-thermal - Temperature and power trends over 24 hours
+thermal - Every named temperature sensor, and 24-hour trends
 update - Update software now and report the result when done
 update_log - Progress or result of the last update
 outdated - List available updates without installing them
@@ -865,7 +865,8 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | `/detail` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses and sign-ins |
 | `/history [N]` | Recent checks and the same table as `/status` (default 5, maximum 20) |
 | `/load` | Load now beside what is usual, with a 24-hour chart |
-| `/cpu`, `/memory`, `/swap`, `/thermal` | Charts of hourly averages for the last 24 hours |
+| `/cpu`, `/memory`, `/swap` | Charts of hourly averages for the last 24 hours |
+| `/thermal` | Each named temperature sensor with its change from 15 minutes and 1 hour before, then the same charts |
 | `/update` | Starts the `update` launchd job and sends the result when it finishes |
 | `/update_log` | Live tail of a running update, or the last run's per-step summary |
 | `/outdated` | What brew, mise, rustup and macOS would update; installs nothing |
@@ -907,6 +908,9 @@ Each problem gets one line with its value, how long it has lasted and the normal
 | Check | 🟠 Degraded | 🔴 Critical |
 |---|---|---|
 | Chip temperature | Average from 85 °C | Hottest sensor from 95 °C |
+| CPU cores and GPU temperature | From 90 °C in 2 checks in a row | From 95 °C in 2 checks in a row |
+| SSD temperature | From 70 °C in 2 checks in a row | From 80 °C in 2 checks in a row |
+| Battery temperature | From 45 °C in 2 checks in a row | From 55 °C in 2 checks in a row |
 | Thermal pressure | Moderate | Heavy or worse |
 | CPU | At least 90% busy while the 15-minute load is at or above the core count | Never |
 | Swap | From `swap.degraded_gib` (16) | From `swap.critical_gib` (32), or from `degraded_gib` when the disk is too full to hold `critical_gib` |
@@ -934,12 +938,18 @@ work. `/load` and `herd load` show the time of the latest stored check.
 
 `/detail` shows the current reading, the mean of the last hour, and the
 nearest-rank p50, p90 and p99 of the last 24 hours.
-**Chip temperature** is the hottest of the chip's `tdie` sensors. 85 to 90 °C is common under load
-while the outside of the Mac stays cool. The CPU cores are hotter still: about 25 °C more under
-load on a Mac mini M4. **Inside case (approx.)** is the SMC sensor `Ta0p`. It rises and falls
-slowly, like the air in the case, but Apple does not document it. Macs without it do not show it.
-`herd temps` prints every sensor, with the SMC ones under `smc` by their raw names. Some of those
-are not real temperatures, such as a constant 6.2.
+**Chip temperature** comes from the chip's `tdie` sensors, which sit outside the CPU cores. Under load
+the hottest one reaches about 90 °C on a Mac mini M4 and 59 °C on a MacBook Pro M1 Max. The cores are
+hotter: 25 to 40 °C more.
+
+The **Hottest °C** table in `/status` works like the load averages. It shows the 5 hottest parts of
+the Mac, each by its hottest sensor: now, and the mean of the last 5 and 15 minutes. A high 15m
+means that the part has been hot for a while. A high 1m alone means that it just became hot. `/detail` shows every part.
+
+Each Mac model has its own sensors, and Apple documents none of them. `herd` stores them all once a minute and
+guesses the part from the sensor's name and the chip generation, so treat the names as approximate.
+Sensors without a known part never alert. `herd temps` prints every sensor, with the known ones
+again under `parts`. Some are not real temperatures, such as a constant 8.49.
 
 Reports round temperatures down to whole degrees Celsius after calculating
 statistics. Core counts and total RAM use whole numbers.

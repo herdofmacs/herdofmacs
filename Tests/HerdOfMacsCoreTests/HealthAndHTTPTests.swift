@@ -55,7 +55,7 @@ final class HealthTests: TemporaryTest {
         XCTAssertEqual(report.values["power_source"], .text("AC"))
         XCTAssertEqual(report.values["issues"], .null)
         XCTAssertEqual(report.values["battery_pct"], .null)
-        XCTAssertEqual(report.values.count, 31)
+        XCTAssertEqual(report.values.count, 30)
     }
     func testCoreActivityOverridesIdleClusterSummariesAndWeightsActiveFrequency() throws {
         let runner = RecordingRunner(), base = healthyRunner()
@@ -206,16 +206,14 @@ final class HealthTests: TemporaryTest {
         }
     }
     func testOneHotSensorIsHealthyUntil95AndTheAverageWarnsFrom85() throws {
-        func report(_ sensors: [String: Double], smc: [String: Double] = [:]) throws -> HealthReport {
+        func report(_ sensors: [String: Double]) throws -> HealthReport {
             HealthCollector(runner: healthyRunner(), settings: try Settings.parse("{}"),
-                            sensor: { try TemperatureSample(sensors: sensors, smc: smc) }).collect()
+                            sensor: { try TemperatureSample(sensors: sensors) }).collect()
         }
-        let spot = try report(["tdie1": 94.9, "tdie2": 40], smc: ["Ta0p": 41.5])
+        let spot = try report(["tdie1": 94.9, "tdie2": 40])
         XCTAssertEqual(spot.status, "HEALTHY", spot.text)
-        XCTAssertEqual(spot.values["inside_case_temp"], .number(41.5))
         let average = try report(["tdie1": 90, "tdie2": 80])
         XCTAssertEqual(average.warnings, ["Chip average temperature · 85 °C · normal: below 85"])
-        XCTAssertEqual(average.values["inside_case_temp"], .null)
         XCTAssertEqual(try report(["tdie1": 95, "tdie2": 40]).critical, ["Chip temperature · 95 °C · normal: below 95"])
     }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
