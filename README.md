@@ -909,7 +909,7 @@ Each problem gets one line with its value, how long it has lasted and the normal
 
 | Check | 🟠 Degraded | 🔴 Critical |
 |---|---|---|
-| Chip temperature | Average from 85 °C | Hottest sensor from 95 °C |
+| Chip temperature | Average from 85 °C | Hottest sensor from 95 °C in 2 checks in a row |
 | CPU cores temperature | From 105 °C in 2 checks in a row | From 110 °C in 2 checks in a row |
 | GPU temperature | From 90 °C in 2 checks in a row | From 95 °C in 2 checks in a row |
 | SSD temperature | From 70 °C in 2 checks in a row | From 80 °C in 2 checks in a row |

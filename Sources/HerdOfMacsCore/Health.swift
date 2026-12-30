@@ -105,7 +105,7 @@ struct HealthCollector {
                 if min(current, last) >= limits.critical { report.critical.append(issue) } else if min(current, last) >= limits.degraded { report.warnings.append(issue) }
             }
             // The hottest sensor passes 85 °C under ordinary load, so only the average warns there.
-            if sample.cpu_die_max >= 95 {
+            if min(sample.cpu_die_max, hottest[.chip] ?? 0) >= 95 {
                 report.critical.append("Chip temperature · \(whole(sample.cpu_die_max)) °C · normal: below 95")
             } else if sample.cpu_die_avg >= 85 {
                 report.warnings.append("Chip average temperature · \(whole(sample.cpu_die_avg)) °C · normal: below 85")

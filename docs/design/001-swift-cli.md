@@ -280,7 +280,7 @@ two minutes old, they collect a live snapshot without writing a row.
 
 | Area | Source and recorded/displayed information | Grading |
 |---|---|---|
-| Chip temperature | Shared IOKit reader; average and maximum of the `tdie` sensors in °C | Average ≥85°C warns; maximum ≥95°C is critical; unavailable sensors warn |
+| Chip temperature | Shared IOKit reader; average and maximum of the `tdie` sensors in °C | Average ≥85°C warns; maximum ≥95°C in two checks in a row is critical; unavailable sensors warn |
 | Other temperatures | Every SMC and IOHID sensor, see [design 004](004-temperature-sensors.md) | CPU cores ≥105°C warn, ≥110°C are critical; GPU 90 and 95°C; SSD 70 and 80°C; battery 45 and 55°C; each needs two checks in a row |
 | Thermal pressure | `sudo -n /usr/bin/powermetrics --samplers thermal,cpu_power,gpu_power -n 1 -i 1000` | Nominal is normal; moderate warns; heavy/critical/trapping/sleeping are critical; unknown pressure warns |
 | Power and clusters | powermetrics CPU/GPU/combined mW, mean per-core idle percentages and active-time-weighted MHz by cluster. Cluster totals supply missing per-core data. | No separate power threshold |
