@@ -21,6 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that VERSION matches the tag
+        run: |
+          version="$(cat VERSION)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::VERSION is $version, but the tag is $GITHUB_REF_NAME"; exit 1; }
       - run: swift package --force-resolved-versions resolve
       - run: make test
       - run: make app VERSION="${GITHUB_REF_NAME#v}"

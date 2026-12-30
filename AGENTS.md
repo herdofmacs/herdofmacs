@@ -117,8 +117,9 @@ shell files only bootstrap builds or forward old entry points.
   `BREAKING CHANGE:` footer that says what to do instead, and an entry in
   `.releasetools/mind-the-diff/unreleased.md`. Before tagging, rename that file to
   `<version>.md`, set its title, and increment the minor version.
-- `VERSION` holds the last released version, and only the releasetools tools read it. Set it to
-  the new version in the pull request that prepares a release, before tagging.
+- `VERSION` holds the last released version, for the releasetools tools. Set it to
+  the new version in the pull request that prepares a release, before tagging. `release.yml`
+  fails when it differs from the tag.
 - Sign `herd` with the app's identifier, `com.herdofmacs.app`. Never list the launchd
   jobs under the cask's `uninstall`: Homebrew runs it on upgrades, which would stop
   the update job midway.
