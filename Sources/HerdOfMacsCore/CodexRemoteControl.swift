@@ -7,10 +7,10 @@ import Network
 // The daemon version command reports socket availability. Only the server
 // knows whether its Remote Control connection is live.
 struct CodexRemoteControl {
-    static func status(_ path: String) async throws -> String {
+    static func request(_ path: String, _ method: String, _ params: [String: Any]) async throws -> [String: Any] {
         #if os(macOS)
         let connection = NWConnection(to: .unix(path: path), using: .tcp)
-        let queue = DispatchQueue(label: "herdofmacs.codex.status")
+        let queue = DispatchQueue(label: "herdofmacs.codex.request")
         connection.start(queue: queue)
         defer { connection.cancel() }
         queue.asyncAfter(deadline: .now() + 5) { connection.cancel() }
@@ -19,10 +19,9 @@ struct CodexRemoteControl {
         try client.send(#"{"method":"initialize","id":1,"params":{"clientInfo":{"name":"herdofmacs","version":"1"},"capabilities":{"experimentalApi":true}}}"#)
         _ = try await client.response(id: 1)
         try client.send(#"{"method":"initialized"}"#)
-        try client.send(#"{"method":"remoteControl/status/read","id":2,"params":{}}"#)
-        let result = try await client.response(id: 2)
-        guard let status = result["status"] as? String else { throw invalidReply }
-        return status
+        let request = try JSONSerialization.data(withJSONObject: ["method": method, "id": 2, "params": params], options: .withoutEscapingSlashes)
+        try client.send(String(decoding: request, as: UTF8.self))
+        return try await client.response(id: 2)
         #else
         throw VitalsError("Codex session control requires macOS.")
         #endif

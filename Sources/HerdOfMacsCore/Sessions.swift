@@ -6,7 +6,9 @@ struct Sessions {
     let runner: Running
     var environment = ProcessInfo.processInfo.environment
     static let agents = ["claude", "codex"]
-    var codexStatus: (String) async throws -> String = CodexRemoteControl.status
+    /// Socket path, method and parameters of one Codex app-server request.
+    var codexRequest: (String, String, [String: Any]) async throws -> [String: Any] = CodexRemoteControl.request
+    var now: () -> Date = { Date() }
     var root: URL {
         let configured = settings.remote_control?.projects_dir ?? paths.home.path + "/git"
         let expanded = configured == "~" ? paths.home.path : (configured.hasPrefix("~/") ? paths.home.path + String(configured.dropFirst()) : configured)
@@ -45,15 +47,32 @@ struct Sessions {
         path == paths.home.path || path.hasPrefix(paths.home.path + "/") ? "~" + path.dropFirst(paths.home.path.count) : path
     }
     func tmux(_ args: [String], disclaim: Bool = false) throws -> String { try runner.output("tmux", args, disclaim: disclaim) }
+    /// Only sessions that herd started, which carry `@rc_agent`. The user's own tmux sessions are left alone.
     func rows() -> [String] {
         ((try? tmux(["list-sessions", "-F", "#{session_name}|#{session_created}|#{@rc_dir}|#{pane_dead}|#{@rc_agent}|#{@rc_worktree}"])) ?? "")
-            .components(separatedBy: "\n").filter { $0.hasPrefix("claude-") || $0.hasPrefix("codex-") }
+            .components(separatedBy: "\n").filter { Self.agents.contains(Self.identity($0).agent) }
     }
-    func existing(_ name: String) -> String? {
-        for agent in Self.agents {
-            if (try? tmux(["has-session", "-t", "=\(agent)-\(name)"])) != nil { return "\(agent)-\(name)" }
+    /// The tmux session ends in the agent's name. The agents' apps show the name without it.
+    private static func identity(_ row: String) -> (session: String, name: String, agent: String) {
+        let fields = row.components(separatedBy: "|"), agent = fields.count >= 6 ? fields[fields.count - 2] : ""
+        return (fields[0], fields[0].hasSuffix("-" + agent) ? String(fields[0].dropLast(agent.count + 1)) : fields[0], agent)
+    }
+    func exists(_ name: String) -> Bool {
+        Self.agents.contains { (try? tmux(["has-session", "-t", "=\(name)-\($0)"])) != nil }
+    }
+    /// `<folder>-<MMDD>`, with the hour, minute and second added only while the shorter name is taken.
+    /// Names of ended sessions stay taken for the day, because Claude reopens a worktree of the same name.
+    private func generatedName(_ directory: URL) throws -> String {
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "MMdd-HHmmss"
+        let time = formatter.string(from: now())
+        let folder = directory.lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression).prefix(26)
+        let file = paths.data.appendingPathComponent("session_names")
+        let used = readText(file).components(separatedBy: "\n").filter { $0.contains("-" + time.prefix(4)) }
+        guard let name = [4, 7, 9, 11].lazy.map({ "\(folder)-\(time.prefix($0))" }).first(where: { !used.contains($0) && !exists($0) }) else {
+            throw VitalsError("A session in \(directory.lastPathComponent) started less than a second ago. Try again.")
         }
-        return nil
+        try atomicWrite((used + [name]).joined(separator: "\n"), to: file)
+        return name
     }
     func binary(_ agent: String) -> String { Self.binary(agent, home: paths.home, environment: environment) }
     static func binary(_ agent: String, home: URL, environment: [String: String]) -> String {
@@ -71,13 +90,36 @@ struct Sessions {
               socket.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw VitalsError("No running Codex app-server. Check codex app-server daemon version on the Mac.")
         }
-        guard let status = try? await codexStatus(socket) else {
+        guard let status = try? await codexRequest(socket, "remoteControl/status/read", [:])["status"] as? String else {
             throw VitalsError("Could not verify Remote Control on the Codex app-server.")
         }
         guard status == "connected" else {
             throw VitalsError("Codex Remote Control is not connected. Check Remote Control on the Mac.")
         }
-        return "unix://" + socket
+        return socket
+    }
+    /// Names the conversation that Codex opened in `directory` and makes the Codex app list it.
+    /// Codex hides a conversation until it has a message or a goal. A paused goal starts no turn,
+    /// and the conversation stays listed after the goal is cleared.
+    private func listInCodexApp(_ name: String, socket: String, directory: URL, worktree: Bool, known: [String], wait: Int) async throws -> Bool {
+        for attempt in 0...wait {
+            if attempt > 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
+            var opened: [String] = []
+            for id in (try? await codexRequest(socket, "thread/loaded/list", [:])["data"] as? [String]) ?? [] where !known.contains(id) {
+                let thread = try? await codexRequest(socket, "thread/read", ["threadId": id])["thread"] as? [String: Any]
+                guard let path = thread?["cwd"] as? String else { continue }
+                // Codex puts a worktree in a folder of its own, under the same last component.
+                if worktree ? URL(fileURLWithPath: path).lastPathComponent == directory.lastPathComponent : path == directory.path { opened.append(id) }
+            }
+            guard let id = opened.first else { continue }
+            guard opened.count == 1,
+                  (try? await codexRequest(socket, "thread/name/set", ["threadId": id, "name": name])) != nil,
+                  (try? await codexRequest(socket, "thread/goal/set", ["threadId": id, "objective": "Started by herd", "status": "paused"])) != nil
+            else { return false }
+            _ = try? await codexRequest(socket, "thread/goal/clear", ["threadId": id])
+            return true
+        }
+        return false
     }
 
     // MARK: Trust
@@ -158,25 +200,25 @@ struct Sessions {
         try requireRemoteControl()
         let trusted = isTrusted(agent, directory)
         if let requestedName, !Self.validName(requestedName) { throw VitalsError("Session names accept letters, digits, - and _; maximum 40 characters") }
-        let formatter = DateFormatter(); formatter.dateFormat = "MMdd-HHmmss"
-        let safeFolder = directory.lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
-        let name = requestedName ?? String(safeFolder.prefix(26)) + "-" + formatter.string(from: Date())
-        guard existing(name) == nil else { throw VitalsError("Session \(name) already exists") }
         guard rows().count < settings.sessionLimit else { throw VitalsError("Session limit reached; end one with /kill_session") }
+        if let requestedName, exists(requestedName) { throw VitalsError("Session \(requestedName) already exists") }
         let wantsWorktree = settings.worktreeMode == "always" || (settings.worktreeMode == "named" && requestedName != nil)
         let isGit = (try? runner.output("git", ["rev-parse", "--git-dir"], directory: directory)) != nil
         // `claude --worktree` refuses an untrusted folder instead of asking about it.
         let worktree = wantsWorktree && isGit && trusted
-        let session = "\(agent)-\(name)"
         try await ack("Starting \(agent) in \(label)…")
+        let socket = agent == "codex" ? try await requireCodexServer() : ""
+        let known = agent == "codex" ? try? await codexRequest(socket, "thread/loaded/list", [:])["data"] as? [String] : nil
+        let name = try requestedName ?? generatedName(directory)
+        let session = "\(name)-\(agent)"
         var command = [binary(agent)]
         if agent == "claude" {
             if worktree { command += ["--worktree", name] }
-            command += ["--rc", name]
+            // `--rc` names the session in the Claude app, and `--name` on this Mac.
+            command += ["--name", name, "--rc", name]
         } else {
-            let endpoint = try await requireCodexServer()
             // Codex refuses `--worktree` with `--remote`. Without it, Codex uses the same running server.
-            if !worktree { command += ["--remote", endpoint] }
+            if !worktree { command += ["--remote", "unix://" + socket] }
             command += ["-C", Self.tmuxArgument(directory.path)]
             if worktree { command += ["--worktree"] }
         }
@@ -186,7 +228,9 @@ struct Sessions {
                      [";", "set-option", "-t", "=\(session):", "remain-on-exit", "on",
                       ";", "set-option", "-t", "=\(session):", "@rc_dir", Self.tmuxArgument(directory.path),
                       ";", "set-option", "-t", "=\(session):", "@rc_agent", agent,
-                      ";", "set-option", "-t", "=\(session):", "@rc_worktree", worktree ? "1" : "0"], disclaim: true)
+                      ";", "set-option", "-t", "=\(session):", "@rc_worktree", worktree ? "1" : "0",
+                      // tmux shows 10 characters of the name by default.
+                      ";", "set-option", "-t", "=\(session):", "status-left-length", "50"], disclaim: true)
         let wait = max(0, min(60, Int(environment["HERDOFMACS_RC_STARTUP_WAIT"] ?? "8") ?? 8))
         var pane = "", url: String?, waiting = false
         for second in 0..<wait {
@@ -210,31 +254,23 @@ struct Sessions {
         if waiting || !trusted {
             return started + "\(agentName(agent)) may ask you to trust the folder or sign in. Connect to answer:\n  tmux attach -t \(session)"
         }
-        return started + (url ?? (agent == "claude" ? "Open it from claude.ai/code or the Claude app." : "Open it from the Codex app."))
+        if agent == "claude" { return started + (url ?? "Open it from claude.ai/code or the Claude app.") }
+        if let known, try await listInCodexApp(name, socket: socket, directory: directory, worktree: worktree, known: known, wait: wait) {
+            return started + "Open it from the Codex app."
+        }
+        return started + "The Codex app shows it after its first message. Connect to send one:\n  tmux attach -t \(session)"
     }
     /// tmux reads an argument that ends in `;` as the end of a command.
     static func tmuxArgument(_ text: String) -> String { text.hasSuffix(";") ? text.dropLast() + "\\;" : text }
     func killChoices() -> [BotReply.Button] {
-        rows().compactMap { row -> BotReply.Button? in
-            let session = String(row.split(separator: "|", omittingEmptySubsequences: false)[0])
-            guard let separator = session.firstIndex(of: "-") else { return nil }
-            let agent = String(session[..<separator])
-            let name = String(session[session.index(after: separator)...])
-            guard Self.agents.contains(agent), Self.validName(name) else { return nil }
+        rows().map { row -> BotReply.Button in
+            let (_, name, agent) = Self.identity(row)
             return .init(text: "\(agentName(agent)): \(name)", data: "/kill_session \(agent)/\(name)")
         }.sorted { $0.data < $1.data }
     }
     func kill(_ name: String) throws -> String {
-        let session: String
-        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        if parts.count == 2, Self.agents.contains(parts[0]), Self.validName(parts[1]) {
-            session = "\(parts[0])-\(parts[1])"
-            guard (try? tmux(["has-session", "-t", "=\(session)"])) != nil else {
-                throw VitalsError("No matching agent session; it may have already ended. Use /kill_session to refresh the list.")
-            }
-        } else {
-            guard Self.validName(name), let match = existing(name) else { throw VitalsError("No matching agent session") }
-            session = match
+        guard let session = rows().map(Self.identity).first(where: { [$0.name, $0.session, "\($0.agent)/\($0.name)"].contains(name) })?.session else {
+            throw VitalsError("No matching agent session; it may have already ended. Use /kill_session to refresh the list.")
         }
         _ = try tmux(["kill-session", "-t", "=\(session)"])
         return "Ended \(name). Conversations and any worktrees are retained by the agent."

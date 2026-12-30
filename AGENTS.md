@@ -73,7 +73,7 @@ shell files only bootstrap builds or forward old entry points.
   terminal prompt into memory; unattended calls fail before SSH.
 - Paths support HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR and HERDOFMACS_DATA_DIR.
 - Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
-  bot_offset, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
+  bot_offset, session_names, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
 - SQLite uses bound parameters, busy timeouts and idempotent schema
   migration. The previous version must still read the database, because a failed
   self-update goes back to it: only add tables or nullable columns. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
@@ -148,13 +148,17 @@ shell files only bootstrap builds or forward old entry points.
   runs no bot, and unlocking it needs a computer.
 - Validate session names, resolve case-insensitive owner/repo paths and reject
   traversal/symlink escapes. Preserve shared Claude/Codex session limits.
-- Claude runs `claude [--worktree name] --rc name`. Codex sessions
+- Claude runs `claude [--worktree name] --name name --rc name`. Codex sessions
   require a running app-server with Remote Control connected.
   Use `--remote unix://<socket-path>` for the verified socket, except with
   `--worktree`: Codex refuses both together, and uses the same server without
   `--remote`. Leave the
   daemon lifecycle to Codex. With `remote_control.enabled: false`, refuse
   new sessions. Never send Codex pairing codes to Telegram.
+- Claude and Codex show the session's plain name; its tmux session is `<name>-<agent>`.
+  `@rc_agent` marks herd's tmux sessions; never list or end one without it.
+- Codex lists a conversation only after a message or a goal. Set a paused goal and
+  clear it. Never send a message or start a turn for the user.
 - Start tmux with `disclaim: true`, so agents never get the app's macOS permissions.
   It must fail when macOS lacks the call; never fall back to a normal start. Test App
   Management only through `AppManagement.check()`, because a direct test answers for

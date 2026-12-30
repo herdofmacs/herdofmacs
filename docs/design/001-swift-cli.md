@@ -433,20 +433,30 @@ an exact-case match wins, and ambiguous alternatives fail. Non-Git directories
 are supported.
 
 Explicit names match `[A-Za-z0-9_-]{1,40}`. Generated names combine a sanitized
-folder name and timestamp. Names are unique across `claude-<name>` and
-`codex-<name>` sessions. Both types share the configured session limit.
+folder name and the date (`MMDD`), and add the hour, minute and second one at a
+time while the shorter name is taken. A name is taken if a Claude or Codex session has it or
+`session_names` lists it for today. The apps show the name, and the tmux session
+is `<name>-claude` or `<name>-codex`.
+`@rc_agent` marks the sessions that herd started; it lists and ends no others.
+Claude and Codex share the configured session limit.
 
 Worktree policy is `always`, `named` (only when an explicit name was supplied),
 or `never`. Worktrees are requested only for Git folders. Commands preserve each
 agent's default permission and approval modes.
 
-Claude starts with `--rc <name>`. For Codex sessions,
+Claude starts with `--name <name> --rc <name>`. For Codex sessions,
 herdofmacs reads the running app-server's socket path from
 `codex app-server daemon version`. The server must report `connected`
 through `remoteControl/status/read` within five seconds. Sessions use
 `--remote unix://<socket-path>`, except with `--worktree`: Codex refuses both
 together, and uses the same server without `--remote`. The bot never requests pairing codes.
 The bot leaves the daemon and its settings untouched.
+
+The Codex app hides a conversation until it has a message or a goal. After the
+launch, herd finds the new conversation with `thread/loaded/list` and
+`thread/read`, names it, sets a paused goal and clears it. This starts no turn.
+If no single new conversation matches the folder, or a request fails, the session
+keeps running and the reply says to send a first message.
 
 With `remote_control.enabled: false`, the bot refuses new sessions.
 
@@ -557,6 +567,7 @@ All persistent state defaults to `~/.local/share/herdofmacs`:
 | `last_notification` | Last successful health notification epoch and status |
 | `last_ntfy_push` | Reading time (epoch) of the last successful ntfy push |
 | `bot_offset` | Next Telegram update ID, atomically replaced |
+| `session_names` | Session names generated today, one per line |
 | `bot_ready` | Process ID and version of the bot, written after its first successful poll |
 | `previous-app` | Copy of HerdOfMacs.app from before the last update |
 | `failed_update` | Last version that failed its checks, and the report |
