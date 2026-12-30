@@ -59,6 +59,19 @@ tempwatch:
   consecutive: 2         # consecutive breaches before alerting
   realert_seconds: 1800  # min seconds between repeat alerts while hot
 
+# Swap in use shows as 🟡 and is not a problem until it reaches degraded_gib.
+# Swap files share the disk: from degraded_gib on, a disk too full to hold
+# critical_gib is critical too.
+swap:
+  degraded_gib: 16
+  critical_gib: 32  # default: twice degraded_gib
+
+# Cost of the chip's energy in /status. The currency is printed before the
+# amount, so quote one that needs a space: "CHF ".
+energy:
+  price_per_kwh: 0.3623
+  currency: €
+
 update:
   # When the scheduled update runs (launchd StartCalendarInterval).
   # /update in Telegram runs it on demand.

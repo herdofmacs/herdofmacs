@@ -4,6 +4,8 @@ import Yams
 struct Settings: Decodable {
     struct Features: Decodable { var prevent_sleep: Bool?; var restart_after_power_loss: Bool? }
     struct Temperature: Decodable { var warn_avg: Double?; var consecutive: Int?; var realert_seconds: Int? }
+    struct Swap: Decodable { var degraded_gib: Double?; var critical_gib: Double? }
+    struct Energy: Decodable { var price_per_kwh: Double?; var currency: String? }
     struct Schedule: Decodable { var weekday: Int?; var hour: Int?; var minute: Int? }
     struct Restart: Decodable { var label: String?; var command: String?; var check: String? }
     struct Update: Decodable {
@@ -23,6 +25,8 @@ struct Settings: Decodable {
     var machine_name: String?
     var features: Features?
     var tempwatch: Temperature?
+    var swap: Swap?
+    var energy: Energy?
     var update: Update?
     var remote_control: Remote?
     var telegram: Telegram?
@@ -40,6 +44,10 @@ struct Settings: Decodable {
     var warnAverage: Double { tempwatch?.warn_avg ?? 85 }
     var consecutive: Int { tempwatch?.consecutive ?? 2 }
     var realert: Int { tempwatch?.realert_seconds ?? 1800 }
+    var swapDegraded: Double { swap?.degraded_gib ?? 16 }
+    var swapCritical: Double { swap?.critical_gib ?? swapDegraded * 2 }
+    var energyPrice: Double { energy?.price_per_kwh ?? 0.3623 }
+    var currency: String { energy?.currency ?? "€" }
     var updateTimeout: Double { max(60, (update?.timeout_minutes ?? 60) * 60) }
     var telegramEnabled: Bool { telegram?.enabled ?? true }
     var remoteControlEnabled: Bool { remote_control?.enabled ?? true }
@@ -66,6 +74,13 @@ struct Settings: Decodable {
               (0...6).contains(settings.schedule["Weekday"]!), (0...23).contains(settings.schedule["Hour"]!),
               (0...59).contains(settings.schedule["Minute"]!), settings.updateTimeout.isFinite else {
             throw VitalsError("Invalid temperature thresholds, session settings, or update schedule in config.yaml")
+        }
+        guard settings.swapDegraded > 0, settings.swapCritical > settings.swapDegraded, settings.swapCritical.isFinite else {
+            throw VitalsError("swap.degraded_gib in config.yaml must be above 0, and swap.critical_gib above it")
+        }
+        guard settings.energyPrice >= 0, settings.energyPrice.isFinite, (1...8).contains(settings.currency.count),
+              settings.currency.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw VitalsError("energy.price_per_kwh in config.yaml must be 0 or more, and energy.currency 1 to 8 characters")
         }
         if let role = settings.telegram?.role, TelegramRole(rawValue: role) == nil {
             throw VitalsError("telegram.role in config.yaml must be gateway, client or notifier")

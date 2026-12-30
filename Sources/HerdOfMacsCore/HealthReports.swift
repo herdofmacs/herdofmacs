@@ -1,15 +1,6 @@
 import Foundation
 
-private typealias Reading = [String: SQLValue]
-
-private func whole(_ value: Double) -> String {
-    String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), value.rounded(.down))
-}
-
-private let hourlyLoad = """
-    (SELECT avg(load_avg_1) FROM health_checks
-     WHERE timestamp > datetime(sample.timestamp, '-1 hour') AND timestamp <= sample.timestamp) AS load_avg_60
-    """
+private typealias Reading = Readings.Row
 
 private struct Metric {
     let label: String
@@ -29,18 +20,18 @@ private struct Metric {
     private static func gibibytes(_ pages: Double) -> Double { pages * Double(getpagesize()) / 1073741824 }
 
     static let cpu = Metric("CPU %", "cpu_idle_pct", convert: { 100 - $0 })
-    static let load = Metric("Load 1m", "load_avg_1")
-    static let load5 = Metric("Load 5m", "load_avg_5")
-    static let load60 = Metric("Load 60m", "load_avg_60")
-    static let loads: [Metric] = [.load, .load5, .load60]
+    /// The label carries the core count: "Load /10" is full at 10.
+    static func load(_ row: Reading) -> Metric {
+        Metric("Load" + (row["cpu_cores"]?.double.map { " /\(whole($0))" } ?? ""), "load_avg_1")
+    }
     static let active = Metric("Active GiB", "memory_active_pages", convert: gibibytes)
     static let free = Metric("Free GiB", "memory_free_pages", convert: gibibytes)
     static let compressed = Metric("Compressed GiB", "memory_compressed_pages", convert: gibibytes)
-    static let swap = Metric("Swap MiB", "swap_used_mb")
+    static let swap = Metric("Swap GiB", "swap_used_mb", convert: { $0 / 1024 })
     static let temperature = Metric("Die °C", "cpu_die_temp_avg", format: whole)
     static let peak = Metric("Hottest °C", "cpu_die_temp_max", format: whole)
     static let power = Metric("Chip W", "combined_power_mw", convert: { $0 / 1000 })
-    static let summary: [Metric] = [.temperature, .cpu, .active, .swap, .power]
+    static func summary(_ row: Reading) -> [Metric] { [.load(row), .cpu, .temperature, .power] }
 
     func display(_ row: Reading) -> String { value(row).map(format) ?? "N/A" }
 
@@ -57,27 +48,23 @@ extension CommandDispatcher {
             throw VitalsError("History count must be a positive integer")
         }
         let db = FileManager.default.fileExists(atPath: paths.database.path) ? try Database(paths.database, readOnly: true) : nil
-        let columns = command.name == "load" ? "timestamp, cpu_cores, load_avg_1, load_avg_5, \(hourlyLoad)" : "*"
-        let day = try db?.query("""
-            SELECT \(columns), strftime('%s', timestamp, 'utc') AS epoch FROM health_checks AS sample
-            WHERE timestamp > ? AND timestamp <= ? ORDER BY timestamp DESC, id DESC
-            """, [.text(stamp(now.addingTimeInterval(-86400))), .text(stamp(now))]) ?? []
-        let reports = HealthReports(name: settings.machineName, day: day, now: now, db: db)
+        let day = try db?.lastDay(now: now) ?? []
+        let reports = HealthReports(settings: settings, day: day, now: now)
         var blocks: [ReportBlock]
         switch command.name {
         case "status", "detail":
-            let latest: Reading
-            if let row = day.first, let epoch = row["epoch"]?.double, now.timeIntervalSince1970 - epoch <= 120 {
-                latest = row
-            } else {
-                latest = HealthCollector(runner: runner, settings: settings, home: paths.home).collect(now: now).values
+            var current = reports
+            if day.first?["epoch"]?.double.map({ now.timeIntervalSince1970 - $0 <= 120 }) != true {
+                var fresh = HealthCollector(runner: runner, settings: settings, home: paths.home).collect(now: now).values
+                fresh["epoch"] = .number(now.timeIntervalSince1970)
+                current = HealthReports(settings: settings, day: [fresh] + day, now: now)
             }
-            blocks = try reports.summary(latest)
+            blocks = current.summary()
             if command.name == "detail" {
-                blocks += reports.detail(latest)
+                blocks += current.detail()
                 blocks += [.heading("🌐 Network"), network()]
             } else {
-                blocks += reports.percentiles(latest)
+                blocks.append(current.overview(Metric.summary(current.latest)))
             }
             let signIns = SignIns(paths: paths, runner: runner, now: now)
             let key = CredentialKey(home: paths.home, settings: settings, runner: runner, now: now)
@@ -94,21 +81,25 @@ extension CommandDispatcher {
                 SELECT * FROM health_checks
                 WHERE timestamp <= ? ORDER BY timestamp DESC, id DESC LIMIT ?
                 """, [.text(stamp(now)), .number(Double(min(count, 20)))]) ?? []
-            guard let latest = rows.first else { return BotReply(text: "No health check data available yet.") }
-            blocks = try reports.history(rows) + reports.percentiles(latest)
+            guard !rows.isEmpty else { return BotReply(text: "No health check data available yet.") }
+            blocks = reports.history(rows)
+            if !day.isEmpty { blocks.append(reports.overview(Metric.summary(reports.latest))) }
         default:
-            guard let latest = day.first else { return BotReply(text: "No health checks in the last 24h.") }
-            blocks = try reports.trends(command.name, latest: latest)
+            guard !day.isEmpty else { return BotReply(text: "No health checks in the last 24h.") }
+            blocks = reports.trends(command.name)
         }
         return BotReply(blocks: blocks)
     }
 }
 
 private struct HealthReports {
-    let name: String
+    let settings: Settings
+    /// The last 24 hours, newest first.
     let day: [Reading]
     let now: Date
-    let db: Database?
+    var name: String { settings.machineName }
+    var latest: Reading { day.first ?? [:] }
+    var readings: Readings { Readings(day) }
 
     func health(_ row: Reading) -> String {
         switch row["overall_status"]?.string {
@@ -119,114 +110,129 @@ private struct HealthReports {
         }
     }
 
-    func loads(_ row: Reading) throws -> [String] {
-        var sample = row
-        if sample["load_avg_60"] == nil {
-            sample["load_avg_60"] = try db?.query("SELECT \(hourlyLoad) FROM (SELECT ? AS timestamp) AS sample",
-                                                  [row["timestamp"] ?? .null]).first?["load_avg_60"]
-        }
-        return Metric.loads.map { $0.display(sample) }
-    }
-
     func cores(_ row: Reading) -> String { row["cpu_cores"]?.double.map(whole) ?? "N/A" }
 
-    func loadNow(_ row: Reading) throws -> [ReportBlock] {
-        [.table([["Load", "1m", "5m", "60m mean"], ["Now"] + (try loads(row))]),
-         .formatted([.italic("Cores"), .text(" · "), .bold(cores(row))])]
-    }
-
-    func summary(_ row: Reading) throws -> [ReportBlock] {
-        let timestamp = row["timestamp"]?.string ?? ""
-        let pressure = row["thermal_pressure"]?.string ?? "N/A"
-        var blocks: [ReportBlock] = [
-            .formatted([.bold(health(row)), .text(" · \(name)")]),
-            .formatted([.italic(timestamp), .text(" · "), .italic("Thermal pressure"), .text(" "), .bold(pressure)])
-        ]
-        blocks += try loadNow(row)
-        let watts = day.compactMap(Metric.power.value)
-        if !watts.isEmpty {
-            let mean = watts.reduce(0, +) / Double(watts.count)
-            blocks.append(.formatted([.italic("⚡ Chip"), .text(" · "), .bold("\(number(mean)) W"), .text(" mean · "),
-                                      .bold("~\(number(24 * mean)) Wh"), .text(" / 24h (\(watts.count) samples)")]))
-        } else {
-            blocks.append(.formatted([.italic("⚡ Chip"), .text(" · No power readings in the last 24h")]))
+    func summary() -> [ReportBlock] {
+        let issues = readings.issues()
+        var lines = issues
+        if let percent = latest["battery_pct"]?.double, !issues.contains(where: { $0.contains(" Battery · ") }) {
+            let left = latest["battery_minutes"]?.double.map { "\(span($0 * 60)) left" } ?? "no estimate yet"
+            lines.append("🔋 Battery · \(whole(percent))% · \(left)")
         }
-        return blocks
+        let swap = swapLine()
+        if !issues.contains(swap) { lines.append(swap) }
+        return [.formatted([.bold(health(latest)), .text(" · \(name)")]),
+                .formatted([.italic(latest["timestamp"]?.string ?? "")]),
+                .paragraph(lines.joined(separator: "\n")), .paragraph(energy())]
     }
 
-    func statistics(_ metrics: [Metric], latest: Reading, windows: [(String, [Reading])] = []) -> ReportBlock {
-        var rows = [["Window"] + metrics.map(\.label), ["Now"] + metrics.map { $0.display(latest) }]
-        for (label, samples) in windows {
-            rows.append([label] + metrics.map { metric in metric.mean(samples).map(metric.format) ?? "N/A" })
+    /// Swap in use is worth seeing, but the Mac is healthy until it reaches the limit in config.yaml.
+    func swapLine() -> String {
+        if let issue = readings.issues().first(where: { $0.contains(" Swap · ") }) { return issue }
+        func used(_ row: Reading) -> Bool { !["N/A", Metric.swap.format(0)].contains(Metric.swap.display(row)) }
+        guard Metric.swap.value(latest) != nil else { return "⚪ Swap · N/A" }
+        guard used(latest) else { return "🟢 Swap · none" }
+        return "🟡 Swap · \(Metric.swap.display(latest)) GiB\(lasting(readings.streak(used)))"
+            + (change(.swap).map { ", \($0)" } ?? "") + " · degraded from \(limit(settings.swapDegraded))"
+    }
+
+    /// Measured energy: each reading covers the time since the one before it, so sleep adds nothing.
+    func energy() -> String {
+        var wattHours = 0.0, previous: Double?, count = 0
+        for row in day.reversed() {
+            guard let watts = Metric.power.value(row), let epoch = row["epoch"]?.double else { continue }
+            wattHours += watts * min(epoch - (previous ?? epoch - 60), 300) / 3600
+            previous = epoch
+            count += 1
         }
-        let stats = metrics.map { SampleStats(day.compactMap($0.value)) }
-        for (label, key) in [("p50", \SampleStats.p50), ("p90", \.p90), ("p99", \.p99)] {
-            rows.append([label] + zip(metrics, stats).map { metric, sample in
-                sample.map { metric.format($0[keyPath: key]) } ?? "N/A"
-            })
+        guard count > 0 else { return "⚡ Chip · No power readings in the last 24h" }
+        func money(_ value: Double) -> String {
+            value > 0 && value < 0.01 ? "under \(settings.currency)0.01" : settings.currency + number(value)
         }
-        return .table(rows)
+        let cost = wattHours / 1000 * settings.energyPrice
+        return "⚡ Chip · \(number(wattHours)) Wh in 24h · \(money(cost)) a day, \(money(cost * 365)) a year"
     }
 
-    func percentiles(_ latest: Reading) -> [ReportBlock] {
-        [.heading("Last 24h · \(day.count) checks"), statistics(Metric.summary, latest: latest)]
+    /// The mean of the last 15 minutes against the 15 minutes that ended an hour ago. Single readings jump too much.
+    func change(_ metric: Metric) -> String? {
+        let recent = readings.window(0..<900).compactMap(metric.value), before = readings.window(3600..<4500).compactMap(metric.value)
+        guard recent.count >= 5, before.count >= 5 else { return nil }
+        let new = recent.reduce(0, +) / Double(recent.count), old = before.reduce(0, +) / Double(before.count)
+        let arrow = new > old ? "↑" : "↓"
+        // A percentage of degrees Celsius means nothing.
+        if metric.label == Metric.temperature.label { return abs(new - old) >= 5 ? "\(arrow) \(whole(abs(new - old))) °C in 1h" : nil }
+        guard old > 0, abs(new / old - 1) >= 0.25 else { return nil }
+        return "\(arrow) \(whole(abs(new / old - 1) * 100))% in 1h"
     }
 
-    func detail(_ row: Reading) -> [ReportBlock] {
+    /// Now beside what is usual: the p90 of the last 24 hours without the last one, so a new problem does not hide itself.
+    func overview(_ metrics: [Metric]) -> ReportBlock {
+        .table([["Metric", "Now", "Usual", "Trend"]] + metrics.map { metric in
+            let current = metric.display(latest)
+            let samples = readings.window(3600..<86401).compactMap(metric.value)
+            guard current != "N/A", samples.count >= 60, let usual = SampleStats(samples)?.p90 else {
+                return [metric.label, current, "N/A", current == "N/A" ? "N/A" : "Needs more history"]
+            }
+            func high(_ row: Reading) -> Bool { metric.value(row).map { $0 > usual && metric.format($0) != metric.format(usual) } ?? false }
+            let trend = high(latest) ? "High" + lasting(readings.streak(high)) : "Usual"
+            return [metric.label, current, "up to \(metric.format(usual))", [trend, change(metric)].compactMap { $0 }.joined(separator: ", ")]
+        })
+    }
+
+    func statistics(_ metrics: [Metric]) -> ReportBlock {
+        let hour = readings.window(0..<3600)
+        return .table([["Metric", "Now", "1h avg", "p50", "p90", "p99"]] + metrics.map { metric in
+            let stats = SampleStats(day.compactMap(metric.value))
+            return [metric.label, metric.display(latest)]
+                + [metric.mean(hour), stats?.p50, stats?.p90, stats?.p99].map { $0.map(metric.format) ?? "N/A" }
+        })
+    }
+
+    func detail() -> [ReportBlock] {
+        let row = latest
         func field(_ key: String) -> String { row[key]?.string ?? "N/A" }
-        let end = row["epoch"]?.double ?? now.timeIntervalSince1970
-        let windows = [1, 5, 60].map { minutes in
-            let start = end - Double(minutes * 60)
-            return ("\(minutes)m mean", day.filter { ($0["epoch"]?.double ?? 0) > start })
-        }
-        func table(_ metrics: [Metric]) -> ReportBlock {
-            statistics(metrics, latest: row, windows: windows)
-        }
         func labeled(_ name: String, _ value: String) -> ReportBlock {
             .formatted([.italic(name), .text(" · "), .bold(value)])
         }
         let throttled = row["thermal_throttled"]?.double.map { $0 == 1 ? "Yes" : "No" } ?? "N/A"
         let memory = row["memory_total_gb"]?.double.map(whole) ?? "N/A"
         return [
-            .paragraph("Means end at the latest check · Percentiles cover 24h"),
+            .paragraph("p50, p90 and p99 cover the last 24h"),
             .heading("🌡 Temperature"),
-            table([.temperature, .peak]),
+            statistics([.temperature, .peak]),
             labeled("Throttled", throttled),
             labeled("CPU", "\(cores(row)) cores"),
-            table([.cpu, Metric("User %", "cpu_user_pct"), Metric("System %", "cpu_sys_pct"), Metric("Idle %", "cpu_idle_pct")]),
+            statistics([.load(row), .cpu, Metric("User %", "cpu_user_pct"), Metric("System %", "cpu_sys_pct")]),
             .heading("Efficiency and performance cores"),
-            table([Metric("E busy %", "e_cluster_idle_pct", convert: { 100 - $0 }),
-                   Metric("P busy %", "p_cluster_idle_pct", convert: { 100 - $0 }),
-                   Metric("E MHz", "e_cluster_freq_mhz"), Metric("P MHz", "p_cluster_freq_mhz")]),
-            .heading("Load"),
-            table([.load, .load5, Metric("Load 15m", "load_avg_15")]),
+            statistics([Metric("E busy %", "e_cluster_idle_pct", convert: { 100 - $0 }),
+                        Metric("P busy %", "p_cluster_idle_pct", convert: { 100 - $0 }),
+                        Metric("E MHz", "e_cluster_freq_mhz"), Metric("P MHz", "p_cluster_freq_mhz")]),
             labeled("Memory", "\(memory) GiB"),
-            table([.active, .free, .compressed, .swap]),
+            statistics([.active, .free, .compressed, .swap]),
             labeled("⚡ Power", field("power_source")),
-            table([Metric("Chip mW", "combined_power_mw"), Metric("CPU mW", "cpu_power_mw"), Metric("GPU mW", "gpu_power_mw")]),
+            statistics([.power, Metric("CPU W", "cpu_power_mw", convert: { $0 / 1000 }), Metric("GPU W", "gpu_power_mw", convert: { $0 / 1000 })]),
             labeled("Disk SMART", field("disk_smart_status"))
         ]
     }
 
-    func history(_ rows: [Reading]) throws -> [ReportBlock] {
+    func history(_ rows: [Reading]) -> [ReportBlock] {
         let stamps = rows.map { $0["timestamp"]?.string ?? "" }
         let date = stamps.first?.prefix(10) ?? ""
         let sameDate = stamps.allSatisfy { $0.hasPrefix(date) }
         let times = stamps.map { String($0.dropFirst(sameDate ? 11 : 5)) }
-        let checks = try zip(times, rows).map { time, row in
-            [time, health(row), row["thermal_pressure"]?.string ?? "N/A"] + (try loads(row))
-        }
-        let metrics = zip(times, rows).map { time, row in [time] + Metric.summary.map { $0.display(row) } }
+        let checks = zip(times, rows).map { time, row in [time, health(row), row["thermal_pressure"]?.string ?? "N/A"] }
+        let summary = Metric.summary(rows.first ?? [:]) + [.swap]
+        let metrics = zip(times, rows).map { time, row in [time] + summary.map { $0.display(row) } }
         return [.heading("\(name) · Recent checks" + (sameDate ? " · \(date)" : "")),
-                .table([["Time", "Health", "Pressure", "Load 1m", "5m", "60m mean"]] + checks),
-                .table([["Time"] + Metric.summary.map(\.label)] + metrics)]
+                .table([["Time", "Health", "Pressure"]] + checks),
+                .table([["Time"] + summary.map(\.label)] + metrics)]
     }
 
-    func trends(_ command: String, latest: Reading) throws -> [ReportBlock] {
+    func trends(_ command: String) -> [ReportBlock] {
         let metrics: [Metric]
         switch command {
-        case "cpu": metrics = [.cpu, .load]
-        case "load": metrics = Metric.loads
+        case "cpu": metrics = [.cpu, .load(latest)]
+        case "load": metrics = [.load(latest)]
         case "memory": metrics = [.active, .free, .compressed, .swap]
         case "swap": metrics = [.swap]
         default: metrics = [.temperature, .peak, .power]
@@ -240,8 +246,9 @@ private struct HealthReports {
         var blocks: [ReportBlock] = [.heading("\(name) · \(command == "cpu" ? "CPU" : command.capitalized) · 24h")]
         if command == "load" {
             blocks.append(.heading(latest["timestamp"]?.string ?? "Time unavailable"))
-            blocks += try loadNow(latest)
+            blocks.append(overview(metrics))
         }
+        if metrics.contains(where: { $0.label == Metric.swap.label }) { blocks.append(.paragraph(swapLine())) }
         blocks.append(.paragraph("Hourly means, oldest → newest · Dots mark gaps"))
         for metric in metrics {
             let means = hours.map(metric.mean)

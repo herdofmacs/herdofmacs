@@ -154,6 +154,10 @@ Changes to installed schedules or machine features require running the installer
 | `tempwatch.warn_avg` | 85°C average die threshold; finite, greater than 0 and less than 150 |
 | `tempwatch.consecutive` | 2 consecutive hot samples; must be positive |
 | `tempwatch.realert_seconds` | 1800 seconds between repeat alerts; nonnegative, including zero |
+| `swap.degraded_gib` | 16 GiB; must be positive |
+| `swap.critical_gib` | Twice `degraded_gib`; must be above it |
+| `energy.price_per_kwh` | 0.3623; finite and nonnegative |
+| `energy.currency` | `€`; 1–8 characters, printed before the amount |
 | `update.schedule.weekday` | 0 (Sunday), range 0–6 |
 | `update.schedule.hour` | 4, range 0–23 |
 | `update.schedule.minute` | 0, range 0–59 |
@@ -280,18 +284,20 @@ two minutes old, they collect a live snapshot without writing a row.
 | Thermal pressure | `sudo -n /usr/bin/powermetrics --samplers thermal,cpu_power,gpu_power -n 1 -i 1000` | Nominal is normal; moderate warns; heavy/critical/trapping/sleeping are critical; unknown pressure warns |
 | Power and clusters | powermetrics CPU/GPU/combined mW, mean per-core idle percentages and active-time-weighted MHz by cluster. Cluster totals supply missing per-core data. | No separate power threshold |
 | Fan information | Raw powermetrics report, including fan/RPM lines when provided | No independent numeric fan table or threshold |
-| CPU activity/processes | Second sample from `top -l 2 -s 1 -n 5` for user, system and idle percentages | Busy percentage ≥80 warns and ≥95 is critical. Missing idle data warns. |
-| Memory and swap | `sysctl hw.memsize` for total GiB, `vm_stat` for page counts and `sysctl vm.swapusage` for swap MiB | Swap ≥8 GiB warns and ≥16 GiB is critical. Missing swap data warns |
+| CPU activity/processes | Second sample from `top -l 2 -s 1 -n 5` for user, system and idle percentages | ≥90% busy warns when the 15-minute load is also ≥core count. Missing idle data warns. |
+| Memory and swap | `sysctl hw.memsize` for total GiB, `vm_stat` for page counts and `sysctl vm.swapusage` for swap MiB | Swap ≥`swap.degraded_gib` warns. It is critical when it is also ≥`swap.critical_gib`, or when used swap plus free disk space is below `swap.critical_gib`. Missing swap data warns |
 | Disk | `diskutil info -plist disk0`; optional `sudo -n smartctl -a disk0` | Failing SMART or an explicit smartctl FAILED result is critical; missing disk SMART status warns |
-| Uptime/load | `uptime`, `sysctl hw.ncpu`, `sysctl vm.loadavg`; core count and 1/5/15-minute load | One-minute load ≥core count warns; ≥2×core count is critical |
+| Uptime/load | `uptime`, `sysctl hw.ncpu`, `sysctl vm.loadavg`; core count and 1/5/15-minute load | Graded with CPU activity: load alone jumps after a wake while the CPU is idle. Missing load warns |
 | Throttling | `pmset -g therm`; CPU speed limit and warning output | A speed limit below 100% or recognized recorded thermal warnings warns |
-| Power source | `pmset -g batt`; AC, Battery, or Unknown | Any source other than AC warns |
+| Power source | `pmset -g batt`; AC, Battery, or Unknown, with the battery's percentage and minutes left | Under 60 minutes left warns; under 30 is critical. No estimate is healthy. An unknown source warns |
 | Prevent-sleep feature | `pmset -g` when enabled | Sleep setting other than 0, including unknown, warns and suggests reinstallation |
 
 Collector subprocesses have 20-second limits. Failed collection commands add
 warnings; unavailable numeric fields remain SQL NULL. The highest issue severity
 wins: any critical issue yields `CRITICAL`; otherwise any warning yields
-`DEGRADED`; otherwise the check is `HEALTHY`. The database retains metrics rather
+`DEGRADED`; otherwise the check is `HEALTHY`. `issues` stores one line per problem,
+`🟠 Name · value · normal: range`, and NULL when there is none. Reports, alerts and the menu
+bar show these lines. Reports and alerts add how long the same name has been in `issues`. The database retains metrics rather
 than entire raw command reports; raw diagnostic sections are printed locally.
 
 Severity changes trigger immediate notifications. Unchanged DEGRADED and
@@ -370,13 +376,13 @@ does. Restarting other Macs is available only in the terminal.
 
 | Command | Implemented behavior |
 |---|---|
-| `status` | Show health, load, chip energy, 24-hour percentiles and sign-ins |
-| `detail` | Show readings by category with 1m, 5m and 60m means and 24-hour percentiles. List network addresses and sign-ins. |
-| `history [N]` | Show recent checks and 24-hour percentiles. Cap positive counts at 20 and default to 5 |
+| `status` | Show health with its reasons, battery, swap, chip energy and cost, readings beside their usual range, and sign-ins |
+| `detail` | Show readings by category with 1-hour means and 24-hour percentiles. List network addresses and sign-ins. |
+| `history [N]` | Show recent checks and the table from `status`. Cap positive counts at 20 and default to 5 |
 | `cpu` | Chart busy time and load over 24 hours |
-| `load` | Show 1m and 5m load, a 60m mean of 1m readings and the core count. Chart all windows over 24 hours. |
+| `load` | Show the 1-minute load beside its usual range and the core count. Chart it over 24 hours. |
 | `memory` | Chart memory and swap usage over 24 hours |
-| `swap` | Chart hourly mean swap usage in MiB over 24 hours |
+| `swap` | Chart hourly mean swap usage in GiB over 24 hours |
 | `thermal` | Chart die temperatures and chip power over 24 hours |
 | `update` | Kickstart the independent update job unless it is running |
 | `update_log` | Latest run status/failures and summary, or a recent live log tail; stale RUNNING rows display as INTERRUPTED |
@@ -567,12 +573,12 @@ SQL NULL represents absent numeric measurements. The retained schema is:
 
 | Table | Fields |
 |---|---|
-| `health_checks` | `id`, `timestamp`, `thermal_pressure`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `cpu_power_mw`, `gpu_power_mw`, `combined_power_mw`, `e_cluster_freq_mhz`, `p_cluster_freq_mhz`, `e_cluster_idle_pct`, `p_cluster_idle_pct`, `cpu_user_pct`, `cpu_sys_pct`, `cpu_idle_pct`, `memory_total_gb`, `memory_free_pages`, `memory_active_pages`, `memory_compressed_pages`, `swap_used_mb`, `disk_smart_status`, `load_avg_1`, `load_avg_5`, `load_avg_15`, `cpu_cores`, `thermal_throttled`, `power_source`, `overall_status` |
+| `health_checks` | `id`, `timestamp`, `thermal_pressure`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `cpu_power_mw`, `gpu_power_mw`, `combined_power_mw`, `e_cluster_freq_mhz`, `p_cluster_freq_mhz`, `e_cluster_idle_pct`, `p_cluster_idle_pct`, `cpu_user_pct`, `cpu_sys_pct`, `cpu_idle_pct`, `memory_total_gb`, `memory_free_pages`, `memory_active_pages`, `memory_compressed_pages`, `swap_used_mb`, `disk_smart_status`, `load_avg_1`, `load_avg_5`, `load_avg_15`, `cpu_cores`, `thermal_throttled`, `power_source`, `overall_status`, `issues`, `battery_pct`, `battery_minutes` |
 | `health_daily` | `day`, `metric`, `state`, `samples`, `mean`, `p50`, `p90`, `p99` |
 | `temp_spikes` | `id`, `timestamp`, `cpu_die_temp_avg`, `cpu_die_temp_max`, `streak`, `alerted` |
 | `update_runs` | `id`, `started_at`, `finished_at`, `duration_s`, `status`, `exit_code`, `ok_steps`, `failed_steps`, `upgraded`, `restarted`, `log_path` |
 
-The compactor writes counts for text values and nearest-rank percentiles
+The compactor writes counts for text values except `issues`, and nearest-rank percentiles
 and means for numeric sensors. It skips missing readings. One transaction
 per local day saves the aggregates and deletes the raw checks. The day
 containing the seven-day cutoff stays intact.

@@ -203,7 +203,7 @@ and the Telegram bot. Quit stops only this display: the background jobs keep run
 |---|---|
 | Smiling | All good |
 | Smiling, blue dot | A newer HerdOfMacs is published; "Update and restart" installs it |
-| Shocked, red dot | The last health check was critical, or degraded on mains power |
+| Shocked, red dot | The last health check was critical or degraded. The window lists the reasons |
 | Asleep | No health check for 10 minutes |
 
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
@@ -823,13 +823,13 @@ BotFather expects one `command - description` line per command, with no
 leading slash. The current list:
 
 ```text
-status - Health now, 24-hour percentiles and sign-ins
+status - Health now, what is wrong or unusual, and sign-ins
 detail - Sensor readings, power use and network addresses
-history - [N] — Last N checks and 24-hour percentiles (default 5, max 20)
+history - [N] — Last N checks and how now compares (default 5, max 20)
 cpu - CPU and load trends over 24 hours
-load - 1m, 5m and 60m load with 24-hour trends
+load - Load now and its trend over 24 hours
 memory - Memory and swap trends over 24 hours
-swap - Swap usage in MiB over 24 hours
+swap - Swap usage in GiB over 24 hours
 thermal - Temperature and power trends over 24 hours
 update - Update software now and report the result when done
 update_log - Progress or result of the last update
@@ -856,10 +856,10 @@ treats `-` and `_` the same and ignores case). New commands are added to
 
 | Command | What it does |
 |---|---|
-| `/status` | Health and load, latest readings beside 24-hour percentiles, estimated chip energy and [sign-ins](#sign-ins) |
-| `/detail` | Current readings by category, short-term means, 24-hour percentiles, network addresses and sign-ins |
-| `/history [N]` | Recent checks with load and the same percentile table as `/status` (default 5, maximum 20) |
-| `/load` | Latest 1m, 5m and 60m load beside the core count, with a 24-hour chart for each |
+| `/status` | Health with the reason for each problem, readings that are higher than usual, chip energy and cost, and [sign-ins](#sign-ins) |
+| `/detail` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses and sign-ins |
+| `/history [N]` | Recent checks and the same table as `/status` (default 5, maximum 20) |
+| `/load` | Load now beside what is usual, with a 24-hour chart |
 | `/cpu`, `/memory`, `/swap`, `/thermal` | Charts of hourly averages for the last 24 hours |
 | `/update` | Starts the `update` launchd job and sends the result when it finishes |
 | `/update_log` | Live tail of a running update, or the last run's per-step summary |
@@ -891,13 +891,42 @@ restarted. If something failed, the full log is attached.
 
 `/status` and `/detail` use the latest check if it is at most two minutes
 old. Otherwise they take a fresh reading without adding it to the history.
-The Mac supplies the 1-minute and 5-minute load averages. The 60-minute
-mean uses the stored 1-minute readings in the hour ending at each check.
-`/load` and `herd load` show the time of the latest stored check.
 
-`/detail` shows the current reading and the mean of stored readings in
-the preceding 1, 5 and 60 minutes. The p50, p90 and p99 rows show the
-nearest-rank percentiles of available readings over the last 24 hours.
+Each problem gets one line with its value, how long it has lasted and the normal range:
+
+```text
+🟠 DEGRADED · Mac Mini
+🟠 Swap · 18.20 GiB for 25m · normal: below 16, critical from 32
+```
+
+| Check | 🟠 Degraded | 🔴 Critical |
+|---|---|---|
+| CPU temperature | From 85 °C | From 95 °C |
+| Thermal pressure | Moderate | Heavy or worse |
+| CPU | At least 90% busy while the 15-minute load is at or above the core count | Never |
+| Swap | From `swap.degraded_gib` (16) | From `swap.critical_gib` (32), or from `degraded_gib` when the disk is too full to hold `critical_gib` |
+| Battery | Under 1 hour left | Under 30 minutes left |
+| Disk SMART | Unavailable | Failing |
+
+A reading that is unavailable, CPU throttling and a drifted `features` setting are
+degraded too. Running on battery is healthy while an hour or more is left, and until macOS has an
+estimate. Swap in use below the limit shows as 🟡 and leaves the Mac healthy.
+
+The table in `/status` compares each reading with the last 24 hours:
+
+- **Usual** is the 90th percentile of the last 24 hours without the last one. It needs 60
+  checks.
+- **Trend** says "High" and for how long when the reading is above that. A dip of
+  up to five minutes does not restart the time. A longer dip or a gap in the checks, such
+  as sleep, does. A reading that stays high becomes usual after about three hours.
+- **↑ 35% in 1h** compares the mean of the last 15 minutes with the 15 minutes that
+  ended an hour ago. It appears from 25%, or from 5 °C for temperature.
+
+`Load /10` is the 1-minute load average on a Mac with 10 cores: at 10, every core has
+work. `/load` and `herd load` show the time of the latest stored check.
+
+`/detail` shows the current reading, the mean of the last hour, and the
+nearest-rank p50, p90 and p99 of the last 24 hours.
 Reports round temperatures down to whole degrees Celsius after calculating
 statistics. Core counts and total RAM use whole numbers.
 
@@ -905,11 +934,12 @@ CPU shows busy time. The E and P columns show efficiency and performance
 cores. When per-core readings are available, `herd` averages busy time
 across cores in each group and weights each frequency by its active time.
 Memory shows active pages converted to GiB using the Mac's page size.
-Swap usage triggers a warning at 8 GiB and a critical alert at 16 GiB.
 
-The chip estimate multiplies mean combined power in watts by 24 hours.
-The sample count shows how much data supports the estimate. Gaps can skew
-the result. The estimate excludes power used by the rest of the Mac.
+Chip W is the power the chip draws now. The energy line adds up the power readings of the last
+24 hours in Wh. Each reading covers the time since the one before it, up to five minutes, so
+sleep adds nothing. The cost uses `energy.price_per_kwh` (0.3623) and
+`energy.currency` (€), and the yearly figure is 365 times the last 24 hours. Both
+leave out the display, the disks and the rest of the Mac.
 
 Each chart runs from oldest to newest. One bar represents the mean of one
 hour. A dot marks an hour with no data. Telegram shows the metric in italics

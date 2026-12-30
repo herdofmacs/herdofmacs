@@ -44,18 +44,19 @@ package final class Monitor: @unchecked Sendable {
     package func dashboard(latestRelease: String?, now: Date = Date()) -> Dashboard {
         let database = try? Database(paths.database, readOnly: true)
         let check = try? database?.query("""
-            SELECT overall_status, power_source, strftime('%s', timestamp, 'utc') AS epoch FROM health_checks ORDER BY id DESC LIMIT 1
+            SELECT *, strftime('%s', timestamp, 'utc') AS epoch FROM health_checks ORDER BY id DESC LIMIT 1
             """).first
         let age = (check?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 }
         let failed = FailedUpdate(paths).flatMap { failed in version.flatMap { Self.isNewer(failed.version, than: $0) ? failed : nil } }
         let newVersion = version.flatMap { current in latestRelease.flatMap { Self.isNewer($0, than: failed?.version ?? current) ? $0 : nil } }
-        let state = Self.state(age: age, health: check?["overall_status"]?.string, onBattery: check?["power_source"]?.string == "Battery", hasUpdate: newVersion != nil)
+        let state = Self.state(age: age, health: check?["overall_status"]?.string, hasUpdate: newVersion != nil)
         let checked = age.map { "Last health check \(Self.ago($0))" } ?? "No health check yet. Run herd install in Terminal."
+        let problems = Readings.problems(check)
         let title: String, detail: String
         switch state {
         case .ok: (title, detail) = ("All good", checked)
         case .update: (title, detail) = ("All good, update ready", checked)
-        case .alert: (title, detail) = ("This Mac needs attention", "Run herd detail in Terminal for the reasons")
+        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd status in Terminal for the reasons" : problems.joined(separator: "\n"))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
         return Dashboard(state: state, title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
@@ -64,10 +65,9 @@ package final class Monitor: @unchecked Sendable {
     }
 
     /// Health checks run every minute, so 10 minutes without one means that the jobs stopped.
-    static func state(age: Double?, health: String?, onBattery: Bool, hasUpdate: Bool) -> MacState {
+    static func state(age: Double?, health: String?, hasUpdate: Bool) -> MacState {
         guard let age, age <= 600 else { return .stopped }
-        // Running on battery alone makes a check DEGRADED, which is normal for a MacBook.
-        if health == "CRITICAL" || (health == "DEGRADED" && !onBattery) { return .alert }
+        if health == "CRITICAL" || health == "DEGRADED" { return .alert }
         return hasUpdate ? .update : .ok
     }
     static func ago(_ seconds: Double) -> String {

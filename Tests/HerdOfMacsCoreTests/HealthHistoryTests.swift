@@ -31,35 +31,34 @@ final class HealthHistoryTests: TemporaryTest {
         XCTAssertTrue(status.text.hasPrefix("🟢 HEALTHY · Mac <Mini> & Co"))
         XCTAssertEqual(status.blocks[0].html, "<b>🟢 HEALTHY</b> · Mac &lt;Mini&gt; &amp; Co")
         XCTAssertTrue(status.blocks[1].html.hasPrefix("<i>\(stamp(now))</i>"))
-        XCTAssertTrue(status.plain.contains("\(stamp(now)) · Thermal pressure nominal"))
-        XCTAssertTrue(status.text.contains("1.25 W mean · ~30.00 Wh"))
+        XCTAssertFalse(status.plain.contains("Thermal pressure"))
+        XCTAssertTrue(status.text.contains("🟡 Swap · 0.18 GiB for 1m · degraded from 16"), status.text)
+        XCTAssertTrue(status.text.contains("⚡ Chip · 0.15 Wh in 24h · under €0.01 a day, €0.02 a year"), status.text)
         XCTAssertTrue(status.text.contains("Signed in · ChatGPT"))
         XCTAssertFalse(status.text.contains("Network"))
         let tables = status.blocks.compactMap { block -> [[String]]? in
             if case .table(let rows) = block { return rows }
             return nil
         }
-        XCTAssertEqual(tables.first?.last, ["Now", "4.00", "5.00", "3.00"])
-        XCTAssertEqual(tables[1].map { $0[0] }, ["Window", "Now", "p50", "p90", "p99"])
-        XCTAssertEqual(tables[1].map { $0[2] }, ["CPU %", "4.00", "4.00", "7.00", "7.00"])
-        XCTAssertEqual(tables[1].map { $0[3] }, ["Active GiB", "1.00", "1.00", "1.00", "1.00"])
-        XCTAssertEqual(tables[1].map { $0[1] }, ["Die °C", "34", "34", "37", "37"])
+        XCTAssertEqual(tables[0], [["Metric", "Now", "Usual", "Trend"], ["Load /10", "4.00", "N/A", "Needs more history"],
+                                   ["CPU %", "4.00", "N/A", "Needs more history"], ["Die °C", "34", "N/A", "Needs more history"],
+                                   ["Chip W", "1.25", "N/A", "Needs more history"]])
         XCTAssertEqual(status.blocks.dropLast().last, .heading("Sign-ins"))
         let detail = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
         XCTAssertEqual(status.blocks.prefix(2), detail.blocks.prefix(2))
         let groups = detail.blocks.compactMap { block -> [[String]]? in
-            guard case .table(let rows) = block, rows.first?.first == "Window" else { return nil }
+            guard case .table(let rows) = block, rows.first?.first == "Metric" else { return nil }
             return rows
         }
-        XCTAssertEqual(groups.count, 6)
+        XCTAssertEqual(groups.count, 5)
         for rows in groups {
-            XCTAssertEqual(rows.map { $0[0] }, ["Window", "Now", "1m mean", "5m mean", "60m mean", "p50", "p90", "p99"])
+            XCTAssertEqual(rows[0], ["Metric", "Now", "1h avg", "p50", "p90", "p99"])
         }
-        XCTAssertEqual(groups[0].map { $0[1] }, ["Die °C", "34", "34", "33", "33", "34", "37", "37"])
-        XCTAssertEqual(groups[0].map { $0[2] }, ["Hottest °C", "39", "39", "38", "38", "39", "42", "42"])
-        XCTAssertEqual(groups[3][1], ["Now", "4.00", "5.00", "15.00"])
-        XCTAssertEqual(groups[4][1], ["Now", "1.00", "N/A", "N/A", "183.50"])
-        XCTAssertEqual(groups[5][1], ["Now", "1250.00", "N/A", "N/A"])
+        XCTAssertEqual(groups[0][1], ["Die °C", "34", "33", "34", "37", "37"])
+        XCTAssertEqual(groups[0][2], ["Hottest °C", "39", "38", "39", "42", "42"])
+        XCTAssertEqual(groups[1][1], ["Load /10", "4.00", "3.00", "4.00", "7.00", "7.00"])
+        XCTAssertEqual(groups[3].map { $0[1] }, ["Now", "1.00", "N/A", "N/A", "0.18"])
+        XCTAssertEqual(groups[4].map { $0[1] }, ["Now", "1.25", "N/A", "N/A"])
         for text in ["CPU · 10 cores", "Memory · 16 GiB", "192.0.2.1", "✅ Signed in · ChatGPT"] {
             XCTAssertTrue(detail.plain.contains(text), text)
         }
@@ -70,7 +69,7 @@ final class HealthHistoryTests: TemporaryTest {
         XCTAssertFalse(detail.plain.contains("🟠 Claude"))
         XCTAssertLessThan(detail.plain.utf16.count, 4000)
         let history = try dispatcher.healthReply(ParsedCommand("/history 2"), now: now)
-        XCTAssertTrue(history.blocks.contains(.table(tables[1])))
+        XCTAssertTrue(history.blocks.contains(.table(tables[0])))
         XCTAssertFalse(history.plain.contains("99.00"))
         XCTAssertEqual(try db.query("SELECT * FROM health_checks").count, 4)
         XCTAssertFalse(runner.calls.contains { $0.executable == "sudo" })
@@ -86,9 +85,8 @@ final class HealthHistoryTests: TemporaryTest {
         }
         let reply = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
         XCTAssertTrue(reply.blocks.contains(.table([
-            ["Window", "Die °C", "Hottest °C"], ["Now", "30", "N/A"],
-            ["1m mean", "31", "N/A"], ["5m mean", "32", "N/A"], ["60m mean", "34", "N/A"],
-            ["p50", "33", "N/A"], ["p90", "80", "N/A"], ["p99", "80", "N/A"]
+            ["Metric", "Now", "1h avg", "p50", "p90", "p99"],
+            ["Die °C", "30", "34", "33", "80", "80"], ["Hottest °C", "N/A", "N/A", "N/A", "N/A", "N/A"]
         ])))
     }
 
@@ -98,7 +96,7 @@ final class HealthHistoryTests: TemporaryTest {
         let db = try Database(paths.database)
         for (age, value) in [(86400, 100.0), (7250, 2.0), (7200, 6.0), (0, 8.0)] {
             try db.insertHealth(["timestamp": .text(stamp(now.addingTimeInterval(-Double(age)))),
-                                 "load_avg_1": .number(value), "swap_used_mb": .number(value),
+                                 "load_avg_1": .number(value), "swap_used_mb": .number(value * 1024),
                                  "cpu_die_temp_avg": .number(value)])
         }
         for command in ["/cpu", "/memory", "/thermal"] {
@@ -109,10 +107,11 @@ final class HealthHistoryTests: TemporaryTest {
         }
         let swap = try dispatcher.healthReply(ParsedCommand("/swap"), now: now)
         XCTAssertTrue(swap.plain.contains("Swap · 24h"))
-        XCTAssertTrue(swap.plain.contains("Swap MiB · 4.00 to 8.00"))
-        XCTAssertEqual(swap.blocks.count, 4)
+        XCTAssertTrue(swap.plain.contains("Swap GiB · 4.00 to 8.00"))
+        XCTAssertEqual(swap.blocks.count, 5)
+        XCTAssertEqual(swap.blocks[1], .paragraph("🟡 Swap · 8.00 GiB just now · degraded from 16"))
         XCTAssertEqual(swap.blocks.last, .chart(String(repeating: "·", count: 21) + "▁·█"))
-        XCTAssertEqual(swap.blocks[2].html, "<i>Swap MiB</i> · <b>4.00</b> to <b>8.00</b>")
+        XCTAssertEqual(swap.blocks[3].html, "<i>Swap GiB</i> · <b>4.00</b> to <b>8.00</b>")
     }
 
     func testChartsStayFlatWhenEndpointsDisplayTheSameValue() throws {
@@ -140,13 +139,9 @@ final class HealthHistoryTests: TemporaryTest {
         }
         let reply = try dispatcher.healthReply(ParsedCommand("/load"), now: now)
         XCTAssertTrue(reply.plain.contains(stamp(now.addingTimeInterval(-60))))
-        XCTAssertTrue(reply.blocks.contains(.table([["Load", "1m", "5m", "60m mean"], ["Now", "4.00", "5.00", "3.00"]])))
-        XCTAssertTrue(reply.plain.contains("\n\nCores · 10\n\n"))
-        XCTAssertTrue(reply.plain.contains("Load 1m · 3.00 to 8.00"))
-        XCTAssertTrue(reply.plain.contains("Load 5m · 4.00 to 9.00"))
-        XCTAssertTrue(reply.plain.contains("Load 60m · 3.50 to 10.00"))
-        XCTAssertEqual(reply.blocks.filter { if case .chart = $0 { return true }; return false }.count, 3)
-        XCTAssertFalse(reply.plain.contains("15m"))
+        XCTAssertTrue(reply.blocks.contains(.table([["Metric", "Now", "Usual", "Trend"], ["Load /10", "4.00", "N/A", "Needs more history"]])))
+        XCTAssertTrue(reply.plain.contains("Load /10 · 3.00 to 8.00"))
+        XCTAssertEqual(reply.blocks.filter { if case .chart = $0 { return true }; return false }.count, 1)
         XCTAssertThrowsError(try dispatcher.healthReply(ParsedCommand("/load 5"), now: now))
         XCTAssertTrue(runner.calls.isEmpty)
     }
@@ -158,8 +153,8 @@ final class HealthHistoryTests: TemporaryTest {
         let db = try Database(paths.database)
         try db.insertHealth(["timestamp": .text(stamp(now)), "load_avg_5": .number(0)])
         let reply = try dispatcher.healthReply(ParsedCommand("/load"), now: now)
-        XCTAssertTrue(reply.blocks.contains(.table([["Load", "1m", "5m", "60m mean"], ["Now", "N/A", "0.00", "N/A"]])))
-        XCTAssertTrue(reply.plain.contains("Load 60m · No readings"))
+        XCTAssertTrue(reply.blocks.contains(.table([["Metric", "Now", "Usual", "Trend"], ["Load", "N/A", "N/A", "N/A"]])))
+        XCTAssertTrue(reply.plain.contains("Load · No readings"))
     }
 
     func testSwapCommandOnlyReadsStoredMeasurements() async throws {
@@ -170,12 +165,12 @@ final class HealthHistoryTests: TemporaryTest {
         let db = try Database(paths.database)
         try db.insertHealth(["timestamp": .text(stamp(now)), "swap_used_mb": .null])
         let missing = try dispatcher.healthReply(ParsedCommand("/swap"), now: now)
-        XCTAssertTrue(missing.plain.contains("Swap MiB · No readings"))
+        XCTAssertTrue(missing.plain.contains("Swap GiB · No readings"))
         XCTAssertThrowsError(try dispatcher.healthReply(ParsedCommand("/swap 3"), now: now))
         XCTAssertTrue(runner.calls.isEmpty)
     }
 
-    func testHistoryCapsRowsAndUsesEachChecksOwnHourAcrossDates() throws {
+    func testHistoryCapsRowsAcrossDates() throws {
         let db = try Database(paths.database)
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
         for i in 0...20 {
@@ -184,11 +179,67 @@ final class HealthHistoryTests: TemporaryTest {
                                  "load_avg_1": .number(Double(i))])
         }
         let reply = try dispatcher.healthReply(ParsedCommand("/history 50"), now: now)
-        guard case .table(let rows) = reply.blocks[1] else { return XCTFail("Missing history") }
+        guard case .table(let rows) = reply.blocks[2] else { return XCTFail("Missing history") }
         XCTAssertEqual(rows.count, 21)
-        XCTAssertEqual(rows[1].last, "9.00")
-        XCTAssertEqual(rows.last?.last, "19.50")
+        XCTAssertEqual(rows[1][1], "0.00")
+        XCTAssertEqual(rows.last?[1], "19.00")
         XCTAssertLessThan(reply.text.utf16.count, 4000)
+    }
+
+    /// One check a minute for 24 hours, newest first. `make` gets the age in minutes.
+    private func day(_ make: (Int) -> [String: SQLValue]) -> [Readings.Row] {
+        (0..<1440).map { age in
+            var row = make(age)
+            row["epoch"] = .number(now.timeIntervalSince1970 - Double(age * 60))
+            return row
+        }
+    }
+
+    func testStreakEndsAfterFiveMinutesWithoutAMatchOrACheck() {
+        func seconds(_ ages: [Int], _ matches: Set<Int>) -> Double {
+            Readings(ages.map { ["epoch": .number(Double(-$0 * 60)), "n": .number(Double($0))] }).streak { matches.contains(Int($0["n"]!.double!)) }
+        }
+        XCTAssertEqual(seconds([0, 1, 2, 3], [0]), 0)
+        XCTAssertEqual(seconds([0, 1, 2, 3, 4], [0, 1, 4]), 240, "a short dip does not restart it")
+        XCTAssertEqual(seconds([0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 8]), 60, "a long dip does")
+        XCTAssertEqual(seconds([0, 1, 60, 61], [0, 1, 60, 61]), 60, "sleep does too")
+        XCTAssertEqual(seconds([], []), 0)
+    }
+
+    func testProblemsSayHowLongTheyHaveLasted() {
+        let swap = "🟠 Swap · 18.00 GiB · normal: below 16, critical from 32"
+        func issues(_ minutes: Int) -> [String] { Readings(day { ["issues": $0 <= minutes ? .text(swap) : .null] }).issues() }
+        XCTAssertEqual(issues(0), ["🟠 Swap · 18.00 GiB just now · normal: below 16, critical from 32"])
+        XCTAssertEqual(issues(25), ["🟠 Swap · 18.00 GiB for 25m · normal: below 16, critical from 32"])
+        XCTAssertEqual(issues(130), ["🟠 Swap · 18.00 GiB for 2h 10m · normal: below 16, critical from 32"])
+        XCTAssertEqual(issues(1440), ["🟠 Swap · 18.00 GiB for 24h or more · normal: below 16, critical from 32"])
+        let battery = "🟠 Battery · 45m left (20%) · normal: 1h or more, critical under 30m"
+        XCTAssertEqual(Readings(day { _ in ["issues": .text(battery + "\n" + swap.replacingOccurrences(of: "🟠", with: "🔴"))] }).issues().first, battery)
+        XCTAssertEqual(Readings(day { ["issues": .text($0 == 0 ? swap.replacingOccurrences(of: "🟠", with: "🔴") : swap)] }).issues().first?.contains("24h or more"), true,
+                       "a problem that gets worse keeps its start")
+    }
+
+    func testStatusTellsUsualRecentAndLastingReadingsApart() throws {
+        let runner = RecordingRunner()
+        runner.respond = { _ in ProcessResult(status: 0, output: "") }
+        let db = try Database(paths.database)
+        try db.query("BEGIN")
+        for age in 0..<1440 {
+            try db.insertHealth(["timestamp": .text(stamp(now.addingTimeInterval(-Double(age * 60)))), "overall_status": .text("HEALTHY"),
+                                 "cpu_cores": .number(10), "load_avg_1": .number(age <= 62 ? 6 : 2), "cpu_idle_pct": .number(age < 5 ? 50 : 90),
+                                 "cpu_die_temp_avg": .number(age < 30 ? 48 : 40), "combined_power_mw": .number(2000), "swap_used_mb": .number(0),
+                                 "battery_pct": .number(65), "battery_minutes": .number(200)])
+        }
+        try db.query("COMMIT")
+        let reply = try CommandDispatcher(paths: paths, settings: try Settings.parse("energy: {price_per_kwh: 0.5, currency: $}"), runner: runner)
+            .healthReply(ParsedCommand("/status"), now: now)
+        XCTAssertTrue(reply.blocks.contains(.paragraph("🔋 Battery · 65% · 3h 20m left\n🟢 Swap · none")), reply.plain)
+        XCTAssertTrue(reply.blocks.contains(.paragraph("⚡ Chip · 48.00 Wh in 24h · $0.02 a day, $8.76 a year")), reply.plain)
+        XCTAssertTrue(reply.blocks.contains(.table([
+            ["Metric", "Now", "Usual", "Trend"], ["Load /10", "6.00", "up to 2.00", "High for 1h 2m, ↑ 114% in 1h"],
+            ["CPU %", "50.00", "up to 10.00", "High for 4m, ↑ 133% in 1h"], ["Die °C", "48", "up to 40", "High for 29m, ↑ 8 °C in 1h"],
+            ["Chip W", "2.00", "up to 2.00", "Usual"]
+        ])), reply.plain)
     }
 
     func testCompactOnlyWholeDaysBeforeSevenDaysAndKeepStates() throws {
@@ -196,7 +247,7 @@ final class HealthHistoryTests: TemporaryTest {
         let old = String(stamp(now.addingTimeInterval(-9 * 86400)).prefix(10))
         for value in 1...100 {
             try db.insertHealth(["timestamp": .text(old + " 10:00:00"), "cpu_die_temp_avg": .number(Double(value)),
-                                 "overall_status": .text(value == 100 ? "CRITICAL" : "HEALTHY"),
+                                 "overall_status": .text(value == 100 ? "CRITICAL" : "HEALTHY"), "issues": .text("problem \(value)"),
                                  "thermal_throttled": .number(value == 100 ? 1 : 0)])
         }
         try db.insertHealth(["timestamp": .text(old + " 11:00:00"), "cpu_die_temp_avg": .null])
@@ -213,6 +264,7 @@ final class HealthHistoryTests: TemporaryTest {
         let row = try XCTUnwrap(daily.first)
         XCTAssertEqual(row["day"], .text(old))
         XCTAssertEqual(row["samples"], .number(100))
+        XCTAssertTrue(try db.query("SELECT * FROM health_daily WHERE metric='issues'").isEmpty)
         XCTAssertEqual(row["mean"], .number(50.5))
         XCTAssertEqual(row["p50"], .number(50))
         XCTAssertEqual(row["p90"], .number(90))
