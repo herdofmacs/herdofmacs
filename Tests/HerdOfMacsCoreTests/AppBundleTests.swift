@@ -113,8 +113,8 @@ final class AppBundleTests: TemporaryTest {
             let status = try await Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: messenger).run(dryRun: dryRun)
             XCTAssertEqual(runner.calls.contains { $0.executable == "topgrade" }, !skipped)
             let message = try XCTUnwrap(messenger.messages.first)
-            XCTAssertEqual(messenger.messages.count, 1)
-            XCTAssertEqual(message.contains("SKIPPED"), skipped)
+            XCTAssertEqual(messenger.messages.count, skipped ? 1 : 2)
+            XCTAssertEqual(message.contains("Update skipped"), skipped)
             guard skipped else { continue }
             XCTAssertEqual(status, 1)
             XCTAssertTrue(message.contains("herd permissions") && message.contains("SSH"))

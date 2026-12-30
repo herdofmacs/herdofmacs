@@ -37,7 +37,7 @@ final class UpdateTests: TemporaryTest {
         let status = try await updater.run()
         XCTAssertEqual(status, 0)
         XCTAssertEqual(events, ["quit", "reopen"])
-        XCTAssertTrue(messenger.messages.first?.contains("Restarted: Claude") == true)
+        XCTAssertTrue(messenger.messages.last?.hasSuffix("Restarted\n\nClaude") == true)
         events = []
         _ = try await updater.run()
         XCTAssertTrue(events.isEmpty, "Unchanged version")
@@ -98,6 +98,86 @@ final class UpdateTests: TemporaryTest {
         XCTAssertEqual(summary.status(ProcessResult(status: 124, output: "", timedOut: true)), "TIMEOUT")
         XCTAssertEqual(UpdateSummary("crash").status(ProcessResult(status: 1, output: "")), "ERROR")
     }
+    // Lines from real topgrade 18 logs.
+    private let realRun = """
+        ―― 23:56:07 - mise ――
+        mise ✗ pnpm@12.25.1  798ms · failed: GitHub artifact attestations verification failed
+        Upgraded 1 tool:
+          node 26.13.1 → 26.14.0
+        DEBUG error: not for the report
+        mise ERROR Failed to install aqua:pnpm/pnpm@12: verification failed
+           0: Command failed: `/opt/homebrew/bin/mise upgrade --yes`
+        ―― 04:00:20 - rustup ――
+          stable-aarch64-apple-darwin updated - rustc 1.101.0 (4fe83d837 2026-12-22) (from rustc 1.100.1 (20ddd0171 2026-11-25))
+        ―― 04:00:27 - Node Package Manager ――
+        npm notice New major version of npm available! 11.21.3 -> 12.2.3
+        ―― 04:00:29 - Claude Code ――
+        Successfully updated from 2.1.356 to version 2.1.358
+        ―― 04:00:36 - Claude Code Plugins ――
+        ✔ Plugin "tasks" updated from 0.4.0 to 0.7.1 for scope user. Restart to apply changes.
+        ―― 04:00:50 - Brew ――
+        ==> Upgrading libksba
+          1.9.2 -> 1.9.3\u{20}
+        ==> Upgraded 2 outdated packages
+        libksba     1.9.2      -> 1.9.3
+        fontconfig  2.18.4     -> 2.19.0
+        ―― 23:11:41 - Brew - Cask ――
+        ==> Upgrading dotsecenv
+          0.15.1 -> 0.15.2
+        dotsecenv/tap/dotsecenv  0.15.1 -> 0.15.2
+        ―― 23:11:50 - worktrees ――
+           62cfbe2..04bbf74  main       -> origin/main
+        ―― 23:12:00 - Summary ――
+        mise: FAILED
+        rustup: OK
+        npm: OK
+        Claude Code: OK
+        Claude Code Plugins: OK
+        Brew (ARM): OK
+        Brew Cask (ARM): OK
+        """
+    func testSummaryReadsUpgradesAndErrorsFromEachTool() {
+        let summary = UpdateSummary(realRun)
+        XCTAssertEqual(summary.upgraded, ["node 26.13.1 -> 26.14.0", "Rust 1.100.1 -> 1.101.0", "Claude Code 2.1.356 -> 2.1.358", "tasks 0.4.0 -> 0.7.1",
+                                          "libksba 1.9.2 -> 1.9.3", "fontconfig 2.18.4 -> 2.19.0", "dotsecenv 0.15.1 -> 0.15.2"])
+        XCTAssertEqual(summary.errors, ["mise: Failed to install aqua:pnpm/pnpm@12: verification failed"])
+        // Without one error block for each failed step, only the names are certain.
+        XCTAssertEqual(UpdateSummary("―― 12:00:00 - Summary ――\nRust: FAILED\n").errors, ["Rust: failed. See the log."])
+        XCTAssertEqual(UpdateSummary("starting\n\nerror: unexpected argument\n").errors, ["starting\nerror: unexpected argument"])
+    }
+    func testReportSaysWhatHappened() throws {
+        func report(_ output: String, _ status: String, restarted: [String] = [], notes: [String] = []) -> String {
+            Updater.report(name: "Mini", status: status, dryRun: false, seconds: 84, summary: UpdateSummary(output), restarted: restarted, notes: notes).text
+        }
+        let quiet = report("―― 12:00:00 - Summary ――\nHomebrew: OK\nnpm: OK\n", "OK")
+        XCTAssertEqual(quiet, "🟢 Update finished · Mini\n\nNo new versions reported. 2 steps succeeded in 1 min.")
+        let mixed = report(realRun, "FAILED", restarted: ["Claude", "Codex (restart failed: could not reopen)"], notes: ["herdofmacs: now 1.1.0, reinstalled"])
+        XCTAssertTrue(mixed.hasPrefix("🟠 Update finished with errors · Mini\n\n7 new versions installed. 6 steps succeeded and 1 failed in 1 min."), mixed)
+        let errors = try XCTUnwrap(mixed.range(of: "Errors")), installed = try XCTUnwrap(mixed.range(of: "Installed\n"))
+        XCTAssertLessThan(errors.lowerBound, installed.lowerBound)
+        XCTAssertTrue(mixed.contains("• mise: Failed to install") && mixed.contains("• Codex (restart failed: could not reopen)"))
+        XCTAssertTrue(mixed.contains("libksba      1.9.2 → 1.9.3"), mixed)
+        XCTAssertTrue(mixed.hasSuffix("Restarted\n\nClaude\n\nherdofmacs: now 1.1.0, reinstalled"), mixed)
+        XCTAssertTrue(report("half", "TIMEOUT").hasPrefix("🔴 Update timed out · Mini"))
+        XCTAssertTrue(report("half", "ERROR").contains("• half"))
+        let many = (1...40).map { "tool\($0)  1 -> 2" }.joined(separator: "\n")
+        XCTAssertTrue(report(many + "\n―― 12:00:00 - Summary ――\nHomebrew: OK\n", "OK").contains("and 10 more"))
+    }
+    func testStartIsAnnouncedAndAFailedAnnouncementDoesNotStopTheUpdate() async throws {
+        let runner = RecordingRunner(), messenger = RecordingMessenger()
+        runner.respond = { [success] _ in
+            XCTAssertEqual(messenger.messages.count, 1)
+            return ProcessResult(status: 0, output: success)
+        }
+        _ = try await Updater(paths: paths, settings: try Settings.parse("machine_name: Mini"), runner: runner, messenger: messenger).run()
+        XCTAssertTrue(messenger.messages[0].hasPrefix("▶️ Update started · Mini"), messenger.messages[0])
+        XCTAssertEqual(messenger.messages.count, 2)
+        messenger.fail = true
+        runner.respond = { [success] _ in messenger.fail = false; return ProcessResult(status: 0, output: success) }
+        let status = try await Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: messenger).run()
+        XCTAssertEqual(status, 0)
+        XCTAssertEqual(messenger.messages.count, 3)
+    }
     func testDryRunRecordsResultWithoutRestartOrSelfUpdate() async throws {
         let runner = RecordingRunner(), messenger = RecordingMessenger()
         runner.respond = { [success] _ in ProcessResult(status: 0, output: success) }
@@ -113,8 +193,8 @@ final class UpdateTests: TemporaryTest {
         XCTAssertTrue(runner.calls[0].arguments.contains("brew_formula"))
         XCTAssertEqual(try Database(paths.database).query("SELECT status FROM update_runs")[0]["status"], .text("OK"))
         XCTAssertEqual(try Database(paths.database).query("SELECT dry_run FROM update_runs")[0]["dry_run"]?.double, 1)
-        XCTAssertTrue(messenger.messages.first?.contains("Update — OK (dry run)") == true)
-        XCTAssertTrue(messenger.messages.first?.contains("herd config repair") == true)
+        XCTAssertTrue(messenger.messages.last?.contains("Dry run finished") == true)
+        XCTAssertTrue(messenger.messages.last?.contains("herd config repair") == true)
         XCTAssertEqual(readText(file), config)
         let logs = try FileManager.default.contentsOfDirectory(at: paths.data.appendingPathComponent("update-logs"), includingPropertiesForKeys: nil)
         XCTAssertTrue(readText(try XCTUnwrap(logs.first)).contains("update.tools excludes marketplace steps"))

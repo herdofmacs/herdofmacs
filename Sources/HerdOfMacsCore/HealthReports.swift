@@ -100,7 +100,7 @@ extension CommandDispatcher {
             guard let latest = day.first else { return BotReply(text: "No health checks in the last 24h.") }
             blocks = try reports.trends(command.name, latest: latest)
         }
-        return BotReply(text: blocks.map(\.plain).joined(separator: "\n\n"), blocks: blocks)
+        return BotReply(blocks: blocks)
     }
 }
 

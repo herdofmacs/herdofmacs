@@ -62,6 +62,9 @@ struct BotReply: Equatable {
         }).joined(separator: "\n")
     }
 }
+extension BotReply {
+    init(blocks: [ReportBlock]) { self.init(text: blocks.map(\.plain).joined(separator: "\n\n"), blocks: blocks) }
+}
 
 struct CommandDispatcher {
     let paths: Paths
@@ -129,7 +132,7 @@ struct CommandDispatcher {
             try command.validateArity(0...0)
             if Updater.running(paths) { return "An update is already running. /update_log shows progress." }
             _ = try runner.output("launchctl", ["kickstart", "gui/\(getuid())/\(Paths.label).update"])
-            return "Update started. See /update_log for progress."
+            return "Update requested. See /update_log for progress."
         case "outdated":
             try command.validateArity(0...0)
             if Updater.running(paths) { return "An update is running. Use /update_log." }
@@ -218,7 +221,6 @@ protocol BotTransport: Messaging {
     func poll(offset: Int64) async throws -> [BotUpdate]
     func configure() async throws
     func typing() async throws
-    func send(_ reply: BotReply) async throws
     /// Stops the tapped button's loading indicator.
     func answer(callback id: String) async throws
 }
