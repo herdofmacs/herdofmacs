@@ -60,7 +60,7 @@ app. The desktop apps are not used.
 - Telegram only starts, lists and ends sessions. It never sees or sends what
   you type to the agent.
 - The terminal shows the same sessions: `herd list-sessions`, or
-  `tmux attach -t claude-<name>` to join one at the Mac. Both use your default
+  `tmux attach -t <name>` to join one at the Mac. Both use your default
   tmux server.
 - Sessions run as you, on your Mac, with your files and logins. Use a private
   chat with the bot, and turn on two-step verification in Telegram.
@@ -925,7 +925,7 @@ Temperature spikes and upgrade logs have separate histories.
 ### Claude and Codex sessions
 
 `/new_session_claude` and `/new_session_codex` start detached tmux sessions
-(`claude-<name>` or `codex-<name>`) with Remote Control on by default.
+(named after the session) with Remote Control on by default.
 Set `remote_control.enabled` to `false` in `config.yaml` to block new
 sessions. You can still list and end existing sessions.
 
@@ -951,13 +951,17 @@ sessions. You can still list and end existing sessions.
   and never answers a trust prompt; an untrusted folder is refused before
   anything starts.
 - **Name:** optional; letters, digits, `-` and `_` (tmux rewrites `.` and
-  `:`). Without one you get `<folder>-<MMDD-HHMMSS>`. Names are unique
-  across Claude and Codex, so `/kill_session <name>` always knows which to end.
+  `:`). Without one you get `<folder>-<MMDD>`, such as `jazzy-fish-1230`. If
+  that name was used today, the hour is added, then the minute, then the second:
+  `jazzy-fish-1230-17`, `jazzy-fish-1230-1728`, `jazzy-fish-1230-172851`.
+  tmux, Claude and Codex all show this name. Names are unique across your tmux
+  sessions, so `/kill_session <name>` always knows which to end. `herd` only
+  lists and ends sessions that it started.
 - **Worktrees:** with `remote_control.worktree: always` (the default) each
   session in a git repo gets its own worktree; `named` only when you pass a
   name; `never` runs in the folder itself. Folders that aren't git repos
   always run in place, and the reply says so.
-- **Claude** runs `claude [--worktree <name>] --rc <name>`. The bot
+- **Claude** runs `claude [--worktree <name>] --name <name> --rc <name>`. The bot
   includes the session link when Claude prints one.
 - **Codex** requires a running app-server with Remote Control connected.
   The bot finds the socket with `codex app-server daemon version`,
@@ -967,6 +971,9 @@ sessions. You can still list and end existing sessions.
   `--worktree` with `--remote`, and connects to the same app-server without it.
   If either check fails, the bot refuses the launch. Codex manages its
   own daemon. The bot never starts or restarts it.
+  The Codex app hides a conversation until its first message. `herd` names the new
+  conversation, then sets a paused goal and clears it, which makes the app list it
+  without a message or a model call. If that fails, the reply says so.
 - **Pairing** a phone with the Codex app happens on the Mac: run
   `codex remote-control pair` and enter the short-lived code in the app. The
   bot does not send pairing codes, because anyone who can read the chat could

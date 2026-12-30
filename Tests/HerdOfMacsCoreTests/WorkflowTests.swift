@@ -421,9 +421,9 @@ final class SessionAndInstallTests: TemporaryTest {
     let runningServer = #"{"status":"running","socketPath":"/tmp/test codex.sock"}"#
     func sessions(runner: Running = RecordingRunner()) throws -> Sessions {
         let settings = try Settings.parse("remote_control: {projects_dir: '\(directory.path)/projects', worktree: never}")
-        return Sessions(paths: paths, settings: settings, runner: runner, environment: ["HERDOFMACS_RC_STARTUP_WAIT": "0"], codexStatus: { socket in
+        return Sessions(paths: paths, settings: settings, runner: runner, environment: ["HERDOFMACS_RC_STARTUP_WAIT": "0"], codexRequest: { socket, method, _ in
             XCTAssertEqual(socket, "/tmp/test codex.sock")
-            return "connected"
+            return method == "remoteControl/status/read" ? ["status": "connected"] : [:]
         })
     }
     /// Records that the agent trusts these folders, as Claude and Codex do.
@@ -481,10 +481,10 @@ final class SessionAndInstallTests: TemporaryTest {
     }
     func testKillPickerPaginatesAndTargetsSelectedAgent() async throws {
         let runner = RecordingRunner()
-        let names = (0..<18).map { "codex-s" + String(format: "%02d", $0) }
+        let names = (0..<19).map { "s" + String(format: "%02d", $0) }
         runner.respond = { invocation in
             ProcessResult(status: 0, output: invocation.arguments.first == "list-sessions"
-                          ? (names + ["unrelated", "claude-shared", "codex-shared"]).map { $0 + "|1|/repo|0|codex|0" }.joined(separator: "\n") : "")
+                          ? (names.map { $0 + "|1|/repo|0|codex|0" } + ["shared|1|/a|b|0|claude|0", "claude-mine|1||0||"]).joined(separator: "\n") : "")
         }
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse(""), runner: runner)
         let first = try await dispatcher.reply(ParsedCommand("/kill_session"), ack: { _ in })
@@ -497,10 +497,15 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertTrue(last.text.contains("Page 3 of 3"))
         let buttons = [first, second, last].flatMap { $0.buttons.flatMap { $0 } }
         XCTAssertTrue(buttons.allSatisfy { $0.data.utf8.count <= BotReply.maxButtonData })
-        XCTAssertTrue(buttons.contains { $0.data == "/kill_session codex/shared" })
-        _ = try await dispatcher.reply(ParsedCommand("/kill_session codex/shared"), ack: { _ in })
-        XCTAssertTrue(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=codex-shared"] })
-        XCTAssertFalse(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=claude-shared"] })
+        XCTAssertTrue(buttons.contains { $0.data == "/kill_session claude/shared" })
+        XCTAssertFalse(buttons.contains { $0.data.contains("mine") }, "herd did not start this session")
+        for name in ["claude-mine", "codex/shared", "missing"] {
+            do { _ = try await dispatcher.reply(ParsedCommand("/kill_session " + name), ack: { _ in }); XCTFail(name) }
+            catch { XCTAssertTrue(String(describing: error).contains("No matching agent session"), "\(error)") }
+        }
+        XCTAssertFalse(runner.calls.contains { $0.arguments.first == "kill-session" })
+        for name in ["claude/shared", "s01"] { _ = try await dispatcher.reply(ParsedCommand("/kill_session " + name), ack: { _ in }) }
+        XCTAssertEqual(runner.calls.filter { $0.arguments.first == "kill-session" }.map(\.arguments), [["kill-session", "-t", "=shared"], ["kill-session", "-t", "=s01"]])
         for invalid in ["/kill_session --page 0", "/kill_session --page -1", "/kill_session --page nope", "/kill_session --page 1 extra", "/kill_session codex/../x"] {
             do { _ = try await dispatcher.reply(ParsedCommand(invalid), ack: { _ in }); XCTFail(invalid) } catch {}
         }
@@ -508,7 +513,7 @@ final class SessionAndInstallTests: TemporaryTest {
         let empty = try await dispatcher.reply(ParsedCommand("/kill_session"), ack: { _ in })
         XCTAssertEqual(empty.text, "No agent sessions running.")
         let kills = runner.calls.filter { $0.arguments.first == "kill-session" }.count
-        do { _ = try await dispatcher.reply(ParsedCommand("/kill_session codex/shared"), ack: { _ in }); XCTFail() }
+        do { _ = try await dispatcher.reply(ParsedCommand("/kill_session claude/shared"), ack: { _ in }); XCTFail() }
         catch { XCTAssertTrue(String(describing: error).contains("already ended")) }
         XCTAssertEqual(runner.calls.filter { $0.arguments.first == "kill-session" }.count, kills)
     }
@@ -575,7 +580,7 @@ final class SessionAndInstallTests: TemporaryTest {
         var sessions = Sessions(paths: paths, settings: try Settings.parse("remote_control: {worktree: always}"), runner: runner)
         sessions.environment = ["HERDOFMACS_RC_STARTUP_WAIT": "1"]
         let reply = try await sessions.start(agent: "claude", directory: folder, label: "~/new", requestedName: "first", attended: true, ack: { _ in })
-        XCTAssertTrue(reply.contains("tmux attach -t claude-first"), reply)
+        XCTAssertTrue(reply.contains("tmux attach -t first"), reply)
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         XCTAssertFalse(launch.arguments.contains("--worktree"))
@@ -648,9 +653,9 @@ final class SessionAndInstallTests: TemporaryTest {
         }
         var sessions = try sessions(runner: runner)
         for state in ["disabled", "connecting", "errored", "unknown", "failure"] {
-            sessions.codexStatus = { _ in
+            sessions.codexRequest = { _, _, _ in
                 if state == "failure" { throw VitalsError("private diagnostic") }
-                return state
+                return ["status": state]
             }
             do {
                 _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "test", ack: { _ in })
@@ -698,8 +703,8 @@ final class SessionAndInstallTests: TemporaryTest {
         listener.start(queue: .global())
         defer { listener.cancel(); try? FileManager.default.removeItem(atPath: socket) }
         await fulfillment(of: [ready], timeout: 3)
-        let status = try await CodexRemoteControl.status(socket)
-        XCTAssertEqual(status, "disabled")
+        let result = try await CodexRemoteControl.request(socket, "remoteControl/status/read", [:])
+        XCTAssertEqual(result["status"] as? String, "disabled")
     }
     #endif
     func testPairingCodesAreNotAvailableThroughTheBot() async throws {
@@ -743,7 +748,8 @@ final class SessionAndInstallTests: TemporaryTest {
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
         let rc = try XCTUnwrap(launch.arguments.firstIndex(of: "--rc"))
-        XCTAssertEqual(Array(launch.arguments[rc...].prefix(2)), ["--rc", "safe-name"])
+        XCTAssertEqual(Array(launch.arguments[(rc - 2)...].prefix(4)), ["--name", "safe-name", "--rc", "safe-name"])
+        XCTAssertEqual(Array(launch.arguments.prefix(4)), ["new-session", "-d", "-s", "safe-name"])
         XCTAssertFalse(launch.arguments.contains("--worktree"))
         XCTAssertFalse(launch.arguments.contains { $0.contains("dangerously") || $0.contains("permission-mode") || $0.contains("ask-for-approval") })
     }
@@ -767,6 +773,60 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertFalse(launch.arguments.contains("--worktree"))
         XCTAssertFalse(launch.arguments.contains { $0.contains("dangerously") || $0.contains("ask-for-approval") })
     }
+    func testGeneratedNamesGrowOnlyWhileTheShorterOneIsTaken() async throws {
+        try trust("claude", [try project("Owner/jazzy-fish")])
+        let runner = RecordingRunner()
+        // The user's own tmux session has the second name.
+        runner.respond = { invocation in
+            let missing = invocation.arguments.first == "list-sessions" || (invocation.arguments.first == "has-session" && invocation.arguments.last != "=jazzy-fish-1230-17")
+            return ProcessResult(status: missing ? 1 : 0, output: "")
+        }
+        var sessions = try sessions(runner: runner)
+        let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        func start(_ time: String) async throws {
+            let date = try XCTUnwrap(formatter.date(from: time))
+            sessions.now = { date }
+            _ = try await sessions.start(agent: "claude", project: "Owner/jazzy-fish", requestedName: nil, ack: { _ in })
+        }
+        for time in ["2026-12-30 17:28:51", "2026-12-30 17:28:51", "2026-12-30 17:28:51", "2026-12-30 17:28:52", "2026-12-31 09:00:00"] { try await start(time) }
+        let names = runner.calls.filter { $0.arguments.first == "new-session" }.map { $0.arguments[3] }
+        XCTAssertEqual(names, ["jazzy-fish-1230", "jazzy-fish-1230-1728", "jazzy-fish-1230-172851", "jazzy-fish-1230-172852", "jazzy-fish-1231"])
+        try await start("2026-12-31 09:00:00"); try await start("2026-12-31 09:00:00"); try await start("2026-12-31 09:00:00")
+        do { try await start("2026-12-31 09:00:00"); XCTFail("Only one session per second") }
+        catch { XCTAssertTrue(String(describing: error).contains("less than a second ago"), "\(error)") }
+    }
+    func testCodexSessionIsNamedAndListedWithoutStartingATurn() async throws {
+        let folder = try project("Owner/Repo")
+        try trust("codex", [folder])
+        let runner = RecordingRunner()
+        runner.respond = { [runningServer] invocation in
+            switch invocation.arguments.first {
+            case "has-session", "list-sessions": return ProcessResult(status: 1, output: "")
+            case "app-server": return ProcessResult(status: 0, output: runningServer)
+            default: return ProcessResult(status: 0, output: "")
+            }
+        }
+        // Loaded before the launch, opened by this launch, and opened elsewhere at the same time.
+        let folders = ["old": folder.path, "new": folder.path, "other": "/elsewhere"]
+        for (loaded, listed) in [(["old", "new", "other"], true), (["old", "other"], false)] {
+            var sessions = try sessions(runner: runner), requests: [String] = []
+            sessions.codexRequest = { _, method, params in
+                let id = params["threadId"] as? String ?? ""
+                switch method {
+                case "remoteControl/status/read": return ["status": "connected"]
+                case "thread/loaded/list": return ["data": runner.calls.contains { $0.arguments.first == "new-session" } ? loaded : ["old"]]
+                case "thread/read": return ["thread": ["cwd": folders[id] ?? ""]]
+                default:
+                    requests.append([method, id, params["name"] ?? params["status"] ?? ""].map { "\($0)" }.joined(separator: " "))
+                    return [:]
+                }
+            }
+            runner.calls.removeAll()
+            let reply = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "first", ack: { _ in })
+            XCTAssertEqual(requests, listed ? ["thread/name/set new first", "thread/goal/set new paused", "thread/goal/clear new "] : [])
+            XCTAssertTrue(reply.hasSuffix(listed ? "Open it from the Codex app." : "tmux attach -t first"), reply)
+        }
+    }
     func testCodexWorktreeLaunchOmitsRemote() async throws {
         // Codex refuses `--worktree` together with `--remote`.
         let folder = try project("Owner/Repo")
@@ -783,7 +843,7 @@ final class SessionAndInstallTests: TemporaryTest {
             let base = try sessions(runner: runner)
             var sessions = Sessions(paths: paths, settings: try Settings.parse("remote_control: {projects_dir: '\(directory.path)/projects', worktree: \(mode)}"), runner: runner)
             sessions.environment = base.environment
-            sessions.codexStatus = base.codexStatus
+            sessions.codexRequest = base.codexRequest
             _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "worktree-test", ack: { _ in })
             XCTAssertTrue(runner.calls.contains { $0.arguments == ["app-server", "daemon", "version"] }, "The server check must stay")
             let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
@@ -820,7 +880,7 @@ final class SessionAndInstallTests: TemporaryTest {
         sessions.environment["HERDOFMACS_RC_STARTUP_WAIT"] = "1"
         do { _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "trust-test", ack: { _ in }); XCTFail("Trust prompt must fail") }
         catch { XCTAssertTrue(String(describing: error).contains("Trust the folder")) }
-        XCTAssertTrue(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=codex-trust-test"] })
+        XCTAssertTrue(runner.calls.contains { $0.arguments == ["kill-session", "-t", "=trust-test"] })
         XCTAssertFalse(runner.calls.contains { $0.arguments.first == "send-keys" })
     }
     func testDryRunHasNoFilesystemOrMutatingProcessEffects() throws {
