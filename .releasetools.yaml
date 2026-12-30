@@ -1,0 +1,8 @@
+# Read by the releasetools tools. Format: https://github.com/releasetools/conventions
+projects:
+  - path: ./
+    manifest: VERSION
+conventions:
+  except:
+    # There is no CHANGELOG.md. GitHub generates the notes of each release.
+    - changelog-per-change
