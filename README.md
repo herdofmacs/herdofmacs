@@ -798,8 +798,9 @@ replies, oversized reports and reports Telegram rejects with HTTP 400 or 404.
 While a command runs, the chat shows "typing…". Commands that take more
 than a few seconds (`/new_session_claude`, `/new_session_codex`, `/outdated`) first reply with
 a ⏳ message and send the result when it's ready; bad input is answered
-straight away. `/update` replies at once and the updater reports when the
-run finishes.
+straight away. `/update` replies at once. Each update, weekly or requested, sends a message
+when it starts and a report when it finishes: the errors, the new versions and what was
+restarted. If something failed, the full log is attached.
 
 ### Reading the health reports
 

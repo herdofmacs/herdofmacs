@@ -2,10 +2,14 @@ import Foundation
 import CProcess
 
 struct UpdateSummary {
+    struct Upgrade: Equatable { let name, from, to: String }
     let text: String
     let ok: Int
     let failed: [String]
-    let upgraded: [String]
+    let upgrades: [Upgrade]
+    /// One entry for each failed step, or the last output when topgrade itself stopped.
+    let errors: [String]
+    var upgraded: [String] { upgrades.map { "\($0.name) \($0.from) -> \($0.to)" } }
     static func clean(_ text: String) -> String {
         text.replacingOccurrences(of: #"\x1b\[[0-9;?]*[A-Za-z]|\\x1b\[[0-9;]*m"#, with: "", options: .regularExpression)
             .split(separator: "\n", omittingEmptySubsequences: false)
@@ -18,8 +22,39 @@ struct UpdateSummary {
         text = summary.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         ok = summary.filter { $0.hasSuffix(": OK") }.count
         failed = summary.filter { $0.hasSuffix(": FAILED") }.map { String($0.dropLast(8)) }
-        var seen = Set<String>()
-        upgraded = lines.filter { $0.range(of: #"^[\w@./+-]+ \S+ -> \S+$"#, options: .regularExpression) != nil && seen.insert($0).inserted }
+        let output = lines.prefix(start ?? lines.count).filter { !$0.hasPrefix("DEBUG ") }
+        var found: [Upgrade] = []
+        for (index, line) in output.enumerated() {
+            if let upgrade = Self.upgrade(line, after: index > 0 ? output[index - 1] : ""), !found.contains(upgrade) { found.append(upgrade) }
+        }
+        upgrades = found
+        errors = start == nil ? [output.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(5).map { String($0.prefix(300)) }.joined(separator: "\n")]
+            : Self.errors(output, failed: failed)
+    }
+    private static func groups(_ pattern: String, _ line: String) -> [String]? {
+        guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else { return nil }
+        return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: line).map { String(line[$0]) } }
+    }
+    private static func upgrade(_ line: String, after previous: String) -> Upgrade? {
+        // Homebrew's and mise's lists, for example "lz4  1.11.1  -> 1.12.0". Homebrew may add the tap to the name.
+        if let part = groups(#"^\s*(?:[\w.-]+/[\w.-]+/)?([\w@./+-]+)\s+(v?\d\S*)\s+(?:->|→)\s+(v?\d\S*)\s*$"#, line) { return Upgrade(name: part[0], from: part[1], to: part[2]) }
+        // Homebrew names each package above its versions.
+        if let name = groups(#"^==> Upgrading (\S+)$"#, previous), let part = groups(#"^\s+(\S+) -> (\S+)\s*$"#, line) {
+            return Upgrade(name: name[0], from: part[0], to: part[1])
+        }
+        if let part = groups(#"Plugin "([^"]+)" updated from (\S+) to (\S+)"#, line) { return Upgrade(name: part[0], from: part[1], to: part[2]) }
+        if let part = groups(#"^Successfully updated from (\S+) to version (\S+)"#, line) { return Upgrade(name: "Claude Code", from: part[0], to: part[1]) }
+        if let part = groups(#"updated - rustc (\S+) .*\(from rustc (\S+)"#, line) { return Upgrade(name: "Rust", from: part[1], to: part[0]) }
+        return nil
+    }
+    private static func errors(_ output: [String], failed: [String]) -> [String] {
+        // topgrade ends a failed step's output with "   0: Command failed: ...". Steps and summary have the same order.
+        let steps = output.split { $0.range(of: #"^―― .* ――$"#, options: .regularExpression) != nil }.filter { $0.contains { $0.hasPrefix("   0: ") } }
+        guard steps.count == failed.count else { return failed.map { "\($0): failed. See the log." } }
+        return zip(failed, steps).map { name, lines in
+            let reason = lines.lazy.compactMap { groups(#"^(?:\w+ )?(?:ERROR|[Ee]rror:) +(.+)$"#, $0)?.first }.first ?? lines.first { $0.hasPrefix("   0: ") } ?? ""
+            return "\(name): \(reason.trimmingCharacters(in: .whitespaces).prefix(300))"
+        }
     }
     func status(_ result: ProcessResult) -> String {
         if result.timedOut || result.status == 124 || result.status == 137 { return "TIMEOUT" }
@@ -75,10 +110,14 @@ struct Updater {
                 try database.query("UPDATE update_runs SET finished_at=?,status='SKIPPED' WHERE id=?", [.text(stamp()), id])
                 completed = true
                 log(reason)
-                try await messenger.send("\(settings.machineName) Update — SKIPPED\n\(reason)")
+                try await messenger.send(BotReply(blocks: [Self.title("⚪ Update skipped", settings.machineName), .paragraph(reason)]))
                 return 1
             }
         }
+        do {
+            try await messenger.send(BotReply(blocks: [Self.title(dryRun ? "▶️ Dry run of the update started" : "▶️ Update started", settings.machineName),
+                                                       .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /update_log for progress.")]))
+        } catch { log("Cannot announce the update: \(error)") }
         let restarts = settings.update?.restart ?? []
         let before = restarts.map { item -> String? in
             guard let check = item.check, !check.isEmpty else { return nil }
@@ -142,9 +181,8 @@ struct Updater {
         """, [.text(stamp()), .number(duration), .text(status), .number(Double(result.status)), .number(Double(summary.ok)),
                .text(summary.failed.joined(separator: ", ")), .text(summary.upgraded.joined(separator: "\n")), .text(restarted.joined(separator: ", ")), id])
         completed = true
-        let message = "\(settings.machineName) Update — \(status)\(dryRun ? " (dry run)" : "")\n\(stamp(started)) · \(number(duration / 60)) min\nSteps: \(summary.ok) OK, \(summary.failed.count) failed\n" +
-            summary.upgraded.prefix(30).joined(separator: "\n") + "\nRestarted: \(restarted.joined(separator: ", "))\n\(selfUpdate)\n" + String(summary.text.suffix(2000))
-        try await messenger.send(message + (warning.isEmpty ? "" : "\n" + warning))
+        try await messenger.send(Self.report(name: settings.machineName, status: status, dryRun: dryRun, seconds: duration, summary: summary, restarted: restarted,
+                                             notes: [selfUpdate, warning.trimmingCharacters(in: .newlines)].filter { !$0.isEmpty }))
         if status != "OK" { try await messenger.document(logFile, caption: "topgrade log, \(stamp(started))") }
         let logs = try FileManager.default.contentsOfDirectory(at: logDir, includingPropertiesForKeys: [.contentModificationDateKey])
             .filter { $0.lastPathComponent.hasPrefix("topgrade-") && $0.pathExtension == "log" }
@@ -153,6 +191,35 @@ struct Updater {
         for file in logs.dropFirst(20) { try FileManager.default.removeItem(at: file) }
         log("Update status=\(status) exit=\(result.status)")
         return status == "OK" ? 0 : (result.status == 0 ? 1 : result.status)
+    }
+
+    private static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.bold(text), .text(" · \(name)")]) }
+    /// What an update did, in the style of /status: the outcome, then errors, new versions and restarts.
+    static func report(name: String, status: String, dryRun: Bool, seconds: Double, summary: UpdateSummary, restarted: [String], notes: [String]) -> BotReply {
+        func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
+        let run = dryRun ? "Dry run" : "Update"
+        let outcome: String
+        switch status {
+        case "OK": outcome = "🟢 \(run) finished"
+        case "FAILED": outcome = "🟠 \(run) finished with errors"
+        case "TIMEOUT": outcome = "🔴 \(run) timed out"
+        case "INTERRUPTED": outcome = "🔴 \(run) was interrupted"
+        default: outcome = "🔴 \(run) failed"
+        }
+        let time = PowerEvents.duration(seconds), upgrades = summary.upgrades
+        let steps = "\(count(summary.ok, "step")) succeeded" + (summary.failed.isEmpty ? "" : " and \(summary.failed.count) failed")
+        let versions = upgrades.isEmpty ? "No new versions reported." : "\(count(upgrades.count, "new version")) installed."
+        var blocks = [title(outcome, name), .paragraph(summary.text.isEmpty ? "It stopped after \(time)." : "\(versions) \(steps) in \(time).")]
+        let isError = { (text: String) in text.contains("failed") }
+        let errors = (summary.errors + restarted.filter(isError) + notes.filter(isError)).filter { !$0.isEmpty }
+        if !errors.isEmpty { blocks += [.heading("Errors"), .paragraph(errors.map { "• \($0)" }.joined(separator: "\n"))] }
+        if !upgrades.isEmpty {
+            blocks += [.heading("Installed"), .table([["Name", "Version"]] + upgrades.prefix(30).map { [$0.name, "\($0.from) → \($0.to)"] })]
+            if upgrades.count > 30 { blocks.append(.paragraph("and \(upgrades.count - 30) more")) }
+        }
+        let reopened = restarted.filter { !isError($0) }
+        if !reopened.isEmpty { blocks += [.heading("Restarted"), .paragraph(reopened.joined(separator: "\n"))] }
+        return BotReply(blocks: blocks + notes.filter { !isError($0) }.map { .paragraph($0) })
     }
 
     /// Upgrades only HerdOfMacs, for the "Update and restart" button.

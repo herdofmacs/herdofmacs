@@ -5,7 +5,11 @@ import FoundationNetworking
 
 protocol Messaging {
     func send(_ text: String) async throws
+    func send(_ reply: BotReply) async throws
     func document(_ file: URL, caption: String) async throws
+}
+extension Messaging {
+    func send(_ reply: BotReply) async throws { try await send(reply.text) }
 }
 struct ConsoleMessenger: Messaging {
     var tag = "SKIP_TELEGRAM"
