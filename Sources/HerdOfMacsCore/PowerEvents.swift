@@ -24,6 +24,8 @@ final class PowerEvents {
     let telegramEnabled: () -> Bool
     /// "running", "recovered" (from a crash) or "paused", and since when.
     var botStateFile: URL { stateFile.deletingLastPathComponent().appendingPathComponent("bot_state") }
+    /// On a Mac linked to the main one, which reports connections itself.
+    var bootOnly = false
     private var announced = false
     init(machineName: String, stateFile: URL, bootID: String? = systemBootID(), records: @escaping () -> [PowerRecord] = PowerRecord.system,
          shutdownImminent: @escaping () -> Bool = { mv_shutdown_imminent() != 0 },
@@ -64,6 +66,7 @@ final class PowerEvents {
             // launchd restarts a crashing bot every 10 seconds: report the first crash only.
             let crashLoop = last.first == "recovered" && elapsed < 600
             if let message = booted ? startMessage() : nil { try await messenger.send(message) }
+            else if bootOnly {}
             else if last.isEmpty { try await messenger.send("▶️ \(machineName) bot started. Send /help for commands.") }
             else if clean { try await messenger.send("▶️ \(machineName) bot is back after \(Self.duration(elapsed)). I'm answering messages again.") }
             else if !crashLoop { try await messenger.send("▶️ \(machineName) bot is back. I'm answering messages again.\n⚠️ It stopped unexpectedly: a crash or a forced stop") }
@@ -86,6 +89,7 @@ final class PowerEvents {
             if shutdown { break }
             if attempt < attempts { try? await Task.sleep(nanoseconds: interval) }
         }
+        if bootOnly && !shutdown { return }
         let message: String
         if shutdown { message = "🔴 \(machineName) is shutting down or restarting\n\(stamp())" }
         else if !telegramEnabled() { message = "⏹️ \(machineName) bot is stopping: Telegram is turned off in config.yaml. I can't answer until it is turned on again." }

@@ -100,6 +100,15 @@ final class Database {
         let metrics = MonitorMetric.allCases.map { "\($0.rawValue)_mean REAL, \($0.rawValue)_peak REAL" }
         // One row a minute from the menu bar app. `minute` is its start in Unix time.
         try query("CREATE TABLE IF NOT EXISTS metric_minutes (minute INTEGER PRIMARY KEY, \(metrics.joined(separator: ", ")))")
+        try query("""
+        CREATE TABLE IF NOT EXISTS machines (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL, topic INTEGER,
+        first_seen REAL NOT NULL, last_seen REAL NOT NULL, connected_since REAL NOT NULL, announced TEXT NOT NULL)
+        """)
+        try query("""
+        CREATE TABLE IF NOT EXISTS machine_commands (
+        id INTEGER PRIMARY KEY, update_id INTEGER UNIQUE NOT NULL, machine TEXT NOT NULL, text TEXT NOT NULL, received REAL NOT NULL)
+        """)
         let updateColumns = try query("PRAGMA table_info(update_runs)").compactMap { $0["name"]?.string }
         if !updateColumns.contains("dry_run") {
             try query("ALTER TABLE update_runs ADD COLUMN dry_run INTEGER")

@@ -102,6 +102,7 @@ package final class Monitor: @unchecked Sendable {
     }
     private func bot() -> String {
         guard (try? Settings.load(paths).telegramEnabled) != false else { return "Off" }
+        guard (try? Settings.load(paths).runsBot) != false else { return "Alerts only" }
         let state = (try? runner.output("launchctl", ["print", "gui/\(getuid())/\(Paths.label).bot"], timeout: 5)) ?? ""
         return state.contains("state = running") ? "Running" : "Stopped"
     }

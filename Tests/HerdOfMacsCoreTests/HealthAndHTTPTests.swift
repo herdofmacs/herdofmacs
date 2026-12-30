@@ -147,7 +147,7 @@ final class HealthTests: TemporaryTest {
 }
 
 /// URLSession hands URLProtocol the body as a stream.
-private func body(_ request: URLRequest) -> String {
+func body(_ request: URLRequest) -> String {
     if let data = request.httpBody { return String(decoding: data, as: UTF8.self) }
     guard let stream = request.httpBodyStream else { return "" }
     stream.open(); defer { stream.close() }

@@ -649,6 +649,54 @@ They restart together. The app controls which windows and tasks resume.
    Telegram. Successful decryption does not prove the token is accepted by
    Telegram or that the chat ID belongs to you; verify delivery on the target Mac.
 
+### Several Macs in one chat
+
+One bot can serve all your Macs. The main Mac, which should always be on, reads the bot's
+messages and answers in the main chat. Every other Mac gets its own topic: send `/status`
+there and that Mac answers. The other Macs connect to the main one over
+[Tailscale](https://tailscale.com), so a laptop works from any network.
+
+1. Sign in to Tailscale on every Mac with the same account.
+2. On the main Mac, set this in `config.yaml` and run `herd install`:
+
+   ```yaml
+   telegram:
+     other_macs: true
+   ```
+
+3. On each other Mac, store the same bot token and chat ID as in [Setup](#setup), set this
+   and run `herd install`:
+
+   ```yaml
+   telegram:
+     commands: main-mac
+   ```
+
+4. The main chat asks whether the Mac may join. Tap **Allow**.
+
+The chat must be a private one with your bot. `herd` turns on topics for the bot when the
+first Mac joins.
+
+| `telegram.commands` | This Mac |
+|---|---|
+| `telegram` (default) | Reads the bot's messages. Only one Mac may do this |
+| `main-mac` | Gets its commands from the main Mac, and replies to Telegram itself |
+| `none` | Sends alerts only |
+
+- **Idle Macs:** `/list_machines` shows when each Mac was last connected. After 10 minutes
+  without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
+- **Offline Macs:** the main Mac keeps a command for 1 hour, then drops it and says so.
+- **Tailscale down:** the Mac opens it, or turns it on once. If that does not help, it explains
+  the problem in Telegram after 5 minutes and then every hour, and says when it is back. Alerts
+  do not need Tailscale. A closed laptop stays quiet.
+- **Main Mac down:** no Mac gets commands until it returns. Alerts still arrive.
+- **Security:** the connection uses TLS with a key made from the bot token, and Tailscale must
+  confirm that the caller is your own device. It carries only the bot's commands. The main Mac
+  listens on TCP port 47600 of its Tailscale address. A tailnet with its own access rules must
+  allow that port between your Macs.
+- **Lost Mac:** remove it from Tailscale and with `/remove_machine`, then
+  [replace the token](#gpg-availability-and-rotation) on every Mac.
+
 ### GPG availability and rotation
 
 Every lookup disables pinentry and has a 15-second timeout. A locked key, missing
@@ -759,6 +807,8 @@ new_session_codex - [<owner>/<repo>] [name] — Start Codex in a trusted folder
 list_sessions - List running Claude and Codex sessions
 kill_session - [name] — End a Claude or Codex session; with no name, pick one
 list_directories - Trusted folders in ~/git you can start a session in
+list_machines - Your Macs and when each was last connected
+remove_machine - Pick a Mac to remove from this chat
 help - List all commands
 ```
 
@@ -787,10 +837,12 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | `/list_sessions` | Lists running Claude and Codex sessions |
 | `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
+| `/list_machines` | On the [main Mac](#several-macs-in-one-chat): your Macs, and when each was last connected |
+| `/remove_machine` | On the main Mac: shows a button for each Mac and removes the one you tap |
 | `/help` | Lists all commands |
 
 The bot only answers messages from `TELEGRAM_CHAT_ID` that start with `/`, and
-ignores everything else. Health reports use
+ignores everything else. A command more than 1 hour old is not run. Health reports use
 [HTML formatting](https://core.telegram.org/bots/api#html-style) with
 monospaced tables, which every Telegram app can show. A wide table is turned
 sideways when that makes it narrower. The bot sends plain text for other

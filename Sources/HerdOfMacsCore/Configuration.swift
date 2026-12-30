@@ -12,7 +12,7 @@ struct Settings: Decodable {
     }
     struct Remote: Decodable { var enabled: Bool?; var projects_dir: String?; var worktree: String?; var max_sessions: Int? }
     struct Telegram: Decodable {
-        var enabled: Bool?
+        var enabled: Bool?; var commands: String?; var other_macs: Bool?
         var token_secret: String?; var chat_id_secret: String?
         var dotsecenv_config: String?; var dotsecenv_vault: String?; var gpg_home: String?
     }
@@ -47,6 +47,12 @@ struct Settings: Decodable {
     var sessionLimit: Int { remote_control?.max_sessions ?? 5 }
     var schedule: [String: Int] { ["Weekday": update?.schedule?.weekday ?? 0, "Hour": update?.schedule?.hour ?? 4, "Minute": update?.schedule?.minute ?? 0] }
     var machineName: String { machine_name ?? Host.current().localizedName ?? ProcessInfo.processInfo.hostName }
+    /// Where this Mac's bot commands come from.
+    enum CommandSource: String { case telegram, mainMac = "main-mac", none }
+    var commandSource: CommandSource { telegram?.commands.flatMap(CommandSource.init) ?? .telegram }
+    var runsBot: Bool { telegramEnabled && commandSource != .none }
+    /// The main Mac passes commands on to the owner's other Macs.
+    var isMainMac: Bool { runsBot && commandSource == .telegram && telegram?.other_macs == true }
     static func parse(_ text: String) throws -> Settings {
         let settings: Settings
         do { settings = try YAMLDecoder().decode(Settings.self, from: text.isEmpty ? "{}" : text) }
@@ -61,6 +67,9 @@ struct Settings: Decodable {
               (0...6).contains(settings.schedule["Weekday"]!), (0...23).contains(settings.schedule["Hour"]!),
               (0...59).contains(settings.schedule["Minute"]!), settings.updateTimeout.isFinite else {
             throw VitalsError("Invalid temperature thresholds, session settings, or update schedule in config.yaml")
+        }
+        if let commands = settings.telegram?.commands, CommandSource(rawValue: commands) == nil {
+            throw VitalsError("telegram.commands in config.yaml must be telegram, main-mac or none")
         }
         for name in [settings.telegram?.token_secret, settings.telegram?.chat_id_secret].compactMap({ $0 }) {
             try validateSecretReference(name)

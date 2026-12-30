@@ -26,6 +26,8 @@ public enum Application {
         ("list-sessions", "", "List running Claude and Codex sessions"),
         ("kill-session", "[name]", "End an agent session"),
         ("list-directories", "", "List the trusted folders Telegram can start\na session in"),
+        ("list-machines", "", "On the main Mac: list your Macs and when each\nwas last connected"),
+        ("remove-machine", "[id]", "On the main Mac: remove a Mac from the chat"),
         ("outdated", "", "List available updates without installing them"),
         ("update-log", "", "Show progress or result of the last update"),
         ("command", "<name> [arguments]", "Run a command as Telegram does\n(e.g. command update)"),
@@ -194,7 +196,7 @@ public enum Application {
         if command == "command" {
             guard !args.isEmpty else { throw VitalsError("Specify a bot command; run herd command help") }
             let parsed = ParsedCommand(args.joined(separator: " "))
-            if !["help", "history", "cpu", "load", "memory", "swap", "thermal", "update_log", "list_directories", "list_sessions"].contains(parsed.name) { try platformCheck() }
+            if !["help", "history", "cpu", "load", "memory", "swap", "thermal", "update_log", "list_directories", "list_sessions", "list_machines", "remove_machine"].contains(parsed.name) { try platformCheck() }
             let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
             print(try await dispatcher.reply(parsed, ack: { log($0) }).plain); return 0
         }
@@ -203,14 +205,53 @@ public enum Application {
             guard ProcessInfo.processInfo.environment["SKIP_TELEGRAM"] != "1" else { throw VitalsError("Unset SKIP_TELEGRAM to run the live bot; --print-commands is offline") }
             guard settings.telegramEnabled else { throw VitalsError("Telegram is off: config.yaml sets telegram.enabled to false") }
             signal(SIGHUP, mv_request_reload)
+            guard settings.runsBot else { throw VitalsError("config.yaml sets telegram.commands to none, so this Mac only sends alerts") }
             let telegram = try Telegram(Credentials.load(paths, settings: settings))
             mv_watch_shutdown()
             let power = PowerEvents(machineName: settings.machineName, stateFile: paths.data.appendingPathComponent("last_boot"),
                                     telegramEnabled: { (try? Settings.load(paths).telegramEnabled) ?? true })
-            let bot = try BotLoop(transport: telegram, offsetFile: paths.data.appendingPathComponent("bot_offset"), power: power,
-                                  reload: { [session = telegram.session, botID = telegram.credentials.botID] in
-                try await Telegram.reloaded(paths, botID: botID, session: session)
-            }) { command, messenger in
+            var transport: BotTransport = telegram
+            // Replaced when the token is.
+            var active = telegram
+            var offsetFile = paths.data.appendingPathComponent("bot_offset")
+            var reloaded: (Telegram) -> BotTransport = { $0 }
+            var route: ((String, Int64, Int64, Date) throws -> BotReply?)?
+            var tasks: [Task<Void, Never>] = []
+            #if os(macOS)
+            let tailnet = Tailnet(runner: runner)
+            func watch(_ send: @escaping (String) async throws -> Void) {
+                let watch = TailnetWatch(tailnet: tailnet, machine: settings.machineName, file: paths.data.appendingPathComponent("tailnet_outage"), send: send)
+                tasks.append(Task { while !Task.isCancelled { await watch.tick(); try? await Task.sleep(nanoseconds: 60_000_000_000) } })
+            }
+            if settings.isMainMac {
+                guard !telegram.chatID.hasPrefix("-") else { throw VitalsError("telegram.other_macs needs a private chat with the bot; TELEGRAM_CHAT_ID is a group") }
+                let machines = Machines(try Database(paths.database))
+                telegram.topicLost = { try? machines.forget(topic: $0) }
+                let server = LinkServer(machines: machines, tailnet: tailnet, telegram: telegram)
+                route = { try machines.route($0, topic: $1, update: $2, received: $3) }
+                reloaded = { $0.topicLost = telegram.topicLost; server.use($0); active = $0; return $0 }
+                tasks.append(Task { await server.run() })
+                watch { try await active.send($0) }
+            } else if settings.commandSource == .mainMac {
+                let topic = TopicFile(paths)
+                topic.attach(to: telegram, machine: settings.machineName)
+                power.bootOnly = true
+                offsetFile = paths.data.appendingPathComponent("link_offset")
+                let last = (Int64(readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1) - 1
+                let client = LinkClient(machine: settings.machineName, token: telegram.credentials.token, tailnet: tailnet, topic: topic,
+                                        problemFile: paths.data.appendingPathComponent("link_problem"), last: last)
+                client.report = { try await active.send($0) }
+                transport = LinkedTransport(telegram: telegram, client: client)
+                reloaded = { topic.attach(to: $0, machine: settings.machineName); client.use(token: $0.credentials.token); active = $0; return LinkedTransport(telegram: $0, client: client) }
+                tasks.append(Task { await client.run() })
+                watch { try await active.send($0) }
+            }
+            #endif
+            defer { tasks.forEach { $0.cancel() } }
+            let bot = try BotLoop(transport: transport, offsetFile: offsetFile, power: power,
+                                  reload: { [session = telegram.session, botID = telegram.credentials.botID, reloaded] in
+                reloaded(try await Telegram.reloaded(paths, botID: botID, session: session))
+            }, route: route) { command, messenger in
                 // The bot is long-lived; changes to session/update settings
                 // should apply to the next command without restarting it.
                 let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.load(paths), runner: runner)

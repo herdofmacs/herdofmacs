@@ -73,7 +73,7 @@ shell files only bootstrap builds or forward old entry points.
   terminal prompt into memory; unattended calls fail before SSH.
 - Paths support HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR and HERDOFMACS_DATA_DIR.
 - Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
-  bot_offset, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
+  bot_offset, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
 - SQLite uses bound parameters, busy timeouts and idempotent schema
   migration. Preserve health_checks, temp_spikes, update_runs and metric_minutes schemas.
   Bot queries open the database read-only. Reports round temperatures down
@@ -122,6 +122,12 @@ shell files only bootstrap builds or forward old entry points.
 - Persist completion offsets before delivering replies so failed delivery
   cannot replay completed admin commands. There is still a crash window
   between an external side effect and its offset commit; no exactly-once claim.
+- Only one Mac polls a bot. `telegram.commands` says where commands come from. The others
+  receive theirs over `Link` (TCP 47600, TLS with a key derived from the token) and send to
+  Telegram themselves. Keep both checks: the shared key, and `Tailnet.owned` for the caller.
+  The link carries bot commands only, and a Mac gets none until the owner allows it.
+- Commands expire after 1 hour (`BotLoop.commandLifetime`), on every Mac.
+- Run `tailscale up` without options: any option fails when the user has other settings.
 - Send plain text, split within Telegram's UTF-16 limit. SKIP_TELEGRAM=1
   prints job messages; the live bot refuses that setting.
 - Phone-started sessions are a core feature: the bot starts, lists and ends

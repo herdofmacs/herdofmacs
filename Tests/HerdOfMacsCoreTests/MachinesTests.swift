@@ -1,0 +1,344 @@
+import XCTest
+#if os(macOS)
+import Network
+#endif
+@testable import HerdOfMacsCore
+
+private let hour: TimeInterval = 3600
+
+final class MachinesTests: TemporaryTest {
+    func machines() throws -> Machines { Machines(try Database(paths.database)) }
+    func updates(_ text: String) throws -> [BotUpdate] { try JSONDecoder().decode([BotUpdate].self, from: Data(text.utf8)) }
+
+    func testCommandSourceSettings() throws {
+        XCTAssertEqual(try Settings.parse("{}").commandSource, .telegram)
+        XCTAssertFalse(try Settings.parse("{}").isMainMac)
+        XCTAssertTrue(try Settings.parse("telegram: {other_macs: true}").isMainMac)
+        XCTAssertFalse(try Settings.parse("telegram: {other_macs: true, commands: main-mac}").isMainMac)
+        XCTAssertFalse(try Settings.parse("telegram: {commands: none}").runsBot)
+        XCTAssertThrowsError(try Settings.parse("telegram: {commands: mini}"))
+    }
+    func testOldCommandsAreNotRun() async throws {
+        let bot = FakeBot(); var commands: [String] = []
+        let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset"), now: { Date(timeIntervalSince1970: 10_000) }) { command, _ in
+            commands.append(command.name); return BotReply(text: "ran")
+        }
+        try await loop.process(updates("""
+        [{"update_id":1,"message":{"chat":{"id":42},"date":6399,"text":"/update"}},
+         {"update_id":2,"message":{"chat":{"id":42},"date":6400,"text":"/status"}}]
+        """))
+        XCTAssertEqual(commands, ["status"])
+        XCTAssertEqual(bot.messages.count, 2)
+        XCTAssertTrue(bot.messages[0].contains("Not run"))
+    }
+    func testTapsThatWaitedWhileTheBotWasAwayAreNotRun() async throws {
+        let tap = try updates(#"[{"update_id":1,"callback_query":{"id":"a","data":"/update","message":{"chat":{"id":42}}}}]"#)
+        for (away, expected) in [(hour + 1, 0), (hour - 1, 1)] {
+            let folder = directory.appendingPathComponent("\(away)"); var runs = 0
+            try atomicWrite("10000\n", to: folder.appendingPathComponent("last_poll"))
+            let loop = try BotLoop(transport: FakeBot(), offsetFile: folder.appendingPathComponent("offset"), now: { Date(timeIntervalSince1970: 10_000 + away) }) { _, _ in runs += 1; return BotReply(text: "ran") }
+            try await loop.process(tap)
+            XCTAssertEqual(runs, expected)
+        }
+    }
+    func testTopicChoosesTheMac() async throws {
+        let store = try machines(), now = Date().timeIntervalSince1970
+        try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", topic: 7)
+        let bot = FakeBot(); var local: [String] = []
+        let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset"), route: { try store.route($0, topic: $1, update: $2, received: $3) }) { command, _ in
+            local.append(command.name); return BotReply(text: "local")
+        }
+        // Not allowed yet: a topic alone gives no access.
+        try await loop.process(updates(#"[{"update_id":1,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/update"}}]"#))
+        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now), [])
+        try store.set("nLAPTOP", state: .allowed)
+        try await loop.process(updates("""
+        [{"update_id":2,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/status"}},
+         {"update_id":3,"callback_query":{"id":"a","data":"/kill_session claude/x","message":{"chat":{"id":42},"message_thread_id":7}}},
+         {"update_id":4,"message":{"chat":{"id":42},"message_thread_id":8,"text":"/update"}},
+         {"update_id":5,"message":{"chat":{"id":42},"text":"/cpu"}}]
+        """))
+        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/status", "/kill_session claude/x"])
+        XCTAssertEqual(local, ["cpu"])
+        XCTAssertEqual(bot.messages.filter { $0.contains("No Mac uses this topic") }.count, 2)
+    }
+    func testCommandsForAnOfflineMacWaitOneHourAndRepeatsAreIgnored() throws {
+        let store = try machines()
+        try store.contact("a", name: "laptop", now: 1000); try store.set("a", topic: 7); try store.set("a", state: .allowed)
+        let sent = Date(timeIntervalSince1970: 2000)
+        let reply = try store.route("/update", topic: 7, update: 5, received: sent, now: sent)
+        XCTAssertTrue(try XCTUnwrap(reply).text.hasPrefix("laptop is offline"))
+        _ = try store.route("/update", topic: 7, update: 5, received: sent, now: sent)
+        XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2000 + hour).count, 1)
+        XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2001 + hour), [])
+        XCTAssertEqual(try store.expired(2001 + hour).map(\.text), ["/update"])
+    }
+    func testListShowsContactAndRemovalForgetsWaitingCommands() throws {
+        let store = try machines()
+        for (id, seen) in [("a", 9950.0), ("b", 9500.0), ("c", 9000.0)] { try store.contact(id, name: id, now: seen); try store.set(id, state: .allowed) }
+        try store.contact("d", name: "d", now: 9990)
+        let lines = try store.list(main: "mini", now: 10_000).split(separator: "\n").map { String($0.prefix(12)) }
+        XCTAssertEqual(lines.map { $0.prefix(1) }, ["🟢", "🟢", "🟡", "💤", "❔"])
+        try store.enqueue("/update", for: "a", update: 1, received: 10_000, now: 10_000)
+        try store.remove("a")
+        XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 10_000), [])
+    }
+    func testAllowAndRefuseButtonsAndCommandsElsewhere() async throws {
+        let store = try machines(); try store.contact("nX", name: "studio", now: 1)
+        func dispatcher(_ yaml: String) throws -> CommandDispatcher { CommandDispatcher(paths: paths, settings: try Settings.parse(yaml), runner: RecordingRunner()) }
+        let main = try dispatcher("telegram: {other_macs: true}")
+        _ = try await main.reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
+        XCTAssertEqual(try store.machine("nX")?.state, .allowed)
+        _ = try await main.reply(ParsedCommand("/refuse_machine nX"), ack: { _ in })
+        XCTAssertEqual(try store.machine("nX")?.state, .refused)
+        let picker = try await main.reply(ParsedCommand("/remove_machine"), ack: { _ in })
+        XCTAssertEqual(picker.buttons, [[.init(text: "studio", data: "/remove_machine nX")]])
+        _ = try await dispatcher("telegram: {commands: main-mac}").reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
+        XCTAssertEqual(try store.machine("nX")?.state, .refused)
+    }
+}
+
+final class TailnetTests: TemporaryTest {
+    let runner = RecordingRunner()
+    var state = "Running", awake = true
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        runner.respond = { [unowned self] call in
+            if call.executable == "pmset" { return ProcessResult(status: 0, output: "Current System Capabilities are: CPU \(awake ? "Graphics " : "")Network") }
+            if call.arguments.first == "whois" {
+                let foreign = call.arguments.last!.hasPrefix("100.9"), tagged = call.arguments.last!.hasPrefix("100.8")
+                return ProcessResult(status: 0, output: #"{"Node":{"StableID":"nA"\#(tagged ? #","Tags":["tag:x"]"# : "")},"UserProfile":{"ID":\#(foreign ? 9 : 1)}}"#)
+            }
+            guard call.arguments.first == "status" else { return ProcessResult(status: 0, output: "") }
+            if state == "dead" { return ProcessResult(status: 1, output: "failed to connect") }
+            return ProcessResult(status: 0, output: """
+            Warning: version mismatch
+            {"BackendState":"\(state)","Self":{"UserID":1,"TailscaleIPs":["100.1.1.1"]},"Peer":{
+            "a":{"ID":"nA","HostName":"studio","OS":"macOS","Online":true,"UserID":1,"TailscaleIPs":["100.1.1.2"]},
+            "b":{"ID":"nB","HostName":"off","OS":"macOS","Online":false,"UserID":1,"TailscaleIPs":["100.1.1.3"]},
+            "c":{"ID":"nC","HostName":"friend","OS":"macOS","Online":true,"UserID":9,"TailscaleIPs":["100.1.1.4"]},
+            "d":{"ID":"nD","HostName":"server","OS":"linux","Online":true,"UserID":1,"TailscaleIPs":["100.1.1.5"]}}}
+            """)
+        }
+    }
+    func testOnlyTheOwnersOnlineMacsCount() {
+        let tailnet = Tailnet(runner: runner)
+        XCTAssertEqual(tailnet.status().macs, [Tailnet.Node(id: "nA", name: "studio", address: "100.1.1.2")])
+        XCTAssertEqual(tailnet.owned("100.1.1.2:5"), "nA")
+        XCTAssertNil(tailnet.owned("100.9.1.2:5"))
+        XCTAssertNil(tailnet.owned("100.8.1.2:5"))
+    }
+    func watch() -> (TailnetWatch, RecordingMessenger) {
+        let messenger = RecordingMessenger()
+        return (TailnetWatch(tailnet: Tailnet(runner: runner), machine: "laptop", file: directory.appendingPathComponent("outage"), send: { try await messenger.send($0) }), messenger)
+    }
+    func at(_ minutes: Double) -> Date { Date(timeIntervalSince1970: 1_000_000 + minutes * 60) }
+    func count(_ executable: String, _ argument: String) -> Int { runner.calls.filter { $0.executable == executable && $0.arguments.contains(argument) }.count }
+
+    func testOutageIsRepairedReportedHourlyAndEndsOnce() async {
+        let (watch, messenger) = watch(); state = "dead"
+        for minute in 0...130 { await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(messenger.messages.count, 3) // after 5, 65 and 125 minutes
+        XCTAssertEqual(count("open", "Tailscale"), 4)
+        state = "Running"
+        for minute in 131...133 { await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(messenger.messages.count, 4)
+        XCTAssertTrue(messenger.messages[3].contains("rejoined"))
+    }
+    func testTurnedOffTailscaleIsTurnedOnOnceWithoutOptions() async {
+        let (watch, messenger) = watch(); state = "Stopped"
+        await watch.tick(at(0))
+        XCTAssertEqual(runner.calls.last { $0.arguments.first == "up" }?.arguments, ["up"])
+        state = "Running"; await watch.tick(at(1))
+        state = "Stopped"
+        for minute in 2...80 { await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(count("tailscale", "up"), 1)
+        XCTAssertEqual(messenger.messages.count, 2)
+    }
+    func testClosedLaptopStaysQuiet() async {
+        let (watch, messenger) = watch(); state = "dead"; awake = false
+        for minute in 0...600 { await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(messenger.messages, []); XCTAssertEqual(count("open", "Tailscale"), 0)
+        // Opened for a moment before and after a night's sleep.
+        awake = true; await watch.tick(at(601)); await watch.tick(at(1200))
+        state = "Running"; await watch.tick(at(1201))
+        XCTAssertEqual(messenger.messages, [])
+    }
+    func testOutageWithoutInternetSendsOneSummary() async {
+        let (watch, messenger) = watch(); state = "dead"; messenger.fail = true
+        for minute in 0...200 { await watch.tick(at(Double(minute))) }
+        messenger.fail = false; state = "Running"; await watch.tick(at(201))
+        XCTAssertEqual(messenger.messages.count, 1)
+        XCTAssertTrue(messenger.messages[0].contains("rejoined"))
+    }
+}
+
+#if os(macOS)
+final class LinkTests: TemporaryTest {
+    let requests = NSLock()
+    var sent: [(String, [String: Any])] = []
+    var missingTopic: Int64?
+    var tasks: [Task<Void, Never>] = []
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        TelegramURLProtocol.handler = { [unowned self] request in
+            let method = request.url!.lastPathComponent
+            let fields = (try? JSONSerialization.jsonObject(with: Data(body(request).utf8)) as? [String: Any]) ?? [:]
+            requests.lock(); defer { requests.unlock() }
+            if let missingTopic, fields["message_thread_id"] as? Int64 == missingTopic {
+                return (400, Data(#"{"ok":false,"description":"Bad Request: message thread not found"}"#.utf8))
+            }
+            sent.append((method, fields))
+            let created = 100 + sent.filter { $0.0 == "createForumTopic" }.count
+            return (200, Data(#"{"ok":true,"result":{"message_thread_id":\#(created),"has_topics_enabled":false}}"#.utf8))
+        }
+    }
+    override func tearDownWithError() throws {
+        tasks.forEach { $0.cancel() }; Thread.sleep(forTimeInterval: 0.5)
+        TelegramURLProtocol.handler = nil
+        try super.tearDownWithError()
+    }
+    func texts() -> [String] { requests.lock(); defer { requests.unlock() }; return sent.compactMap { $0.1["text"] as? String } }
+    func telegram(_ token: String = "123:RIGHT") -> Telegram {
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [TelegramURLProtocol.self]
+        return Telegram(Credentials(token: token, chatID: "42"), session: URLSession(configuration: config))
+    }
+    func server(_ port: UInt16, folder: String = "main", id: String? = "nLAPTOP") throws -> LinkServer {
+        let machines = Machines(try Database(directory.appendingPathComponent("\(folder)/herd.db")))
+        let server = LinkServer(machines: machines, tailnet: Tailnet(runner: RecordingRunner()), telegram: telegram())
+        server.identify = { _ in id }
+        try server.listen(on: "127.0.0.1", port: port)
+        return server
+    }
+    func client(_ port: UInt16, token: String = "123:RIGHT", last: Int64 = 0) -> LinkClient {
+        let runner = RecordingRunner(); runner.respond = { _ in ProcessResult(status: 0, output: "Graphics") }
+        let client = LinkClient(machine: "laptop", token: token, tailnet: Tailnet(runner: runner), topic: TopicFile(paths), problemFile: directory.appendingPathComponent("problem"), last: last)
+        client.port = port; client.retry = 200_000_000
+        client.candidates = { [Tailnet.Node(id: "nMAIN", name: "mini", address: "127.0.0.1")] }
+        return client
+    }
+    func eventually(_ message: String, _ condition: () throws -> Bool) async throws {
+        for _ in 0..<100 { if try condition() { return }; try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTFail(message)
+    }
+    func testJoinReceiveConfirmAndReconnect() async throws {
+        let port = UInt16.random(in: 20000...40000), server = try server(port), client = client(port), store = server.machines
+        tasks.append(Task { await client.run() })
+        try await eventually("asks to join") { try store.machine("nLAPTOP")?.state == .asking }
+        try await server.announce()
+        XCTAssertEqual(texts().filter { $0.contains("wants to join") }.count, 1)
+        try await server.announce()
+        XCTAssertEqual(texts().filter { $0.contains("wants to join") }.count, 1)
+        let now = Date().timeIntervalSince1970
+        try store.enqueue("/early", for: "nLAPTOP", update: 1, received: now, now: now)
+        let early = try await client.poll(offset: 0, chat: 42, wait: 1)
+        XCTAssertEqual(early.count, 0, "nothing before Allow")
+        try store.set("nLAPTOP", state: .allowed)
+        try await eventually("gets a topic") { TopicFile(self.paths).current == 101 }
+        let updates = try await client.poll(offset: 0, chat: 42)
+        XCTAssertEqual(updates.map { $0.message?.text }, ["/early"])
+        _ = try await client.poll(offset: updates[0].update_id + 1, chat: 42, wait: 0)
+        try await eventually("confirmed commands are removed") { try store.waiting(for: "nLAPTOP", after: 0, now: now).isEmpty }
+        // The topic was deleted in Telegram: messages still arrive, and a new topic follows.
+        missingTopic = 101
+        let sender = telegram(); TopicFile(paths).attach(to: sender, machine: "laptop")
+        try await sender.send("alert")
+        XCTAssertEqual(texts().last, "laptop: alert")
+        XCTAssertEqual(TopicFile(paths).lost, 101)
+    }
+    func testWrongTokenAndForeignDevicesGetNothing() async throws {
+        let port = UInt16.random(in: 20000...40000), server = try server(port)
+        let wrong = await client(port, token: "123:WRONG").find([Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1")])
+        XCTAssertNil(wrong.0); XCTAssertTrue(wrong.1.contains("different bot token"), wrong.1)
+        server.identify = { _ in nil }
+        let foreign = await client(port).find([Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1")])
+        XCTAssertNil(foreign.0)
+        XCTAssertEqual(try server.machines.all(), [])
+    }
+    func testTwoMainMacsAreBothRefused() async throws {
+        let port = UInt16.random(in: 20000...40000); let server = try server(port)
+        let node = Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1"), other = Tailnet.Node(id: "s", name: "studio", address: "127.0.0.1")
+        let result = await client(port).find([node, other])
+        XCTAssertNil(result.0); XCTAssertTrue(result.1.contains("mini and studio"), result.1)
+        withExtendedLifetime(server) {}
+    }
+    func testCommandFinishedBeforeTheConnectionDroppedIsConfirmedLater() async throws {
+        let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
+        try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
+        try store.enqueue("/update", for: "nLAPTOP", update: 1, received: now, now: now)
+        let id = try XCTUnwrap(store.waiting(for: "nLAPTOP", after: 0, now: now).first?.id), client = client(port, last: id)
+        tasks.append(Task { await client.run() })
+        try await eventually("a finished command stays queued") { try store.waiting(for: "nLAPTOP", after: 0, now: now).isEmpty }
+    }
+    func testNewTokenEndsOpenConnections() async throws {
+        let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
+        try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
+        let link = await client(port).find([Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1")]).0
+        let open = try XCTUnwrap(link)
+        server.use(telegram("123:NEW"))
+        try await eventually("the old token still has a connection") { !open.isOpen }
+    }
+    func testRefusalIsReportedOnceAndFailedReportsAreNotRepeatedQuickly() async throws {
+        let port = UInt16.random(in: 20000...40000)
+        let parameters = LinkConnection.parameters(token: "123:RIGHT")
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        let listener = try NWListener(using: parameters); defer { listener.cancel() }
+        listener.newConnectionHandler = { connection in
+            let link = LinkConnection(connection)
+            Task {
+                _ = await link.first(within: 5)
+                link.send(LinkMessage(kind: .refused, text: "Update both."))
+                try? await Task.sleep(nanoseconds: 300_000_000); link.close()
+            }
+        }
+        listener.start(queue: .global())
+        let client = client(port), lock = NSLock(); var reports: [String] = [], fail = true
+        client.report = { text in
+            lock.lock(); defer { lock.unlock() }
+            reports.append(text); if fail { throw VitalsError("offline") }
+        }
+        tasks.append(Task { await client.run() })
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        lock.lock(); let failed = reports.count; fail = false; lock.unlock()
+        XCTAssertGreaterThan(failed, 0); XCTAssertLessThan(failed, 6)
+        try await eventually("reports the refusal") { readText(self.directory.appendingPathComponent("problem")) == "Update both." }
+        lock.lock(); let count = reports.count; lock.unlock()
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        lock.lock(); XCTAssertEqual(reports.count, count); lock.unlock()
+    }
+    func testButtonsNeverMoveToTheMainChat() async throws {
+        let sender = telegram(); try TopicFile(paths).save(101); TopicFile(paths).attach(to: sender, machine: "laptop")
+        missingTopic = 101
+        let picker = BotReply(text: "End which session?", buttons: [[.init(text: "x", data: "/kill_session claude/x")]])
+        try await sender.send(picker); try await sender.send(picker)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertTrue(sent.allSatisfy { $0.1["reply_markup"] == nil })
+        XCTAssertTrue(texts().allSatisfy { $0.hasPrefix("laptop: End which session?") })
+    }
+    func testOwnSleepDoesNotMakeOthersIdle() async throws {
+        let server = try server(UInt16.random(in: 20000...40000)), store = server.machines, start = Date().timeIntervalSince1970
+        try store.contact("a", name: "laptop", now: start); try store.set("a", state: .allowed); try store.set("a", announced: "connected")
+        let woke = Date(timeIntervalSince1970: start + 5000)
+        server.checked(running: true, woke); try await server.announce(woke)
+        XCTAssertEqual(texts(), [])
+        for second in stride(from: 5.0, through: 605, by: 5) { server.checked(running: true, woke.addingTimeInterval(second)) }
+        try await server.announce(woke.addingTimeInterval(605))
+        XCTAssertEqual(texts().count, 1)
+    }
+    func testIdleAndReturnAreAnnouncedOnce() async throws {
+        let server = try server(UInt16.random(in: 20000...40000)), store = server.machines, start = Date().timeIntervalSince1970
+        func at(_ seconds: Double) async throws { try await server.announce(Date(timeIntervalSince1970: start + seconds)) }
+        try store.contact("a", name: "laptop", now: start); try store.set("a", state: .allowed)
+        try await at(1); try await at(2)
+        XCTAssertEqual(texts(), ["👋 laptop joined"])
+        try await at(590); XCTAssertEqual(texts().count, 1)
+        try await at(700); try await at(800); XCTAssertEqual(texts().count, 2)
+        // A brief contact is not a return.
+        try store.contact("a", name: "laptop", now: start + 900); try await at(901); XCTAssertEqual(texts().count, 2)
+        for second in stride(from: 930.0, through: 1050, by: 30) { try store.contact("a", name: "laptop", now: start + second) }
+        try await at(1051); try await at(1052)
+        XCTAssertEqual(texts().last, "🟢 laptop is connected again"); XCTAssertEqual(texts().count, 3)
+        XCTAssertTrue(sent.allSatisfy { $0.1["disable_notification"] as? Bool == true })
+    }
+}
+#endif
