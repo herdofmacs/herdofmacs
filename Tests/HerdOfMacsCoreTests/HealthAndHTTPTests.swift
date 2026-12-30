@@ -207,7 +207,7 @@ final class HealthTests: TemporaryTest {
     }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
         let messenger = RecordingMessenger()
-        let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("{}"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
+        let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("machine_name: Mac Mini"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
         let check = HealthCheck(paths: paths, collector: collector, messenger: messenger)
         _ = try await check.run(now: Date(timeIntervalSince1970: 100000))
         _ = try await check.run(now: Date(timeIntervalSince1970: 100060))
@@ -224,9 +224,10 @@ final class HealthTests: TemporaryTest {
         _ = try await HealthCheck(paths: paths, collector: hot, messenger: messenger).run(now: Date(timeIntervalSince1970: 121901))
         XCTAssertEqual(messenger.messages.count, 4, "unhealthy repeats every five minutes")
         XCTAssertTrue(messenger.messages.last!.contains("95 °C for 5m · normal"), messenger.messages.last!)
+        XCTAssertTrue(messenger.messages.last!.hasPrefix("🔴 Mac Mini · CRITICAL\n\(stamp(Date(timeIntervalSince1970: 121901)))\n\n🔴 "), messenger.messages.last!)
         _ = try await check.run(now: Date(timeIntervalSince1970: 122201))
         XCTAssertEqual(messenger.messages.count, 5, "recovery is reported at once")
-        XCTAssertTrue(messenger.messages.last!.contains("HEALTHY"))
+        XCTAssertEqual(messenger.messages.last, "🟢 Mac Mini · HEALTHY\n\(stamp(Date(timeIntervalSince1970: 122201)))")
         _ = try await check.run(now: Date(timeIntervalSince1970: 122501))
         _ = try await check.run(now: Date(timeIntervalSince1970: 122201 + 21599))
         XCTAssertEqual(messenger.messages.count, 5, "healthy heartbeat waits 6h from recovery")
