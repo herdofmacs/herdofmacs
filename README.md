@@ -1,7 +1,8 @@
 # herdofmacs
 
-`herd` monitors an always-on Apple Silicon Mac. Run it from a terminal or use
-Telegram to check its health, update software and start Claude or Codex sessions.
+`herd` monitors always-on Apple Silicon Macs. Run it from a terminal or use
+Telegram to check a Mac's health, update software and start Claude or Codex sessions.
+One Telegram bot can control [several Macs](#several-macs-in-one-chat).
 
 ## Quickstart
 
@@ -42,14 +43,11 @@ Homebrew links the program as `herd` and `herdofmacs`; use the second name if an
 tool owns `herd`. Agent sessions also need `brew install tmux` and the `claude` or `codex`
 command-line program.
 
-To remove the app and keep your settings and history, run
-`brew uninstall --cask herdofmacs`. Stop the jobs first:
+To remove the app, stop its jobs first. Your settings, secrets and history stay:
 
 ```bash
-for job in bot compact healthcheck tempwatch update; do
-  launchctl bootout "gui/$(id -u)/com.herdofmacs.$job"
-  rm -f ~/Library/LaunchAgents/com.herdofmacs.$job.plist
-done
+herd uninstall
+brew uninstall --cask herdofmacs
 ```
 
 ## Start an agent from your phone
@@ -169,7 +167,8 @@ its own permission, so `herd update` over SSH can work while the app's is off.
 #### After a bad update
 
 Each update, weekly or from "Update and restart", keeps a copy of the installed version and
-checks the new one. Within two minutes, all of this must work for 12 seconds without a break:
+checks the new one. The version being replaced runs these checks, so they start with updates
+from 0.5.0. Within two minutes, all of this must work for 12 seconds without a break:
 
 - `herd version` prints the new version, and its jobs are loaded.
 - The bot keeps running and has read its messages from Telegram. Skipped when this Mac runs no
@@ -271,7 +270,7 @@ make reboot                        # planned restart of this Mac that skips the 
 ```
 
 The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
-`bot`, `config check`, `config repair`, `credentials check`, `reboot`, `connect`,
+`bot`, `config check`, `config repair`, `credentials check`, `permissions`, `reboot`, `connect`,
 `command`, `install`, `uninstall`, and `version`. Run `herd help` for options.
 Every Telegram command works in the terminal under the same name, with hyphens:
 `/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
@@ -683,7 +682,7 @@ messages and answers in the main chat. Every other Mac gets its own topic: send 
 there and that Mac answers. The other Macs connect to the main one over
 [Tailscale](https://tailscale.com), so a laptop works from any network.
 
-1. Sign in to Tailscale on every Mac with the same account.
+1. Install version 0.5.0 or later on every Mac, and sign in to Tailscale with the same account.
 2. On the main Mac, set this in `config.yaml` and run `herd install`:
 
    ```yaml
@@ -712,6 +711,7 @@ first Mac joins.
 
 - **Idle Macs:** `/list_machines` shows when each Mac was last connected. After 10 minutes
   without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
+  The other Macs still announce a boot or shutdown, but not a restart of their bot.
 - **Offline Macs:** the main Mac keeps a command for 1 hour, then drops it and says so.
 - **Tailscale down:** the Mac opens it, or turns it on once. If that does not help, it explains
   the problem in Telegram after 5 minutes and then every hour, and says when it is back. Alerts
@@ -791,7 +791,8 @@ The bot also reports its own restarts, for example after an update:
 | ▶️ back | The bot answers again, with how long it was away. A warning is added if it crashed or was killed |
 | ⏹️ stopping | `telegram.enabled` is `false` and `herd install` removes the bot |
 
-Messages you send during a pause wait in Telegram until the bot is back. A
+Messages you send during a pause wait in Telegram until the bot is back. The bot
+does not run a command that waited more than 1 hour, and says so. A
 command that is running when the bot stops is interrupted. Stopping the job by
 hand with `launchctl bootout` also says "pausing", because launchd gives no
 reason. A bot that keeps crashing sends at most one warning every 10 minutes.
