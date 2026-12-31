@@ -352,7 +352,6 @@ final class AuthRestartTests: TemporaryTest {
         XCTAssertEqual(try parse("reboot machine").1.operands, [])
         XCTAssertEqual(try parse("add machine admin@mini --rebootable --password-secret --dry-run").1["--password-secret"], "")
         XCTAssertEqual(try parse("add admin@mini --password-secret a::B --rebootable").1["--password-secret"], "a::B")
-        // The form before the verbs must not reach SSH as something else.
         for refused in ["reboot setup admin@mini", "reboot --machine mini", "reboot a b", "reboot mini --password-secret", "reboot mini --force",
                         "add machine admin@mini", "add machine --rebootable", "add a@b --rebootable --rebootable"] {
             XCTAssertThrowsError(try parse(refused), refused)

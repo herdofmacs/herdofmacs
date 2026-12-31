@@ -2,8 +2,7 @@
 
 ## herdofmacs-verb-commands-7
 
-Every command starts with a verb, in the terminal and in Telegram. The old names no longer run. They
-answer with the new name.
+Every command starts with a verb, in the terminal and in Telegram. The old names no longer exist.
 
 | Before | From this release on |
 |---|---|

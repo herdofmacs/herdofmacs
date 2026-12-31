@@ -117,18 +117,11 @@ struct Command {
         // Keeps an empty first part, so that `--uninstall` is no verb.
         let parts = normalized(words.first ?? "").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map(String.init), rest = Array(words.dropFirst())
         let commands = all.filter { $0.verb == parts.first }
-        guard let first = commands.first else {
-            // `status` was a command before the verbs, and `attach-session` too.
-            let word = normalized(words.first ?? ""), last = word.components(separatedBy: "-").last ?? ""
-            let named = [word, last].lazy.map { noun in all.filter { !$0.noun.isEmpty && $0.nounSpellings.contains(noun) } }.first { !$0.isEmpty }
-            return .unknown("Unknown command: \(words.first ?? "")", suggestions: fit(named ?? []))
-        }
+        guard let first = commands.first else { return .unknown("Unknown command: \(words.first ?? "")", suggestions: []) }
         if first.noun.isEmpty { return parts.count == 1 ? .command(first, rest: rest) : .unknown("Unknown command: \(words[0])", suggestions: [first]) }
         if parts.count == 1 && rest.isEmpty { return .verb(fit(commands)) }
         let noun = parts.count == 2 ? parts[1] : normalized(rest[0])
         if let command = commands.first(where: { $0.nounSpellings.contains(noun) }) { return .command(command, rest: parts.count == 2 ? rest : Array(rest.dropFirst())) }
-        // Before the verbs, `reboot setup` did this. A Mac with that name needs `reboot machine setup`.
-        if first.verb == "reboot", noun == "setup" { return .unknown("Unknown command: reboot setup", suggestions: fit(all.filter { $0.name == "add machine" })) }
         if parts.count == 1, let command = commands.first(where: \.nounIsOptional) { return .command(command, rest: rest) }
         return .unknown("herd \(first.verb) cannot take: \(noun)", suggestions: fit(commands))
     }

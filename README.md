@@ -973,8 +973,7 @@ The menu only shows command names; arguments go after the command, e.g.
 `/read_history 10` or `/new_session --agent claude --name fix-alerts herdofmacs/herdofmacs`.
 Telegram only allows letters, digits and underscores in command names, so
 the menu uses underscores; typing `/new-session`, `/new session` or `/new s` works too, in any
-case. A verb alone, such as `/list`, or an old name, such as `/status`, answers with a button for each
-command that fits. New commands are added to
+case. A verb alone, such as `/list`, answers with a button for each command that fits. New commands are added to
 `BotCommand.all` and `CommandDispatcher` in
 [`Bot.swift`](Sources/HerdOfMacsCore/Bot.swift), plus this command list.
 

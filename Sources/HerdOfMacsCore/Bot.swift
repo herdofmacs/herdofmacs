@@ -168,13 +168,11 @@ struct CommandDispatcher {
         default: return incomplete(command)
         }
     }
-    /// Offers what fits `/list`, or a name without its verb such as `/status`. A button cannot repeat the words
-    /// after the command, so with any it would do something else.
+    /// Offers what fits a verb alone, such as `/list`. A button cannot repeat the words after the command, so
+    /// with any it would do something else.
     private func incomplete(_ command: ParsedCommand) -> BotReply {
         if let terminal = command.inTerminal { return BotReply(text: "This works only in a terminal on the Mac: herd \(terminal.name)") }
-        let matches = BotCommand.all.filter {
-            $0.name.hasPrefix(command.name + "_") || $0.name.hasSuffix("_" + command.name) || command.name.hasPrefix($0.name + "_")
-        }
+        let matches = BotCommand.all.filter { $0.name.hasPrefix(command.name + "_") }
         guard !matches.isEmpty else { return BotReply(text: "Unknown command. Send /help for available commands.") }
         return BotReply(text: "/\(command.name) is not a full command. These are:\n" + matches.map { "/\($0.name) — \($0.description)" }.joined(separator: "\n"),
                         buttons: !command.arguments.isEmpty ? [] : matches.map { [.init(text: $0.name.replacingOccurrences(of: "_", with: " "), data: "/" + $0.name)] })
