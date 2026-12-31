@@ -220,7 +220,7 @@ Every Mac, the gateway included, checks `tailscale status --json` each minute wh
 | What it finds | What it does |
 |---|---|
 | Tailscale is not running | Opens the app |
-| Tailscale is turned off | Runs `tailscale up` once per outage. If you turn it off again, `herd` leaves it off |
+| Tailscale is turned off, which Quit also does | Runs `tailscale up`, and opens the app if it is closed. If you turn it off again within an hour, `herd` leaves it off |
 | Tailscale needs a sign-in | Cannot fix it. Asks you to sign in on that Mac |
 | No internet | Waits. Nothing can be sent either |
 
