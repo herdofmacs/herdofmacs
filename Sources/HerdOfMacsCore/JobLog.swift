@@ -6,7 +6,10 @@ import Darwin
 #endif
 
 /// Written to the log as spelled here.
-package enum LogLevel: String { case ERR, WARN, INFO, DEBUG }
+package enum LogLevel: String, CaseIterable {
+    case ERR, WARN, INFO, DEBUG
+    var severity: Int { -Self.allCases.firstIndex(of: self)! }
+}
 
 /// The log that all background jobs share: one JSON object a line, with the time in UTC first, then the level.
 package final class JobLog: @unchecked Sendable {

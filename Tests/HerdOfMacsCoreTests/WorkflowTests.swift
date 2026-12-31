@@ -689,6 +689,7 @@ final class SessionAndInstallTests: TemporaryTest {
     func testTelegramAndTheCLIHaveTheSameCommands() throws {
         let terminalOnly: Set = [
             "read temps",                                               // JSON for scripts
+            "get logs",                                                 // For a terminal; alerts and /read_status tell what is wrong
             "check config", "check credentials", "check permissions", "repair config", "install", "uninstall", // Setup, and the bot needs it to work
             "unlock credentials",                                       // GPG asks for the passphrase on the Mac
             "run healthcheck", "run tempwatch", "run compact", "run bot", // Jobs that launchd runs

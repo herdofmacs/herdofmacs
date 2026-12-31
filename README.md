@@ -369,6 +369,7 @@ something prints its help and runs nothing.
 |---|---|
 | `herd read status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Prints the [report](#commands) that Telegram sends |
 | `herd read temps` | Prints every temperature sensor as JSON |
+| `herd get logs [--level ERR\|WARN\|INFO\|DEBUG] [--pretty] [N]` | Prints the last N lines of the [log](#logs), newest first (default 50) |
 | `herd check config`, `credentials`, `permissions` | Tests the settings, the vault access or the [App Management permission](#app-management-permission) |
 | `herd repair config` | Creates or repairs `config.yaml` |
 | `herd unlock credentials` | Unlocks the GPG key that reads the [Telegram secrets](#gpg-availability-and-rotation) |
@@ -401,6 +402,7 @@ These commands work only in a terminal:
 | Command | Why it is not in Telegram |
 |---|---|
 | `read temps` | Its JSON is for scripts. `/read_thermals` shows the same sensors |
+| `get logs` | It is for a terminal. Alerts and `/read_status` tell what is wrong |
 | `check config`, `credentials`, `permissions`, `repair config`, `install`, `uninstall` | They set `herd` up, and the bot answers only after that |
 | `unlock credentials` | GPG asks for the passphrase on the Mac |
 | `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
@@ -1377,11 +1379,16 @@ and, for a failure, `error`. The app is the job `menu-bar`, and its update `upda
 
 The bot logs an error that repeats once an hour, and `skipped_repeats` counts the ones it left out. Health
 readings are in the database, not in the log. topgrade's own output stays in `update-logs`, and the update's
-line names the file in `output`. To see only problems:
+line names the file in `output`.
+
+`herd get logs` prints the newest lines first. `--level` leaves out the less serious ones, and `--pretty` prints
+text for people, in color if the terminal has it. To see only problems:
 
 ```shell
-jq -c 'select(.level == ("ERR", "WARN"))' /tmp/herdofmacs.jsonl
+herd get logs --level WARN --pretty
 ```
+
+Without `--pretty`, each line is JSON, for `jq`. A crash writes plain text, which shows at every level.
 
 In a terminal, the same commands print text.
 

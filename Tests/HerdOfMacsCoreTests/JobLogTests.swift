@@ -28,6 +28,30 @@ final class JobLogTests: TemporaryTest {
         for text in ["one", "two"] { log.write(text) }
         XCTAssertEqual(readText(file), "{}\none\ntwo\n")
     }
+    private func reader(_ lines: [String]) throws -> LogReader {
+        let file = directory.appendingPathComponent("log.jsonl")
+        try atomicWrite(lines.map { $0 + "\n" }.joined(), to: file)
+        return LogReader(path: file.path)
+    }
+    func testGetLogsPrintsTheNewestLinesFirstAndFiltersByLevel() throws {
+        let log = JobLog(job: "bot")
+        let lines = try [LogLevel.ERR, .WARN, .INFO, .DEBUG].map { try XCTUnwrap(log.line("\($0)", level: $0, fields: [:], now: start)) }
+        let reader = try reader(lines + ["Fatal error: crash"])
+        func get(_ level: LogLevel?, _ limit: Int = 50) throws -> [String] { try reader.lines(level: level, limit: limit, pretty: false) }
+        XCTAssertEqual(try get(nil), ["Fatal error: crash"] + lines.reversed())
+        XCTAssertEqual(try get(.WARN), ["Fatal error: crash", lines[1], lines[0]], "A crash has no level and always shows")
+        XCTAssertEqual(try get(.WARN, 2), ["Fatal error: crash", lines[1]], "The limit counts lines that match")
+        XCTAssertThrowsError(try LogReader(path: directory.path + "/none").lines(level: nil, limit: 1, pretty: false)) { XCTAssertTrue("\($0)".contains("herd install")) }
+    }
+    func testPrettyLogsMarkEachPartAndDropControlCharacters() throws {
+        let line = try XCTUnwrap(JobLog(job: "bot").line("Failed", level: .ERR, fields: ["error": "one\n\u{1B}[2Jtwo", "avg_c": decimal(57.24), "alerted": false, "streak": 1, "issues": ["a", "b"]], now: start))
+        let reader = try reader([line])
+        XCTAssertEqual(try reader.lines(level: nil, limit: 1, pretty: true) { text, _ in text }, [
+            "2026-01-01T00:00:00.250Z ERR   bot         Failed alerted=false avg_c=57.24 issues=[a, b] streak=1\n    one\n    [2Jtwo"
+        ])
+        let colored = try reader.lines(level: nil, limit: 1, pretty: true) { "<\($1)>\($0)</>" }[0]
+        for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<1>bot        </>", "<36>streak</>=1", "<31>one"] { XCTAssertTrue(colored.contains(part), colored) }
+    }
     func testAChildProcessDoesNotWriteTheJobLog() {
         XCTAssertNil(ProcessRunner(environment: [JobLog.variable: "update"]).environment[JobLog.variable])
     }
