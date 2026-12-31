@@ -7,6 +7,11 @@ public enum Application {
     static func skipsNotifications(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         args.contains("--no-notify") || environment["SKIP_TELEGRAM"] == "1"
     }
+    static func botNote(_ paths: Paths, _ runner: Running, installed: String = version) -> String? {
+        paths.botVersion(runner).map { bot in
+            "herd \(bot)" == installed ? "The bot runs this version too." : "The bot still runs \(bot). To restart it on this version, run: herd install"
+        }
+    }
     public static func run(arguments: [String], executableName: String) async throws -> Int32 {
         mv_install_signal_handlers()
         var args = arguments
@@ -33,7 +38,12 @@ public enum Application {
             if wantsHelp { print(help(for: [found])); return 0 }
             command = found.name; args = rest; given = try found.parse(rest)
         }
-        if command == "version" { print(version); return 0 }
+        if command == "version" {
+            print(version)
+            // Only for a person: the updater compares the output with the version.
+            if isatty(STDOUT_FILENO) != 0, let paths = try? Paths(), let note = botNote(paths, ProcessRunner()) { print(note) }
+            return 0
+        }
         if command == "print completions" { print(try Completions.script(given.operands[0]), terminator: ""); return 0 }
         if command == "run bot" && given.has("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
         if command == "read temps" {

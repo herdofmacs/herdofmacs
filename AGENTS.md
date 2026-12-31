@@ -126,6 +126,8 @@ shell files only bootstrap builds or forward old entry points.
 - `UpdateWatch.swift` runs in the old version and checks the new one. Keep what it reads
   stable across releases: the output of `herd version`, `install --from-update`, the job
   labels and the `bot_ready` format. A change there makes every update go back.
+  Print anything new in `herd version` only to a terminal. `UpdateFollower.swift` does the same check
+  from the menu bar app after a manual `brew upgrade`.
 - A `v*` tag in `herdofmacs/herdofmacs` runs `release.yml`: test and build, then
   sign and publish with the Linux archive, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
   the `release` environment; never run package code there. That environment and the
