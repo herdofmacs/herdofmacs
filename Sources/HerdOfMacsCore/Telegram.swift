@@ -14,7 +14,7 @@ extension Messaging {
 struct ConsoleMessenger: Messaging {
     var tag = "SKIP_TELEGRAM"
     func send(_ text: String) async throws { log("[\(tag)] \(text)") }
-    func document(_ file: URL, caption: String) async throws { log("[\(tag)] attachment: \(file.lastPathComponent) (\(caption))") }
+    func document(_ file: URL, caption: String) async throws { log("[\(tag)] attachment: \(file.path) (\(caption))") }
 }
 
 final class Telegram: Messaging {

@@ -142,7 +142,7 @@ final class UpdateTests: TemporaryTest {
                                           "libksba 1.9.2 -> 1.9.3", "fontconfig 2.18.4 -> 2.19.0", "dotsecenv 0.15.1 -> 0.15.2"])
         XCTAssertEqual(summary.errors, ["mise: Failed to install aqua:pnpm/pnpm@12: verification failed"])
         // Without one error block for each failed step, only the names are certain.
-        XCTAssertEqual(UpdateSummary("―― 12:00:00 - Summary ――\nRust: FAILED\n").errors, ["Rust: failed. See the log."])
+        XCTAssertEqual(UpdateSummary("―― 12:00:00 - Summary ――\nRust: FAILED\n").errors, ["Rust: failed. The attached log has the reason."])
         XCTAssertEqual(UpdateSummary("starting\n\nerror: unexpected argument\n").errors, ["starting\nerror: unexpected argument"])
     }
     func testReportSaysWhatHappened() throws {
@@ -156,10 +156,13 @@ final class UpdateTests: TemporaryTest {
         let errors = try XCTUnwrap(mixed.range(of: "Errors")), installed = try XCTUnwrap(mixed.range(of: "Installed\n"))
         XCTAssertLessThan(errors.lowerBound, installed.lowerBound)
         XCTAssertTrue(mixed.contains("• mise: Failed to install") && mixed.contains("• Codex (restart failed: could not reopen)"))
+        XCTAssertTrue(mixed.contains("To retry, send /run_update or run herd run update on this Mac.") && mixed.contains("Quit and open the listed apps"), mixed)
         XCTAssertTrue(mixed.contains("libksba      1.9.2 → 1.9.3"), mixed)
         XCTAssertTrue(mixed.hasSuffix("Restarted\n\nClaude\n\nherdofmacs: now 1.1.0, reinstalled"), mixed)
         XCTAssertTrue(report("half", "TIMEOUT").hasPrefix("🔴 Update timed out · Mini"))
-        XCTAssertTrue(report("half", "ERROR").contains("• half"))
+        XCTAssertTrue(report("half", "ERROR").contains("• half\n\nTo retry, "))
+        // Its own text says how to finish. Another update would not.
+        XCTAssertFalse(report("―― 12:00:00 - Summary ――\nHomebrew: OK\n", "FAILED", notes: ["HerdOfMacs 1.1.0 failed a check"]).contains("To retry"))
         let many = (1...40).map { "tool\($0)  1 -> 2" }.joined(separator: "\n")
         XCTAssertTrue(report(many + "\n―― 12:00:00 - Summary ――\nHomebrew: OK\n", "OK").contains("and 10 more"))
     }

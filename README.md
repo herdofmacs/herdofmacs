@@ -181,7 +181,8 @@ from 0.5.0. Within two minutes, all of this must work for 12 seconds without a b
 
 If a check fails, the updater puts the previous version back, checks it the same way and says
 which version failed and why, in Telegram and in the menu bar window. When the previous version
-cannot use Telegram either, because of the network or a locked vault, the new version stays.
+cannot use Telegram either, because of the network or a locked vault, the new version stays and the
+message gives the command that finishes the update, such as `herd unlock credentials && herd install`.
 
 Homebrew still lists the version that failed as installed. That keeps later updates from
 installing it again, and the next release installs normally. To try the same version again, run
@@ -215,7 +216,8 @@ Mode, and stores the mean and peak of each minute for 7 days. It asks GitHub for
 latest release every hour and each time you open the window. "Update and restart" runs `herd update --app`, which waits for a
 running update, then installs the new version with Homebrew. It first reads the Telegram secrets, because the new
 version cannot be set up without them. If it cannot read them, it changes nothing and says why. The
-button is off while the window shows that problem.
+button is off while the window shows that problem. If the update fails, the window gives the reason,
+the command to run next and the path of the log.
 
 `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`.
 

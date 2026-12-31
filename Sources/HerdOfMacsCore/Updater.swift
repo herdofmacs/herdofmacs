@@ -50,7 +50,7 @@ struct UpdateSummary {
     private static func errors(_ output: [String], failed: [String]) -> [String] {
         // topgrade ends a failed step's output with "   0: Command failed: ...". Steps and summary have the same order.
         let steps = output.split { $0.range(of: #"^―― .* ――$"#, options: .regularExpression) != nil }.filter { $0.contains { $0.hasPrefix("   0: ") } }
-        guard steps.count == failed.count else { return failed.map { "\($0): failed. See the log." } }
+        guard steps.count == failed.count else { return failed.map { "\($0): failed. The attached log has the reason." } }
         return zip(failed, steps).map { name, lines in
             let reason = lines.lazy.compactMap { groups(#"^(?:\w+ )?(?:ERROR|[Ee]rror:) +(.+)$"#, $0)?.first }.first ?? lines.first { $0.hasPrefix("   0: ") } ?? ""
             return "\(name): \(reason.trimmingCharacters(in: .whitespaces).prefix(300))"
@@ -165,7 +165,7 @@ struct Updater {
             for (index, item) in restarts.enumerated() {
                 if let check = item.check, !check.isEmpty {
                     guard let after = try? runner.output("/bin/bash", ["-c", check], directory: paths.home), let old = before[index] else {
-                        restarted.append("version check failed"); status = "FAILED"; continue
+                        restarted.append("\(item.label ?? item.command ?? "A job") was not restarted: its check in config.yaml failed"); status = "FAILED"; continue
                     }
                     if after == old { continue }
                 }
@@ -189,7 +189,7 @@ struct Updater {
             } catch { selfUpdate = "\(error)"; status = "FAILED" }
         } else if !dryRun && paths.app == nil && settings.update?.self_update == true {
             do { selfUpdate = try updateCheckout(logFile: logFile) }
-            catch { selfUpdate = "self-update failed: \(error)"; status = "FAILED" }
+            catch { selfUpdate = "self-update failed: \(error)\nTo retry, run git pull and make install in \(paths.repository.path)"; status = "FAILED" }
         }
         let duration = Date().timeIntervalSince(started)
         try database.query("""
@@ -229,6 +229,9 @@ struct Updater {
         let isError = { (text: String) in text.contains("failed") }
         let errors = (summary.errors + restarted.filter(isError) + notes.filter(isError)).filter { !$0.isEmpty }
         if !errors.isEmpty { blocks += [.heading("Errors"), .paragraph(errors.map { "• \($0)" }.joined(separator: "\n"))] }
+        // The notes say themselves how to finish.
+        if !summary.errors.isEmpty { blocks.append(.paragraph(dryRun ? "To retry, run herd run update --dry-run on this Mac." : "To retry, send /run_update or run herd run update on this Mac.")) }
+        if restarted.contains(where: isError) { blocks.append(.paragraph("Quit and open the listed apps, or restart the listed jobs, to use their new versions.")) }
         if !updates.isEmpty {
             blocks += [.heading("Installed"), .table([["Name", "Version"]] + updates.prefix(30).map { [$0.name, "\($0.from) → \($0.to)"] })]
             if updates.count > 30 { blocks.append(.paragraph("and \(updates.count - 30) more")) }
@@ -249,13 +252,25 @@ struct Updater {
         let lock = try JobLock(file)
         defer { withExtendedLifetime(lock) {} }
         // The new version's installer reads them too, but only after Homebrew has replaced the app.
-        if let problem = telegramProblem() { throw Refusal(description: "HerdOfMacs was not updated, because it cannot read the Telegram secrets: \(problem)") }
+        if let problem = telegramProblem() { throw Refusal(description: """
+            HerdOfMacs was not updated, because it cannot read the Telegram secrets: \(problem.replacingOccurrences(of: Credentials.unlockHint, with: "")).
+            Run this in a terminal on this Mac: \(Credentials.unlockCommand)
+            Then click "Update and restart" again.
+            """) }
         let menu = menuApp(), before = paths.installedAppVersion
-        _ = try runner.output("brew", ["update"], timeout: 600)
-        try saveApp()
-        let install = Result { try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800) }
+        do {
+            _ = try runner.output("brew", ["update"], timeout: 600)
+            try saveApp()
+            let install = Result { try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800) }
+            if paths.installedAppVersion == before { _ = try install.get() }
+        } catch {
+            throw VitalsError("""
+                HerdOfMacs was not updated: \(error)
+                To retry, run this in a terminal on this Mac: herd run update --app
+                If macOS blocked the change, run herd check permissions first.
+                """)
+        }
         guard paths.installedAppVersion != before else {
-            _ = try install.get()
             return "Homebrew has no newer version of HerdOfMacs than \(before ?? "this one")."
         }
         do {
@@ -267,7 +282,8 @@ struct Updater {
             }
             return result
         } catch {
-            // The window that asked for this update has closed by now.
+            // The window that asked for this update has closed by now. Without Telegram, the error itself reaches the same log.
+            guard !(messenger is ConsoleMessenger) else { throw error }
             do {
                 try await messenger.send(BotReply(blocks: [Self.title("🟠 Update finished with errors", settings.machineName),
                                                            .heading("Errors"), .paragraph("• \(error)")]))
@@ -275,10 +291,17 @@ struct Updater {
             throw error
         }
     }
+    /// Why another `herd` stopped: its output from the last line that starts with its name.
+    static func reason(_ output: String) -> String? {
+        let parts = ("\n" + output).components(separatedBy: "\nherd: ")
+        return parts.count > 1 ? parts.last?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    }
     func reinstall(_ program: URL, logFile: URL?) throws -> String {
         let install = try runner.run(Invocation(executable: program.path, arguments: ["install", "--from-update"],
                                                 directory: paths.repository, timeout: 180, logFile: logFile))
-        guard install.succeeded else { throw VitalsError("installation failed; see update log") }
+        guard install.succeeded else {
+            throw VitalsError("installation failed: \(Self.reason(install.output) ?? "herd install exited \(install.status)")")
+        }
         return "herdofmacs: \(paths.installedAppVersion.map { "now \($0), " } ?? "")reinstalled"
     }
 
@@ -293,7 +316,7 @@ struct Updater {
         let after = try git(["rev-parse", "HEAD"])
         guard before != after else { return "" }
         let build = try runner.run(Invocation(executable: "make", arguments: ["build"], directory: paths.repository, timeout: 600, logFile: logFile))
-        guard build.succeeded else { throw VitalsError("build failed; see update log") }
+        guard build.succeeded else { throw VitalsError("the build failed") }
         _ = try reinstall(paths.program, logFile: logFile)
         return "herdofmacs: \(before.prefix(8)) -> \(after.prefix(8)), reinstalled"
     }

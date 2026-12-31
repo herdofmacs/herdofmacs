@@ -37,6 +37,12 @@ package final class Monitor: @unchecked Sendable {
     /// `herd update --app` exits with this when it changed nothing and its output says what to do first.
     package static let updateRefused: Int32 = 75
     package var program: URL { paths.program }
+    /// What the window says when `herd update --app` has ended with `log` as its output.
+    package static func updateResult(status: Int32, log: String, path: String) -> String {
+        if [0, updateRefused].contains(status) { return log }
+        return "The update failed. \(Updater.reason(log) ?? "To see why, run this in a terminal on this Mac: herd run update --app")\nLog: \(path)"
+    }
+
     package var version: String? { paths.installedAppVersion }
 
     /// Takes one reading, stores each finished minute and says when to read again.
