@@ -2,7 +2,44 @@
 
 `herd` monitors always-on Apple Silicon Macs. Run it from a terminal or use
 Telegram to check a Mac's health, update software and start Claude or Codex sessions.
-One Telegram bot can control [several Macs](#several-macs-in-one-chat).
+
+## One Mac or several
+
+`herd` works in two ways. Start with one Mac: you can add others later and keep the same bot.
+
+| | One Mac | Several Macs, one bot |
+|---|---|---|
+| Telegram bot | This Mac has its own | All Macs share one |
+| [Tailscale](https://tailscale.com) | Not needed | Needed on the gateway and on each client |
+| `telegram.role` in `config.yaml` | Leave it out | `gateway`, `client` or `notifier` |
+| Where you send commands | The chat with the bot | A Mac's topic, or the main chat for all of them |
+
+**One Mac:**
+
+1. Install the app with the [Quickstart](#quickstart).
+2. Create a Telegram bot, and store its token and your chat ID on the Mac. See [Setup](#setup).
+3. Run `herd install`. It starts the bot, the background jobs and the menu bar app.
+
+Several Macs can also work like this without Tailscale, if each one has its own bot.
+
+**Several Macs:** one Mac that is always on is the gateway. It reads the bot's messages and passes
+commands to the clients over your Tailscale network (tailnet). Each Mac sends its replies and alerts
+to Telegram itself.
+
+```
+Telegram ──► gateway ──(Tailscale)──► clients
+    ▲           │                        │
+    └───────────┴── replies and alerts ──┴── notifiers (alerts only)
+```
+
+1. Set up the first Mac as above, and make it the gateway.
+2. Sign in to Tailscale with the same account on the gateway and on each client.
+3. On each other Mac, install the app, store the same token and chat ID, and set its role.
+4. Tap **Allow** in Telegram when a client asks to join.
+
+[Several Macs in one chat](#several-macs-in-one-chat) has the settings and explains the roles.
+
+You can also run `herd` [without Telegram](#quickstart), for the terminal and the menu bar only.
 
 ## Quickstart
 
@@ -770,22 +807,31 @@ They restart together. The app controls which windows and tasks resume.
 4. Check unattended access and install:
 
    ```bash
-   make credentials-check
-   make install
+   herd check credentials
+   herd install
    ```
 
-   The check reads and validates both values without printing them or contacting
+   In a checkout, use `make credentials-check` and `make install`. The check reads and validates both values without printing them or contacting
    Telegram. Successful decryption does not prove the token is accepted by
    Telegram or that the chat ID belongs to you; verify delivery on the target Mac.
 
 ### Several Macs in one chat
 
-One bot can serve all your Macs. One Mac, which should always be on, is the gateway: it reads
-the bot's messages. The others are clients. Each Mac gets its own topic: send `/read_status` there
-and that Mac answers. The main chat is for all of them. Clients connect to the gateway over
-[Tailscale](https://tailscale.com), so a laptop works from any network.
+One bot can serve all your Macs. Each Mac has a role:
 
-1. Install version 0.6.0 or later on every Mac, and sign in to Tailscale with the same account.
+| `telegram.role` | This Mac | Tailscale |
+|---|---|---|
+| Not set | Works alone: reads the bot's messages for itself. Do not use it on a second Mac with the same bot | Not needed |
+| `gateway` | Reads the bot's messages and passes commands to the clients. Choose one Mac that is always on. Only one Mac may be the gateway | Needed |
+| `client` | Gets its commands from the gateway, and replies to Telegram itself | Needed |
+| `notifier` | Sends alerts only, and takes no commands from Telegram | Not needed |
+
+Each gateway and client gets its own topic: send `/read_status` there and that Mac answers. The main chat is for all
+of them. Clients connect to the gateway over [Tailscale](https://tailscale.com), so a laptop works
+from any network.
+
+1. Install version 0.6.0 or later on every Mac. On the gateway and each client, sign in to Tailscale
+   with the same account.
 2. On the gateway, set this in `config.yaml` and run `herd install`:
 
    ```yaml
@@ -801,7 +847,9 @@ and that Mac answers. The main chat is for all of them. Clients connect to the g
      role: client
    ```
 
-4. The main chat asks whether the Mac may join. Tap **Allow**.
+   On a Mac that should only send alerts, use `role: notifier` instead. The setup ends here for it.
+
+4. The main chat asks whether the client may join. Tap **Allow**.
 5. Open the topic with the Mac's name in the same chat. A message there says that the Mac is
    connected. Send `/read_status` there to check that it answers.
 
@@ -833,13 +881,6 @@ Update every Mac to the same version. A version from before the verbs does not k
 
 Each Mac sends its alerts and update reports to its own topic. The main chat says when a Mac
 joins, becomes idle or returns. The gateway gets its topic when the first client joins.
-
-| `telegram.role` | This Mac |
-|---|---|
-| Not set | Works alone: reads the bot's messages for itself. Do not use it on a second Mac |
-| `gateway` | Reads the bot's messages and passes commands to the clients. Only one Mac may be the gateway |
-| `client` | Gets its commands from the gateway, and replies to Telegram itself |
-| `notifier` | Sends alerts only |
 
 Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later versions ignore.
 [Replace them](.releasetools/mind-the-diff/) before you update.
