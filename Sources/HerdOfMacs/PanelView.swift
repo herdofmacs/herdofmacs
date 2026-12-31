@@ -49,11 +49,16 @@ struct PanelView: View {
                 Image(nsImage: herd).resizable().frame(width: 44, height: 44).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(dashboard.title).font(.title3.bold())
-                if dashboard.state == .alert {
-                    ForEach(dashboard.detail.components(separatedBy: "\n"), id: \.self) { CopyableError(text: $0) }
+                let title = Text(dashboard.title).font(.title3.bold())
+                if dashboard.state == .stopped {
+                    CopyableError(text: "\(dashboard.title). \(dashboard.detail)", label: title + Text("\n\(dashboard.detail)").foregroundColor(.secondary))
                 } else {
-                    Text(dashboard.detail).foregroundStyle(.secondary)
+                    title
+                    if dashboard.state == .alert {
+                        ForEach(dashboard.detail.components(separatedBy: "\n"), id: \.self) { CopyableError(text: $0) }
+                    } else {
+                        Text(dashboard.detail).foregroundStyle(.secondary)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -160,10 +165,12 @@ private struct CopyButton<Label: View>: View {
 /// An error that a click copies.
 private struct CopyableError: View {
     let text: String
+    /// Shown instead of plain `text`.
+    var label: Text?
 
     var body: some View {
         CopyButton(text: text) { copied in
-            Text(text)
+            (label ?? Text(text))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
