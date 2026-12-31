@@ -155,7 +155,7 @@ struct Installer {
                 do { print(try AppManagement(paths: paths, runner: runner).request().message) } catch { print("Check failed: \(error)") }
             }
         }
-        print("\(dryRun ? "Plan complete" : "Installed"). Logs: /tmp/herdofmacs-*.log; data: \(paths.data.path)")
+        print("\(dryRun ? "Plan complete" : "Installed"). Log: \(JobLog.file); data: \(paths.data.path)")
     }
     private func bootstrap(_ label: String, _ data: Data, to destination: URL, loaded: Bool) throws {
         if loaded { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) }
@@ -291,7 +291,8 @@ struct Installer {
         plist["ProgramArguments"] = [jobProgram, "run", job]
         // System Settings then lists the jobs under the app's name.
         if paths.app != nil { plist["AssociatedBundleIdentifiers"] = "\(Paths.label).app" }
-        plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path]
+        plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path,
+                                         JobLog.variable: job]
         return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     }
 }

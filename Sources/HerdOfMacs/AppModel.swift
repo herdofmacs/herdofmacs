@@ -14,7 +14,6 @@ final class AppModel: ObservableObject {
     private var latestRelease: String?
     private let follower: UpdateFollower
     private var following = false
-    nonisolated private static let updateLog = URL(fileURLWithPath: "/tmp/herdofmacs-update-app.log")
 
     init() throws {
         monitor = try Monitor()
@@ -81,14 +80,22 @@ final class AppModel: ObservableObject {
         let process = Process()
         process.executableURL = monitor.program
         process.arguments = ["run", "update", "--app"]
-        FileManager.default.createFile(atPath: Self.updateLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        // A file, because the process outlives this app and could not write to its pipe.
-        if let log = try? FileHandle(forWritingTo: Self.updateLog) { process.standardOutput = log; process.standardError = log }
-        process.terminationHandler = { finished in
-            let output = (try? String(contentsOf: Self.updateLog, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        process.environment = ProcessInfo.processInfo.environment.merging([JobLog.variable: Monitor.updateJob]) { $1 }
+        // A file, because the process outlives this app and could not write to its pipe. The jobs append to it too.
+        let descriptor = open(JobLog.file, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
+        var start: UInt64 = 0
+        if descriptor >= 0 {
+            let log = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            start = (try? log.seekToEnd()) ?? 0
+            process.standardOutput = log; process.standardError = log
+        }
+        process.terminationHandler = { [start] finished in
+            let log = try? FileHandle(forReadingFrom: URL(fileURLWithPath: JobLog.file))
+            try? log?.seek(toOffset: start)
+            let output = String(decoding: (try? log?.readToEnd()) ?? Data(), as: UTF8.self)
             Task { @MainActor in
                 self.updating = false
-                self.updateMessage = Monitor.updateResult(status: finished.terminationStatus, log: output, path: Self.updateLog.path)
+                self.updateMessage = Monitor.updateResult(status: finished.terminationStatus, log: output, path: JobLog.file)
                 self.refresh()
             }
         }

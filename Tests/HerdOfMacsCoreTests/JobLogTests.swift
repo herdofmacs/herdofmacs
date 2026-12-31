@@ -1,0 +1,27 @@
+import XCTest
+@testable import HerdOfMacsCore
+
+final class JobLogTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_767_225_600.25)
+
+    func testALineIsOneJSONObjectWithTheUTCTimeAndLevelFirst() throws {
+        let line = try XCTUnwrap(JobLog(job: "tempwatch").line("Two\nlines", level: .INFO, fields: ["avg_c": decimal(57.24), "output": "/tmp/x"], now: start))
+        XCTAssertEqual(line, #"{"time":"2026-01-01T00:00:00.250Z","level":"INFO","avg_c":57.24,"job":"tempwatch","message":"Two\nlines","output":"/tmp/x"}"#)
+        XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+    }
+    func testARepeatedProblemIsLoggedOnceAnHourWithACount() throws {
+        let log = JobLog(job: "bot")
+        func line(_ error: String, after seconds: Double) -> String? {
+            log.line("Bot request failed", level: .ERR, fields: ["error": error], now: start.addingTimeInterval(seconds))
+        }
+        XCTAssertNotNil(line("HTTP 409", after: 0))
+        XCTAssertNil(line("HTTP 409", after: 2))
+        XCTAssertNotNil(line("HTTP 502", after: 3), "Another error is news")
+        XCTAssertNil(line("HTTP 409", after: 4))
+        XCTAssertTrue(try XCTUnwrap(line("HTTP 409", after: 3600)).contains(#""skipped_repeats":2"#))
+        for level in [LogLevel.INFO, .INFO, .ERR, .ERR] { XCTAssertNotNil(log.line("Credential reload", level: level, fields: [:], now: start)) }
+    }
+    func testAChildProcessDoesNotWriteTheJobLog() {
+        XCTAssertNil(ProcessRunner(environment: [JobLog.variable: "update"]).environment[JobLog.variable])
+    }
+}

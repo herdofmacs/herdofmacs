@@ -11,7 +11,6 @@ struct VitalsError: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-func log(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 func terminalColor(_ text: String, _ code: Int, fd: Int32 = STDOUT_FILENO) -> String {
     let environment = ProcessInfo.processInfo.environment
     guard isatty(fd) == 1, environment["NO_COLOR"] == nil, environment["TERM"] != "dumb" else { return text }
@@ -153,6 +152,8 @@ struct ProcessRunner: Running {
         self.environment["HOMEBREW_NO_ENV_HINTS"] = "1"
         // topgrade asks "Continue?" on the first run of a major release and fails without a terminal.
         self.environment["TOPGRADE_SKIP_BRKC_NOTIFY"] = "true"
+        // Only this process writes the job's log. A `herd` it starts answers in text.
+        self.environment.removeValue(forKey: JobLog.variable)
         // Legacy exports must not leak into updater or agent subprocesses.
         self.environment.removeValue(forKey: "TELEGRAM_TOKEN")
         self.environment.removeValue(forKey: "TELEGRAM_CHAT_ID")

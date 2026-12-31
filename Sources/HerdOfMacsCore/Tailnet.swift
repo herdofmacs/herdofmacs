@@ -115,7 +115,7 @@ final class TailnetWatch {
         if state == .running {
             guard let outage = saved else { return }
             if outage.postedAt != nil || outage.awake >= Outage.grace {
-                do { try await send(BotReply(naming: machine, outage.recovery(machine, now))) } catch { return log("Could not report the tailnet: \(error)") }
+                do { try await send(BotReply(naming: machine, outage.recovery(machine, now))) } catch { return log("Could not report the tailnet", error: error) }
             }
             try? FileManager.default.removeItem(at: file)
             return
@@ -127,7 +127,7 @@ final class TailnetWatch {
         let on = autoRestart()
         if on { repair(&outage) }
         if outage.shouldPost(now) {
-            do { try await send(BotReply(naming: machine, outage.message(machine, autoRestart: on))); outage.postedAt = now } catch { log("Could not report the tailnet: \(error)") }
+            do { try await send(BotReply(naming: machine, outage.message(machine, autoRestart: on))); outage.postedAt = now } catch { log("Could not report the tailnet", error: error) }
         }
         if let data = try? JSONEncoder().encode(outage) { try? atomicWrite(String(decoding: data, as: UTF8.self), to: file) }
     }

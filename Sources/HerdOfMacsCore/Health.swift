@@ -14,6 +14,7 @@ struct HealthReport {
     /// One line per problem, critical ones first: "🟠 Name · value · normal: range".
     var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } + notices.map { "🟡 \($0)" } }
     var status: String { !critical.isEmpty ? "CRITICAL" : (!warnings.isEmpty ? "DEGRADED" : "HEALTHY") }
+    var logLevel: LogLevel { !critical.isEmpty ? .ERR : (!warnings.isEmpty ? .WARN : .INFO) }
     var text: String {
         (["Health Check — \(status)"] + sections + critical.map { "CRITICAL: \($0)" } + warnings.map { "WARNING: \($0)" } + notices.map { "NOTICE: \($0)" }).joined(separator: "\n")
     }
@@ -259,7 +260,7 @@ struct HealthCheck {
         if notify, let topic = collector.settings.ntfy?.topic {
             let ntfy = Ntfy(topic: topic, stateFile: paths.data.appendingPathComponent("last_ntfy_push"), session: ntfySession)
             // A failed push must not stop the check or its alert; the next run retries.
-            do { try await ntfy.pushIfDue(report.values, now: now) } catch { log("ntfy push failed: \(error)") }
+            do { try await ntfy.pushIfDue(report.values, now: now) } catch { log("ntfy push failed", error: error) }
         }
         let heartbeat = paths.data.appendingPathComponent("last_notification")
         // "epoch STATUS"; older files hold only the epoch.

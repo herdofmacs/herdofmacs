@@ -135,10 +135,14 @@ final class UpdateWatchTests: TemporaryTest {
     }
     func testTheWindowShowsWhyTheUpdateFailedAndNotOnlyTheLog() {
         func text(_ status: Int32, _ log: String) -> String { Monitor.updateResult(status: status, log: log, path: "/tmp/x.log") }
-        XCTAssertEqual(text(0, "herdofmacs: now 1.1.0"), "herdofmacs: now 1.1.0")
-        XCTAssertEqual(text(Monitor.updateRefused, "Unlock first"), "Unlock first")
-        XCTAssertEqual(text(1, "Checking\nherd: No network.\nRetry"), "The update failed. No network.\nRetry\nLog: /tmp/x.log")
-        XCTAssertEqual(text(9, "Checking"), "The update failed. To see why, run this in a terminal on this Mac: herd run update --app\nLog: /tmp/x.log")
+        let other = JobLog(job: "healthcheck").line("Health check", level: .INFO, fields: [:])!
+        func line(_ message: String, error: String? = nil) -> String {
+            JobLog(job: Monitor.updateJob).line(message, level: .INFO, fields: error.map { ["error": $0] } ?? [:])! + "\n" + other + "\n"
+        }
+        XCTAssertEqual(text(0, line("Checking") + line("herdofmacs: now 1.1.0")), "herdofmacs: now 1.1.0")
+        XCTAssertEqual(text(Monitor.updateRefused, line("Unlock first")), "Unlock first")
+        XCTAssertEqual(text(1, line("Checking") + line("The job failed", error: "No network.\nRetry")), "The update failed. No network.\nRetry\nLog: /tmp/x.log")
+        XCTAssertEqual(text(9, other), "The update failed. To see why, run this in a terminal on this Mac: herd run update --app\nLog: /tmp/x.log")
     }
     func testAShortTelegramOutageGetsASecondCheck() async throws {
         botConnects = false

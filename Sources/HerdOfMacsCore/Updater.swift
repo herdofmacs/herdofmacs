@@ -110,7 +110,7 @@ struct Updater {
         }
         if !dryRun && paths.app != nil {
             var blocked = false
-            do { blocked = try AppManagement(paths: paths, runner: runner).blocksUpdate() } catch { log("App Management check failed: \(error)") }
+            do { blocked = try AppManagement(paths: paths, runner: runner).blocksUpdate() } catch { log("App Management check failed", error: error) }
             if blocked {
                 let reason = """
                     Skipped the update: App Management is off, so Homebrew cannot replace apps.
@@ -120,7 +120,7 @@ struct Updater {
                 try atomicWrite(reason + "\n", to: logFile)
                 try database.query("UPDATE update_runs SET finished_at=?,status='SKIPPED' WHERE id=?", [.text(stamp()), id])
                 completed = true
-                log(reason)
+                log(reason, level: .WARN)
                 try await messenger.send(BotReply(blocks: [Self.title("⚪ Update skipped", settings.machineName), .paragraph(reason)]))
                 return 1
             }
@@ -128,7 +128,7 @@ struct Updater {
         do {
             try await messenger.send(BotReply(blocks: [Self.title(dryRun ? "▶️ Dry run of the update started" : "▶️ Update started", settings.machineName),
                                                        .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /read_update_log for progress.")]))
-        } catch { log("Cannot announce the update: \(error)") }
+        } catch { log("Cannot announce the update", error: error) }
         let restarts = settings.update?.restart ?? []
         let before = restarts.map { item -> String? in
             guard let check = item.check, !check.isEmpty else { return nil }
@@ -139,8 +139,8 @@ struct Updater {
         if let tools = settings.update?.tools, !tools.isEmpty { args += ["--only"] + tools }
         if dryRun { args += ["--dry-run"] }
         let warning = settings.marketplaceWarning.map { "Warning: \($0)\n" } ?? ""
-        if !warning.isEmpty { log(warning.trimmingCharacters(in: .newlines)) }
-        log("Starting topgrade; log: \(logFile.path)")
+        // A job writes one line, when the update ends.
+        if JobLog.current == nil { log("\(warning)Starting topgrade; log: \(logFile.path)") }
         let menu = dryRun || paths.app == nil ? nil : menuApp()
         // switchApp restarts the menu bar app together with the jobs.
         let desktops = dryRun ? [] : desktopApps().filter { $0.identifier != menu?.identifier }.map { ($0, $0.version()) }
@@ -197,6 +197,12 @@ struct Updater {
         """, [.text(stamp()), .number(duration), .text(status), .number(Double(result.status)), .number(Double(summary.ok)),
                .text(summary.failed.joined(separator: ", ")), .text(summary.updated.joined(separator: "\n")), .text(restarted.joined(separator: ", ")), id])
         completed = true
+        // Before the report, which can fail to send.
+        var fields: [String: Any] = ["status": status, "exit_code": Int(result.status), "duration_s": Int(duration), "dry_run": dryRun, "ok_steps": summary.ok,
+                                     "failed_steps": summary.failed, "updated": summary.updated, "restarted": restarted, "output": logFile.path]
+        if !selfUpdate.isEmpty { fields["self_update"] = selfUpdate }
+        if !warning.isEmpty { fields["warning"] = warning.trimmingCharacters(in: .newlines) }
+        logResult("Update finished", level: status == "OK" ? .INFO : .ERR, fields, terminal: "Update status=\(status) exit=\(result.status)")
         try await messenger.send(Self.report(name: settings.machineName, status: status, dryRun: dryRun, seconds: duration, summary: summary, restarted: restarted,
                                              notes: [selfUpdate, warning.trimmingCharacters(in: .newlines)].filter { !$0.isEmpty }))
         if status != "OK" { try await messenger.document(logFile, caption: "topgrade log, \(stamp(started))") }
@@ -205,7 +211,6 @@ struct Updater {
             .sorted { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast >
                 (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast }
         for file in logs.dropFirst(20) { try FileManager.default.removeItem(at: file) }
-        log("Update status=\(status) exit=\(result.status)")
         return status == "OK" ? 0 : (result.status == 0 ? 1 : result.status)
     }
 
@@ -278,7 +283,7 @@ struct Updater {
             // Elsewhere the bot says which version it runs after its restart.
             if settings.telegramRole == .notifier {
                 do { try await messenger.send(BotReply(blocks: [Self.title("🟢 HerdOfMacs \(paths.installedAppVersion ?? "") is running", settings.machineName)])) }
-                catch { log("Cannot report the update: \(error)") }
+                catch { log("Cannot report the update", error: error) }
             }
             return result
         } catch {
@@ -287,7 +292,7 @@ struct Updater {
             do {
                 try await messenger.send(BotReply(blocks: [Self.title("🟠 Update finished with errors", settings.machineName),
                                                            .heading("Errors"), .paragraph("• \(error)")]))
-            } catch { log("Cannot report the failed update: \(error)") }
+            } catch { log("Cannot report the failed update", error: error) }
             throw error
         }
     }

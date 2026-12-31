@@ -18,8 +18,8 @@
         <integer>15</integer>
     </dict>
     <key>StandardOutPath</key>
-    <string>/tmp/herdofmacs-compact.log</string>
+    <string>/tmp/herdofmacs.jsonl</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/herdofmacs-compact.err</string>
+    <string>/tmp/herdofmacs.jsonl</string>
 </dict>
 </plist>

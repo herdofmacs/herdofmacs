@@ -35,7 +35,7 @@ package final class UpdateFollower: @unchecked Sendable {
             // While an update runs, both wait for the next call.
             guard !copied || !renewed, let lock = try? JobLock(lockFile) else { return .nothing }
             defer { withExtendedLifetime(lock) {} }
-            if !copied { do { try updater().saveApp(to: copy) } catch { log("Cannot keep a copy of HerdOfMacs \(running): \(error)") } }
+            if !copied { do { try updater().saveApp(to: copy) } catch { log("Cannot keep a copy of HerdOfMacs \(running)", error: error) } }
             // Once in each start of the app: every update restarts it, and a failure would repeat.
             guard !renewed else { return .nothing }
             do {
@@ -45,7 +45,7 @@ package final class UpdateFollower: @unchecked Sendable {
             } catch {
                 renewed = true
                 let text = "The weekly update job was not renewed: \(error)\nTo renew it, run this in a terminal on this Mac: herd install"
-                log(text)
+                log("The weekly update job was not renewed. Run: herd install", error: error)
                 return .failed(text)
             }
         }
@@ -68,10 +68,10 @@ package final class UpdateFollower: @unchecked Sendable {
                 do {
                     try await updater.messenger.send(BotReply(blocks: [Updater.title("🟠 Update finished with errors", updater.settings.machineName),
                                                                       .heading("Errors"), .paragraph("• \(error)")]))
-                } catch { log("Cannot report the failed update: \(error)") }
+                } catch { log("Cannot report the failed update", error: error) }
                 throw error
             }
             return .reopen
-        } catch { log("\(error)"); return .failed("\(error)") }
+        } catch { log("Cannot move to HerdOfMacs \(installed)", error: error); return .failed("\(error)") }
     }
 }

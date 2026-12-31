@@ -141,7 +141,7 @@ final class LinkServer {
         }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard case .failed(let error) = state, let self else { return }
-            log("The link for other Macs stopped: \(error)")
+            log("The link for other Macs stopped", error: error)
             self.lock.lock(); if self.listener === listener { self.listener = nil }; self.lock.unlock()
         }
         listener.start(queue: DispatchQueue(label: "herdofmacs.link.listener"))
@@ -170,21 +170,21 @@ final class LinkServer {
         while !Task.isCancelled && mv_cancelled() == 0 {
             if let own, Date().timeIntervalSince(triedTopic) >= 60 {
                 do { try await createOwnTopic(own.name, own.topic) }
-                catch { triedTopic = Date(); log("Could not set up the gateway's topic: \(error)") }
+                catch { triedTopic = Date(); log("Could not set up the gateway's topic", error: error) }
             }
             let status = tailnet.status()
             checked(running: status.state == .running)
             if status.state == .running, let host = status.address, needsListener(host) {
-                do { try listen(on: host) } catch { log("Could not open the link for other Macs: \(error)") }
+                do { try listen(on: host) } catch { log("Could not open the link for other Macs", error: error) }
             }
-            do { try await announce() } catch { log("Could not report the other Macs: \(error)") }
+            do { try await announce() } catch { log("Could not report the other Macs", error: error) }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
     }
     func serve(_ link: LinkConnection, token: String) async {
         defer { link.close() }
         guard let hello = await link.first(within: 15), hello.kind == .hello else { return }
-        guard let endpoint = link.endpoint, let id = identify(endpoint) else { return log("Refused a connection from a device that is not the owner's Mac") }
+        guard let endpoint = link.endpoint, let id = identify(endpoint) else { return log("Refused a connection from a device that is not the owner's Mac", level: .WARN) }
         guard hello.version == LinkMessage.version else {
             link.send(LinkMessage(kind: .refused, version: LinkMessage.version, text: "The gateway has a different herdofmacs version. Update both."))
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -213,7 +213,7 @@ final class LinkServer {
                             let topic = try await current.createTopic(name)
                             try machines.set(id, topic: topic)
                             try await current.inTopic(topic).send(BotReply(naming: name, "✅ \(name) is allowed and connected. Send its commands here, such as /read_status."))
-                        } catch { log("Could not set up a topic: \(error)") }
+                        } catch { log("Could not set up a topic", error: error) }
                     }
                     guard let topic = try machines.machine(id)?.topic else { try await Task.sleep(nanoseconds: 500_000_000); continue }
                     state = LinkMessage(kind: .welcome, topic: topic)
@@ -227,7 +227,7 @@ final class LinkServer {
                 }
                 try await Task.sleep(nanoseconds: 300_000_000)
             }
-        } catch { log("The link to \(name) stopped: \(error)") }
+        } catch { log("The link to \(name) stopped", error: error) }
     }
     /// Messages about joining, connecting and going idle. State is saved only after Telegram accepts one.
     func announce(_ date: Date = Date()) async throws {
@@ -311,7 +311,7 @@ final class LinkClient {
         let text = problem.map(\.plain).joined()
         guard readText(problemFile) != text else { return true }
         do { try await report(BotReply(blocks: [.formatted([.text("⚠️ "), .bold(machine), .text(" gets no commands. ")] + problem)])); try atomicWrite(text, to: problemFile); return true }
-        catch { log("Could not report the link problem: \(error)"); return false }
+        catch { log("Could not report the link problem", error: error); return false }
     }
     /// Asks every Mac at once. Two gateways would share one set of commands, so then it uses neither.
     func find(_ nodes: [Tailnet.Node]) async -> (LinkConnection?, [ReportBlock.Span], LinkMessage?) {

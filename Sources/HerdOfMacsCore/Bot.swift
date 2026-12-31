@@ -376,7 +376,7 @@ actor BotLoop {
             transport = try await reload()
             log("Reloaded Telegram credentials.")
         } catch {
-            log("Telegram credential reload failed. Kept the previous credentials. Check dotsecenv access and the bot token, then retry.")
+            log("Telegram credential reload failed. Kept the previous credentials. Check dotsecenv access and the bot token, then retry.", level: .ERR)
         }
     }
     func process(_ updates: [BotUpdate]) async throws {
@@ -446,7 +446,7 @@ actor BotLoop {
         do {
             try await transport.send("\(power?.machineName ?? "This Mac") may miss commands: another Mac or program reads the same bot. Only one may. If it is a Mac, set telegram.role to gateway on one Mac and to client on the others, then run herd install on each.")
             reportedConflict = true
-        } catch { log("Cannot report the Telegram conflict: \(error)") }
+        } catch { log("Cannot report the Telegram conflict", error: error) }
     }
     func poll() async throws {
         // A revoked token can prevent the next batch from ever arriving.
@@ -474,7 +474,7 @@ actor BotLoop {
         let persisted = readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)
         guard persisted.isEmpty || Int64(persisted) != nil else { throw VitalsError("Invalid bot_offset") }
         offset = Int64(persisted) ?? 0
-        do { try await transport.configure() } catch { log("Could not configure Telegram command menu: \(error)") }
+        do { try await transport.configure() } catch { log("Could not configure Telegram command menu", error: error) }
         // A poll can outlast the time launchd allows at shutdown, so the
         // farewell does not wait for it.
         let farewell = Task { [power] in
@@ -486,7 +486,7 @@ actor BotLoop {
             do { try await poll() }
             catch {
                 if mv_cancelled() != 0 { break }
-                log("Bot request failed: \(error)")
+                log("Bot request failed", error: error)
                 try await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
