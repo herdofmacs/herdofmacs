@@ -258,7 +258,7 @@ and the Telegram bot. Quit stops only this display: the background jobs keep run
 
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
 Mode, and stores the mean and peak of each minute for 7 days. It asks GitHub for the
-latest release every hour and each time you open the window. "Update and restart" runs `herd update --app`, which waits for a
+latest release every hour and each time you open the window. "Update and restart" runs `herd run update --app`, which waits for a
 running update, then installs the new version with Homebrew. It first reads the Telegram secrets, because the new
 version cannot be set up without them. If it cannot read them, it changes nothing and says why. The
 button is off while the window shows that problem. If the update fails, the window gives the reason,
@@ -401,8 +401,8 @@ These commands work only in a terminal:
 | `version` | `/read_vitals` shows it |
 | `--all`, `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
 
-The background jobs still start as `herd healthcheck`, `compact`, `tempwatch`, `bot` and `update`,
-without `run`, so that an update can go back to the previous version.
+`herd healthcheck`, `compact`, `tempwatch`, `bot` and `update` also work without `run`, because background
+jobs that version 0.10.0 or earlier installed start that way. `herd install` rewrites them.
 Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
 `herd-bot`, and `apple-temps` are aliases of the same executable.
 The old `scripts/*.sh` paths forward to it for existing installations.

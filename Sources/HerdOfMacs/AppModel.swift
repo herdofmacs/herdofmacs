@@ -74,13 +74,13 @@ final class AppModel: ObservableObject {
         do { try monitor.setTailscale(!on) } catch { updateMessage = "\(error)" }
         refresh()
     }
-    /// `herd update --app` installs the new version with Homebrew, then quits and reopens this app.
+    /// `herd run update --app` installs the new version with Homebrew, then quits and reopens this app.
     func update() {
         updating = true
         updateMessage = nil
         let process = Process()
         process.executableURL = monitor.program
-        process.arguments = ["update", "--app"]
+        process.arguments = ["run", "update", "--app"]
         FileManager.default.createFile(atPath: Self.updateLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
         // A file, because the process outlives this app and could not write to its pipe.
         if let log = try? FileHandle(forWritingTo: Self.updateLog) { process.standardOutput = log; process.standardError = log }

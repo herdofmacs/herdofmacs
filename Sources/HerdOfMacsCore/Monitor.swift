@@ -36,10 +36,10 @@ package final class Monitor: @unchecked Sendable {
     package convenience init() throws { self.init(paths: try Paths(), runner: ProcessRunner()) }
     init(paths: Paths, runner: Running) { self.paths = paths; self.runner = runner }
 
-    /// `herd update --app` exits with this when it changed nothing and its output says what to do first.
+    /// `herd run update --app` exits with this when it changed nothing and its output says what to do first.
     package static let updateRefused: Int32 = 75
     package var program: URL { paths.program }
-    /// What the window says when `herd update --app` has ended with `log` as its output.
+    /// What the window says when `herd run update --app` has ended with `log` as its output.
     package static func updateResult(status: Int32, log: String, path: String) -> String {
         if [0, updateRefused].contains(status) { return log }
         return "The update failed. \(Updater.reason(log) ?? "To see why, run this in a terminal on this Mac: herd run update --app")\nLog: \(path)"

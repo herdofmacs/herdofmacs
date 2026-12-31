@@ -7,6 +7,7 @@
     <key>ProgramArguments</key>
     <array>
         <string>@HOME@/.local/bin/herd</string>
+        <string>run</string>
         <string>compact</string>
     </array>
     <key>StartCalendarInterval</key>
