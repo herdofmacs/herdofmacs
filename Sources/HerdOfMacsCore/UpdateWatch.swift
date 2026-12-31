@@ -47,6 +47,8 @@ extension Updater {
         let jobs = Installer(paths: paths, settings: settings, runner: runner).jobs.filter {
             $0 == "update" ? loaded($0) != nil : $0 != "bot" || settings.runsBot
         }
+        do { try await messenger.send(BotReply(blocks: [Self.title("⬆️ Updating HerdOfMacs from \(previous) to \(new ?? "a new version")", settings.machineName)])) }
+        catch { log("Cannot announce the new version: \(error)") }
         let failure: CheckFailure
         do { return try await start(new, jobs: jobs, menu: menu, logFile: logFile) } catch let first as CheckFailure {
             if first.needsTelegram && mv_cancelled() == 0 {

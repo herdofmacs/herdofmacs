@@ -72,6 +72,7 @@ final class UpdateWatchTests: TemporaryTest {
         XCTAssertEqual(menuVersion, "1.1.0")
         XCTAssertTrue(report.contains("herdofmacs: now 1.1.0, reinstalled"), report)
         XCTAssertTrue(report.contains("Restarted\n\nHerdOfMacs"), report)
+        XCTAssertTrue(messenger.messages.dropFirst().first?.hasPrefix("⬆️ Updating HerdOfMacs from 1.0.0 to 1.1.0 · ") == true, "\(messenger.messages)")
         XCTAssertEqual(try status(), "OK")
     }
     func testEachFailureGoesBackAndSaysWhy() async throws {
@@ -139,8 +140,9 @@ final class UpdateWatchTests: TemporaryTest {
         botStays = false
         do { _ = try await updater().upgradeApp(); XCTFail("The bad version was accepted") }
         catch { XCTAssertTrue("\(error)".contains("Went back to 1.0.0"), "\(error)") }
-        XCTAssertEqual(messenger.messages.count, 1)
-        XCTAssertTrue(messenger.messages[0].contains("Went back to 1.0.0"))
+        XCTAssertEqual(messenger.messages.count, 2)
+        XCTAssertTrue(messenger.messages[0].contains("Updating HerdOfMacs from 1.0.0 to 1.1.0"))
+        XCTAssertTrue(messenger.messages[1].contains("Went back to 1.0.0"))
         let monitor = Monitor(paths: paths, runner: runner)
         let same = monitor.dashboard(latestRelease: "1.1.0"), newer = monitor.dashboard(latestRelease: "1.2.0")
         XCTAssertNil(same.newVersion)
@@ -149,6 +151,20 @@ final class UpdateWatchTests: TemporaryTest {
         XCTAssertNil(newer.updateFailure)
         try setVersion("1.1.0")
         XCTAssertNil(monitor.dashboard(latestRelease: "1.1.0").updateFailure)
+    }
+    /// The bot says which version it runs after a restart. A Mac without one must not stop at "Updating".
+    func testUpdateAndRestartSaysThatANotifierRunsTheNewVersion() async throws {
+        for (settings, expected) in [("telegram: {role: notifier}", ["⬆️ Updating HerdOfMacs from 1.0.0 to 1.1.0", "🟢 HerdOfMacs 1.1.0 is running"]), ("{}", ["⬆️ Updating HerdOfMacs from 1.0.0 to 1.1.0"])] {
+            messenger.messages = []
+            try setVersion("1.0.0")
+            _ = try await updater(settings).upgradeApp()
+            XCTAssertEqual(messenger.messages.map { $0.components(separatedBy: " · ")[0] }, expected)
+        }
+        // An announcement that does not arrive must not stop the update.
+        messenger.fail = true
+        try setVersion("1.0.0")
+        _ = try await updater("telegram: {role: notifier}").upgradeApp()
+        XCTAssertEqual(paths.installedAppVersion, "1.1.0")
     }
     /// The new version's installer needs the secrets, so Homebrew must not replace the app before they are readable.
     func testUpdateAndRestartChangesNothingWhileTheVaultIsLocked() async throws {

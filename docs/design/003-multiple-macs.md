@@ -96,7 +96,8 @@ the age just before running, so a Mac that sleeps in between is covered too.
   lists `Graphics`, which should mean that it is fully awake. Brief wake-ups cause no messages.
 - After the gateway starts, it waits 10 minutes before it marks any Mac idle.
 - State is saved only after Telegram accepts the message, as `PowerEvents` does.
-- Other Macs do not send "bot is back" and "bot is pausing". Boot and shutdown messages stay.
+- Other Macs do not send "bot is back" and "bot is pausing". Boot and shutdown messages stay, and so
+  does "bot is back" when its version changed.
 
 A `machines` table in `herdofmacs.db` on the gateway holds the name, ID, topic, first and
 last contact, and the last announced state.

@@ -166,6 +166,9 @@ its own permission, so `herd run update` over SSH can work while the app's is of
 
 #### After a bad update
 
+When Homebrew has installed a new version, Telegram says "Updating HerdOfMacs from 1.0.0 to 1.1.0".
+The bot then restarts and says which version it runs.
+
 Each update, weekly or from "Update and restart", keeps a copy of the installed version and
 checks the new one. The version being replaced runs these checks, so they start with updates
 from 0.5.0. Within two minutes, all of this must work for 12 seconds without a break:
@@ -833,7 +836,7 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
 
 - **Idle Macs:** `/list_machines` shows when each Mac was last connected. After 10 minutes
   without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
-  Clients still announce a boot or shutdown, but not a restart of their bot.
+  Clients still announce a boot or shutdown, but a restart of their bot only when its version changed.
 - **Offline Macs:** the gateway keeps a command for 1 hour, then drops it and says so.
 - **Tailscale down:** the Mac turns it on and opens its app, also after you quit it. If you turn
   it off or quit it again within an hour, it stays off. While it is down, the Mac explains the
@@ -920,7 +923,8 @@ power loss, a crash or a forced power-off.
 When macOS stops the bot for a shutdown or restart, it tries to send a message
 first. The network can already be down by then.
 
-The bot also reports its own restarts, for example after an update:
+The bot also reports its own restarts. Each start message names the version, and the one before it
+when that changed, such as `version 1.1.0 (was 1.0.0)`:
 
 | Message | When |
 |---|---|
