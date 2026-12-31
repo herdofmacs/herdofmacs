@@ -230,6 +230,9 @@ this within about two minutes. It moves the bot and the jobs to the new version 
 goes back if they fail, and then reopens itself. This starts with the first update after the release
 that added it. If the app is not running, run `herd install` yourself.
 
+An update cannot replace the weekly update job, because that job may be the one that runs it. The
+menu bar app renews the job afterwards, within about a minute after every update has finished.
+
 In a terminal, `herd version` also says which version the bot runs. The window shows that version
 while it differs from the installed one.
 
@@ -402,7 +405,7 @@ These commands work only in a terminal:
 | `--all`, `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
 
 `herd healthcheck`, `compact`, `tempwatch`, `bot` and `update` also work without `run`, because background
-jobs that version 0.10.0 or earlier installed start that way. `herd install` rewrites them.
+jobs that version 0.10.0 or earlier installed start that way. An update rewrites them, and so does `herd install`.
 Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
 `herd-bot`, and `apple-temps` are aliases of the same executable.
 The old `scripts/*.sh` paths forward to it for existing installations.

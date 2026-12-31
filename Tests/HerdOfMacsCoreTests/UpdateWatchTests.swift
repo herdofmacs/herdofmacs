@@ -280,6 +280,68 @@ final class UpdateWatchTests: TemporaryTest {
         withExtendedLifetime(lock) {}
         XCTAssertFalse(runner.calls.contains { $0.arguments.first == "install" })
     }
+    private var updateJob: URL { directory.appendingPathComponent("Library/LaunchAgents/com.herdofmacs.update.plist") }
+    /// An update job from 0.10.0, which starts `herd update`.
+    private func oldUpdateJob(program: String? = nil) throws {
+        let template = repository.appendingPathComponent("launchd/com.herdofmacs.update.plist")
+        let resources = app.appendingPathComponent("Contents/Resources/launchd")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: template, to: resources.appendingPathComponent(template.lastPathComponent))
+        try FileManager.default.createDirectory(at: updateJob.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["ProgramArguments": [program ?? paths.program.path, "update"]], format: .xml, options: 0).write(to: updateJob)
+    }
+    private func updateCommand() throws -> [String]? {
+        try (PropertyListSerialization.propertyList(from: Data(contentsOf: updateJob), format: nil) as? [String: Any])?["ProgramArguments"] as? [String]
+    }
+    private var updateJobCalls: [String] { runner.calls.filter { $0.arguments.last?.contains("com.herdofmacs.update") == true }.compactMap(\.arguments.first) }
+
+    func testTheAppRenewsTheUpdateJobOnceNoUpdateRuns() async throws {
+        try oldUpdateJob()
+        let follower = follower(), respond = runner.respond
+        var lock: JobLock? = try JobLock(paths.data.appendingPathComponent("update.lock"))
+        for _ in 0..<2 { let result = await follower.follow(); XCTAssertEqual(result, .nothing) }
+        XCTAssertEqual(try updateCommand(), [paths.program.path, "update"])
+        withExtendedLifetime(lock) {}
+        lock = nil
+        // The weekly job starts before it takes the lock, and ends after it releases it.
+        runner.respond = { $0.arguments.first == "print" ? ProcessResult(status: 0, output: "\tstate = running\n\tpid = 7\n") : try respond($0) }
+        _ = await follower.follow()
+        XCTAssertEqual(try updateCommand(), [paths.program.path, "update"])
+        XCTAssertFalse(updateJobCalls.contains("bootout"))
+        runner.respond = respond
+        var result = await follower.follow()
+        XCTAssertEqual(result, .nothing)
+        XCTAssertEqual(try updateCommand(), [paths.program.path, "run", "update"])
+        XCTAssertEqual(updateJobCalls.suffix(3), ["print", "bootout", "bootstrap"])
+        let calls = runner.calls.count
+        result = await follower.follow()
+        XCTAssertEqual(result, .nothing)
+        XCTAssertEqual(runner.calls.count, calls, "Renewed once")
+    }
+    func testTheAppLeavesAnotherInstallationsUpdateJobAlone() async throws {
+        try oldUpdateJob(program: "/Users/me/.local/bin/herd")
+        let result = await follower().follow()
+        XCTAssertEqual(result, .nothing)
+        XCTAssertEqual(try updateCommand(), ["/Users/me/.local/bin/herd", "update"])
+        XCTAssertEqual(updateJobCalls, [])
+    }
+    func testTheAppDoesNotLoadAnUpdateJobThatIsOff() async throws {
+        try oldUpdateJob()
+        let follower = follower(), respond = runner.respond
+        runner.respond = { $0.arguments.first == "print" ? ProcessResult(status: 113, output: "") : try respond($0) }
+        _ = await follower.follow()
+        XCTAssertEqual(try updateCommand(), [paths.program.path, "run", "update"])
+        XCTAssertEqual(updateJobCalls, ["print"])
+    }
+    func testTheWindowSaysWhenTheUpdateJobCannotBeRenewed() async throws {
+        try oldUpdateJob()
+        try FileManager.default.removeItem(at: app.appendingPathComponent("Contents/Resources/launchd"))
+        let follower = follower()
+        guard case .failed(let text) = await follower.follow() else { return XCTFail("no message") }
+        XCTAssertTrue(text.hasPrefix("The weekly update job was not renewed: ") && text.hasSuffix("herd install"), text)
+        let result = await follower.follow()
+        XCTAssertEqual(result, .nothing) // says it once
+    }
     func testAnOldBotIsNamedInTheTerminalAndTheWindow() throws {
         try bot("1.0.0")
         try setVersion("1.1.0")
