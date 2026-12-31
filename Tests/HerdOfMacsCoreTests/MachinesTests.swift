@@ -220,6 +220,24 @@ final class TailnetTests: TemporaryTest {
         for minute in 2...80 { await watch.tick(at(Double(minute))) }
         XCTAssertEqual(count("tailscale", "up"), 1)
         XCTAssertEqual(messenger.messages.count, 2)
+        XCTAssertTrue(messenger.messages[0].contains("went off again"))
+        XCTAssertEqual(count("open", "Tailscale"), 0) // its app was open all along
+    }
+    func testQuitTailscaleIsTurnedOnAndItsAppReopened() async {
+        let working = runner.respond
+        runner.respond = { $0.executable == "pgrep" ? ProcessResult(status: 1, output: "") : try working($0) }
+        let (watch, _) = watch(); state = "Stopped"
+        await watch.tick(at(0))
+        XCTAssertEqual(count("tailscale", "up"), 1)
+        XCTAssertEqual(count("open", "Tailscale"), 1)
+    }
+    func testFailedTurnOnIsTriedAgain() async {
+        let working = runner.respond
+        runner.respond = { $0.arguments.last == "up" ? ProcessResult(status: 1, output: "") : try working($0) }
+        let (watch, messenger) = watch(); state = "Stopped"
+        for minute in 0...10 { await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(count("tailscale", "up"), 2)
+        XCTAssertTrue(messenger.messages[0].contains("I tried to turn it on 2 times"), messenger.messages[0])
     }
     func testClosedLaptopStaysQuiet() async {
         let (watch, messenger) = watch(); state = "dead"; awake = false

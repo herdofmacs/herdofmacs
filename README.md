@@ -748,9 +748,10 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
   without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
   Clients still announce a boot or shutdown, but not a restart of their bot.
 - **Offline Macs:** the gateway keeps a command for 1 hour, then drops it and says so.
-- **Tailscale down:** the Mac opens it, or turns it on once. If that does not help, it explains
-  the problem in Telegram after 5 minutes and then every hour, and says when it is back. Alerts
-  do not need Tailscale. A closed laptop stays quiet.
+- **Tailscale down:** the Mac turns it on and opens its app, also after you quit it. If you turn
+  it off or quit it again within an hour, it stays off. While it is down, the Mac explains the
+  problem in Telegram after 5 minutes and then every hour, and says when it is back. Alerts do
+  not need Tailscale. A closed laptop stays quiet.
 - **Gateway down:** no Mac gets commands until it returns. Alerts still arrive.
 - **Security:** the connection uses TLS with a key made from the bot token, and Tailscale must
   confirm that the caller is your own device. It carries only the bot's commands. The gateway

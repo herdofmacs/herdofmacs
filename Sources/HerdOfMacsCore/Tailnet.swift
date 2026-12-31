@@ -62,7 +62,7 @@ struct Outage: Codable, Equatable {
         guard tries == 0 || (tries == 1 && awake >= Self.grace) || now - triedAt >= Self.interval else { return nil }
         switch state {
         case .notRunning: tries += 1; triedAt = now; return .open
-        case .stopped where !leaveOff: tries += 1; triedAt = now; leaveOff = true; return .up
+        case .stopped where !leaveOff: tries += 1; triedAt = now; return .up
         default: return nil
         }
     }
@@ -74,7 +74,8 @@ struct Outage: Codable, Equatable {
         let cause: String
         switch state {
         case .needsLogin: cause = "Tailscale needs you to sign in again. I can't fix that from here."
-        case .stopped: cause = "Tailscale is turned off. I tried once to turn it on, and now leave it off. Turn it on at the Mac."
+        case .stopped where leaveOff: cause = "Tailscale is turned off. I turned it on, and it went off again, so I leave it off. Turn it on at the Mac."
+        case .stopped: cause = "Tailscale is turned off. I tried to turn it on \(tries) time\(tries == 1 ? "" : "s")."
         case .missing: cause = "Tailscale is not installed, or I can't run it."
         case .starting, .running: cause = "Tailscale is trying to connect."
         case .notRunning: cause = "Tailscale is not running. I tried to open it \(tries) time\(tries == 1 ? "" : "s")."
@@ -95,6 +96,7 @@ final class TailnetWatch {
         self.tailnet = tailnet; self.machine = machine; self.file = file; self.send = send
     }
     private var turnedOnFile: URL { file.appendingPathExtension("on") }
+    private func open() { _ = try? tailnet.runner.output("open", ["-g", "-a", "Tailscale"], timeout: 15) }
     func tick(_ date: Date = Date()) async {
         guard tailnet.fullyAwake() else { return }
         let now = date.timeIntervalSince1970, state = tailnet.status().state
@@ -115,8 +117,14 @@ final class TailnetWatch {
         outage.awake += min(max(0, now - outage.lastTick), 90)
         outage.lastTick = now; outage.state = state
         switch outage.repair(now) {
-        case .open: _ = try? tailnet.runner.output("open", ["-g", "-a", "Tailscale"], timeout: 15)
-        case .up: _ = tailnet.run(["up"], timeout: 20); try? atomicWrite("\(now)", to: turnedOnFile)
+        case .open: open()
+        case .up:
+            if tailnet.run(["up"], timeout: 20)?.succeeded == true {
+                outage.leaveOff = true
+                try? atomicWrite("\(now)", to: turnedOnFile)
+            }
+            // Quit also turns Tailscale off, and `up` connects without its app. Opening a running app could show its window.
+            if (try? tailnet.runner.run(Invocation(executable: "pgrep", arguments: ["-x", "Tailscale"], timeout: 5)))?.status == 1 { open() }
         case nil: break
         }
         if outage.shouldPost(now) {
