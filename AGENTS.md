@@ -98,8 +98,8 @@ shell files only bootstrap builds or forward old entry points.
   ` · ` must stay the same between checks, because reports use it to tell how long the
   problem has lasted. Menu bar, alerts and reports all show the stored `issues`.
 - Keep file writes atomic and jobs mutually exclusive with JobLock.
-- Every job logs to `JobLog.file`, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
-  (`logResult`), and more only for failures. Use `log(_:error:)` with fields, never `print`, in code that a job runs.
+- Every job and the menu bar app log to `JobLog.file`, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
+  (`logResult`), and more only for failures. Use `log(_:error:)` with fields, never `print` or `NSLog`, in code that they run.
   `HERDOFMACS_LOG_JOB` turns this on; `ProcessRunner` removes it, because callers read a child `herd`'s text.
 
 ## External commands and installation

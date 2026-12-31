@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = item.button else { return }
         let model: AppModel
         do { model = try AppModel() } catch {
-            NSLog("HerdOfMacs cannot start: %@", "\(error)")
+            log("HerdOfMacs cannot start", error: error)
             return NSApp.terminate(nil)
         }
         self.model = model
@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Not from a build folder. Someone who turned the login item off keeps it off:
         // its status is then .requiresApproval.
         if Bundle.main.bundlePath.hasPrefix("/Applications/"), [.notRegistered, .notFound].contains(SMAppService.mainApp.status) {
-            do { try SMAppService.mainApp.register() } catch { NSLog("Cannot open at login: %@", "\(error)") }
+            do { try SMAppService.mainApp.register() } catch { log("Cannot open at login", error: error) }
         }
     }
     private func show(_ state: MacState, critical: Bool, title: String) {

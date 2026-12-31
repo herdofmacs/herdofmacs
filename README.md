@@ -1359,9 +1359,9 @@ bot offset, last announced boot, last ntfy push, a copy of the previous app).
 
 ### Logs
 
-All background jobs and the menu bar app's update write to `/tmp/herdofmacs.jsonl`, one JSON object a line.
+All background jobs and the menu bar app write to `/tmp/herdofmacs.jsonl`, one JSON object a line.
 Each line starts with `time` (ISO 8601, UTC) and `level` (`ERR`, `WARN`, `INFO` or `DEBUG`), then has `job`, `message`
-and, for a failure, `error`. A job run writes one line with its result, and more only when something fails:
+and, for a failure, `error`. The app is the job `menu-bar`, and its update `update-app`. A job run writes one line with its result, and more only when something fails:
 
 ```json
 {"time":"2026-12-31T13:09:00.123Z","level":"INFO","alerted":false,"avg_c":57.24,"job":"tempwatch","max_c":65.07,"message":"Temperature check","streak":0}

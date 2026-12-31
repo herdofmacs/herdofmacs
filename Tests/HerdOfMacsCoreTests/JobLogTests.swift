@@ -1,7 +1,7 @@
 import XCTest
 @testable import HerdOfMacsCore
 
-final class JobLogTests: XCTestCase {
+final class JobLogTests: TemporaryTest {
     private let start = Date(timeIntervalSince1970: 1_767_225_600.25)
 
     func testALineIsOneJSONObjectWithTheUTCTimeAndLevelFirst() throws {
@@ -20,6 +20,13 @@ final class JobLogTests: XCTestCase {
         XCTAssertNil(line("HTTP 409", after: 4))
         XCTAssertTrue(try XCTUnwrap(line("HTTP 409", after: 3600)).contains(#""skipped_repeats":2"#))
         for level in [LogLevel.INFO, .INFO, .ERR, .ERR] { XCTAssertNotNil(log.line("Credential reload", level: level, fields: [:], now: start)) }
+    }
+    func testTheMenuBarAppAppendsToTheLog() throws {
+        let file = directory.appendingPathComponent("log.jsonl")
+        try atomicWrite("{}\n", to: file)
+        let log = JobLog(job: "menu-bar", path: file.path)
+        for text in ["one", "two"] { log.write(text) }
+        XCTAssertEqual(readText(file), "{}\none\ntwo\n")
     }
     func testAChildProcessDoesNotWriteTheJobLog() {
         XCTAssertNil(ProcessRunner(environment: [JobLog.variable: "update"]).environment[JobLog.variable])

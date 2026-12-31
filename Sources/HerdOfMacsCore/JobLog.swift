@@ -1,20 +1,37 @@
 import Foundation
+#if os(Linux)
+import Glibc
+#else
+import Darwin
+#endif
 
 /// Written to the log as spelled here.
-enum LogLevel: String { case ERR, WARN, INFO, DEBUG }
+package enum LogLevel: String { case ERR, WARN, INFO, DEBUG }
 
 /// The log that all background jobs share: one JSON object a line, with the time in UTC first, then the level.
 package final class JobLog: @unchecked Sendable {
     package static let file = "/tmp/herdofmacs.jsonl"
     /// Holds the job's name. The launchd jobs and the menu bar app's update set it; in a terminal, messages stay text.
     package static let variable = "HERDOFMACS_LOG_JOB"
-    static let current = ProcessInfo.processInfo.environment[variable].map(JobLog.init)
+    /// Only `openForMenuBar` changes it, before the app starts anything else.
+    private(set) static var current = ProcessInfo.processInfo.environment[variable].map { JobLog(job: $0) }
+    /// launchd sends a job's stderr to the log. Nothing does that for the app, whose stderr also has AppKit's own text.
+    package static func openForMenuBar() { current = JobLog(job: "menu-bar", path: file) }
+    /// Appends, because several processes write to the file.
+    package static func handle(_ path: String = file) -> FileHandle? {
+        let descriptor = open(path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
+        return descriptor < 0 ? nil : FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
     /// A loop that retries every few seconds repeats its error. One line an hour is enough, with the number left out.
     static let repeatInterval: TimeInterval = 3600
     let job: String
+    /// Nil writes to stderr.
+    private let path: String?
     private let lock = NSLock()
     private var problems: [String: (logged: Date, skipped: Int)] = [:]
-    init(job: String) { self.job = job }
+    init(job: String, path: String? = nil) { self.job = job; self.path = path }
+    /// One write for each line, so that lines of two processes never mix.
+    func write(_ line: String) { (path.flatMap(Self.handle) ?? .standardError).write(Data((line + "\n").utf8)) }
 
     /// Nil when the same problem was logged less than an hour ago.
     func line(_ message: String, level: LogLevel, fields: [String: Any], now: Date = Date()) -> String? {
@@ -45,12 +62,11 @@ package final class JobLog: @unchecked Sendable {
 }
 
 /// One event: a JSON line in a job, "message: error" in a terminal. An error makes the level ERR.
-func log(_ message: String, error: Error? = nil, level: LogLevel? = nil, _ fields: [String: Any] = [:]) {
-    var fields = fields, text: String? = message
-    if let error { fields["error"] = "\(error)"; text = "\(message): \(error)" }
-    if let job = JobLog.current { text = job.line(message, level: level ?? (error == nil ? .INFO : .ERR), fields: fields) }
-    // One write for each line, because several jobs append to the file.
-    if let text { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+package func log(_ message: String, error: Error? = nil, level: LogLevel? = nil, _ fields: [String: Any] = [:]) {
+    guard let job = JobLog.current else { return FileHandle.standardError.write(Data((message + (error.map { ": \($0)" } ?? "") + "\n").utf8)) }
+    var fields = fields
+    if let error { fields["error"] = "\(error)" }
+    if let line = job.line(message, level: level ?? (error == nil ? .INFO : .ERR), fields: fields) { job.write(line) }
 }
 /// How a run ended: one log line in a job, `terminal` on stdout otherwise.
 func logResult(_ message: String, level: LogLevel = .INFO, _ fields: [String: Any] = [:], terminal: String) {

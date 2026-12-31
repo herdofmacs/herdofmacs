@@ -46,7 +46,7 @@ final class AppModel: ObservableObject {
                 open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
                 // A second copy starts before this one ends, so that a failure leaves the apple in the menu bar.
                 open.arguments = ["-n", "-g", Bundle.main.bundlePath]
-                do { try open.run() } catch { return NSLog("Cannot reopen HerdOfMacs: %@", "\(error)") }
+                do { try open.run() } catch { return log("Cannot reopen HerdOfMacs", error: error) }
                 open.waitUntilExit()
                 if open.terminationStatus == 0 { NSApp.terminate(nil) }
             }
@@ -70,7 +70,7 @@ final class AppModel: ObservableObject {
     }
     func toggleTailscale() {
         guard let on = dashboard.tailscale else { return }
-        do { try monitor.setTailscale(!on) } catch { updateMessage = "\(error)" }
+        do { try monitor.setTailscale(!on) } catch { log("Cannot change the Tailscale setting", error: error); updateMessage = "\(error)" }
         refresh()
     }
     /// `herd run update --app` installs the new version with Homebrew, then quits and reopens this app.
@@ -82,10 +82,8 @@ final class AppModel: ObservableObject {
         process.arguments = ["run", "update", "--app"]
         process.environment = ProcessInfo.processInfo.environment.merging([JobLog.variable: Monitor.updateJob]) { $1 }
         // A file, because the process outlives this app and could not write to its pipe. The jobs append to it too.
-        let descriptor = open(JobLog.file, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
         var start: UInt64 = 0
-        if descriptor >= 0 {
-            let log = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        if let log = JobLog.handle() {
             start = (try? log.seekToEnd()) ?? 0
             process.standardOutput = log; process.standardError = log
         }
@@ -99,7 +97,7 @@ final class AppModel: ObservableObject {
                 self.refresh()
             }
         }
-        do { try process.run() } catch { updating = false; updateMessage = "The update could not start: \(error.localizedDescription)" }
+        do { try process.run() } catch { log("The update could not start", error: error); updating = false; updateMessage = "The update could not start: \(error.localizedDescription)" }
     }
 }
 #endif
