@@ -381,7 +381,7 @@ does. Restarting other Macs is available only in the terminal.
 | Command | Implemented behavior |
 |---|---|
 | `status` | Show health with its reasons, battery, swap, chip energy and cost, readings beside their usual range, and sign-ins |
-| `detail` | Show readings by category with 1-hour means and 24-hour percentiles. List network addresses and sign-ins. |
+| `detail` | Show readings by category with 1-hour means and 24-hour percentiles. List network addresses, sign-ins and the version of `herd`. |
 | `history [N]` | Show recent checks and the table from `status`. Cap positive counts at 20 and default to 5 |
 | `cpu` | Chart busy time and load over 24 hours |
 | `load` | Show the 1-minute load beside its usual range and the core count. Chart it over 24 hours. |

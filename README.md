@@ -898,7 +898,7 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | Command | What it does |
 |---|---|
 | `/status` | Health with the reason for each problem, readings that are higher than usual, chip energy and cost, and [sign-ins](#sign-ins) |
-| `/detail` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses and sign-ins |
+| `/detail` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses, sign-ins and the version of `herd` |
 | `/history [N]` | Recent checks and the same table as `/status` (default 5, maximum 20) |
 | `/load` | Load now beside what is usual, with a 24-hour chart |
 | `/cpu`, `/memory`, `/swap` | Charts of hourly averages for the last 24 hours |

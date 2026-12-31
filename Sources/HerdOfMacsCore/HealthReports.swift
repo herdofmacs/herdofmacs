@@ -99,6 +99,7 @@ extension CommandDispatcher {
                 blocks.append(.heading("Permissions"))
                 blocks.append(.table([["Permission", "Status"], ["App Management", access]]))
             }
+            if command.name == "detail" { blocks.append(.formatted([.italic(Application.version)])) }
         case "history":
             let rows = try db?.query("""
                 SELECT * FROM health_checks

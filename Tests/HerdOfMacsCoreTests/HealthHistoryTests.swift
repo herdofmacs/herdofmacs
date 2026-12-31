@@ -63,8 +63,10 @@ final class HealthHistoryTests: TemporaryTest {
         }
         XCTAssertTrue(detail.blocks.contains(.formatted([.italic("Disk SMART"), .text(" · "), .bold("Verified")])))
         XCTAssertTrue(detail.blocks.contains(.table([["Interface", "Address"], ["en1", "192.0.2.1"]])))
-        XCTAssertEqual(detail.blocks.dropLast().last, .heading("Sign-ins"))
-        XCTAssertEqual(detail.blocks.dropLast().last?.html, "<i>Sign-ins</i>")
+        XCTAssertEqual(detail.blocks.dropLast(2).last, .heading("Sign-ins"))
+        XCTAssertEqual(detail.blocks.dropLast(2).last?.html, "<i>Sign-ins</i>")
+        XCTAssertEqual(detail.blocks.last, .formatted([.italic(Application.version)]))
+        XCTAssertFalse(status.plain.contains(Application.version))
         XCTAssertFalse(detail.plain.contains("🟠 Claude"))
         XCTAssertLessThan(detail.plain.utf16.count, 4000)
         let history = try dispatcher.healthReply(ParsedCommand("/history 2"), now: now)
