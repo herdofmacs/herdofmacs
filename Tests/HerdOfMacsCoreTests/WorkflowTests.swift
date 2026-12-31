@@ -649,12 +649,9 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertTrue(commands.allSatisfy { $0.verb == verb })
         }
         for typed in ["--uninstall", "-install", "__uninstall", "uninstall-", "-", "", "list-", "-list-sessions"] { XCTAssertNil(name(typed), typed) }
-        // The names from before the verbs do not run, and point to the new ones.
-        for (old, new) in ["status": "read status", "update-log": "read update-log", "attach-session": "connect session", "permissions": "check permissions",
-                           "credentials": "check credentials", "config": "repair config", "command": "run command", "list everything": "list sessions",
-                           "reboot setup admin@mini": "add machine", "reboot setup": "add machine"] {
-            guard case .unknown(_, let suggestions) = Command.match(old.components(separatedBy: " "), offered: Command.all) else { XCTFail(old); continue }
-            XCTAssertTrue(suggestions.contains { $0.name == new }, old)
+        for (typed, verb) in ["status": "", "attach-session": "", "sessions": "", "list everything": "list"] {
+            guard case .unknown(_, let suggestions) = Command.match(typed.components(separatedBy: " "), offered: Command.all) else { XCTFail(typed); continue }
+            XCTAssertEqual(suggestions.map(\.name), Command.all.filter { $0.verb == verb }.map(\.name), typed)
         }
     }
     func testLinuxOffersOnlyWhatWorksThere() throws {
@@ -675,7 +672,7 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertEqual(status.name, "read status")
     }
     func testApplicationRefusesIncompleteCommandsAndShowsTheirHelp() async throws {
-        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--rebootable"], "Missing user@host"), (["sessions"], "list sessions"),
+        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--rebootable"], "Missing user@host"), (["list", "everything"], "list sessions"), (["sessions"], "Run herd help"),
                                       (["uninstall", "--force"], "Unknown option: --force"), (["repair", "config", "now"], "Unexpected argument: now")] {
             do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
             catch { XCTAssertTrue(error is UsageError && String(describing: error).contains(expected), "\(error)") }
@@ -709,15 +706,14 @@ final class SessionAndInstallTests: TemporaryTest {
         let help = Application.help(for: Command.all) { text, _ in text }
         for command in Command.all { XCTAssertTrue(help.contains(command.name) || command.nounIsOptional, command.name) }
     }
-    func testNamesWithoutAVerbOfferTheFullCommands() async throws {
+    func testAVerbAloneOffersItsCommands() async throws {
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
-        for (typed, expected) in ["/status": ["/read_status"], "/update": ["/run_update"], "/new_session_claude": ["/new_session"],
-                                  "/list": ["/list_outdated", "/list_sessions", "/list_directories", "/list_machines"], "/session": ["/new_session", "/kill_session"]] {
+        for (typed, expected) in ["/new": ["/new_session"], "/list": ["/list_outdated", "/list_sessions", "/list_directories", "/list_machines"]] {
             let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
             XCTAssertEqual(reply.buttons.map { $0[0].data }, expected, typed)
         }
         // A button would drop the words after the command, and run an update for a dry run.
-        for (typed, expected) in ["/update --dry-run": "/run_update", "/new_session_claude Owner/A": "/new_session", "/history 3": "/read_history"] {
+        for (typed, expected) in ["/run --dry-run": "/run_update", "/status": "Unknown command", "/update": "Unknown command", "/new_session_claude Owner/A": "Unknown command"] {
             let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
             XCTAssertTrue(reply.text.contains(expected) && reply.buttons.isEmpty, "\(typed): \(reply)")
         }
