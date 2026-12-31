@@ -14,6 +14,11 @@ cask "herdofmacs" do
   app "HerdOfMacs.app"
   binary "#{appdir}/HerdOfMacs.app/Contents/Helpers/herd"
   binary "#{appdir}/HerdOfMacs.app/Contents/Helpers/herd", target: "herdofmacs"
+  bash_completion "#{appdir}/HerdOfMacs.app/Contents/Resources/completions/herd.bash"
+  zsh_completion "#{appdir}/HerdOfMacs.app/Contents/Resources/completions/_herd"
+  fish_completion "#{appdir}/HerdOfMacs.app/Contents/Resources/completions/herd.fish"
+  # fish loads completions by the program's name.
+  fish_completion "#{appdir}/HerdOfMacs.app/Contents/Resources/completions/herd.fish", target: "herdofmacs.fish"
 
   # The launchd jobs are listed only here: `uninstall launchctl:` also runs on every
   # upgrade, and would stop the update job that is running the upgrade.

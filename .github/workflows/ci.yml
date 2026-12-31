@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev shellcheck gnupg
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev shellcheck gnupg fish zsh
       - name: Install macOS lint tool
         if: runner.os == 'macOS'
         run: brew install shellcheck

@@ -677,6 +677,7 @@ final class SessionAndInstallTests: TemporaryTest {
             "run command",                                              // Runs these commands in a terminal
             "connect machine", "connect session",                       // Open a window or a terminal
             "add machine", "reboot machine",                            // Never in Telegram: a restarted Mac can stop at FileVault
+            "print completions",                                        // For a shell; Telegram has its menu
             "version",                                                  // /read_vitals shows it
         ]
         let terminalOnlyOptions = ["--machine", "--dry-run", "--no-notify", "--app"]
