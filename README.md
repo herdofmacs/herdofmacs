@@ -138,7 +138,7 @@ The installer checks dotsecenv access before making changes.
 To install without Telegram, run `bin/herd repair config` to create
 `~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` there, then run
 `make install`. The bot is not installed, no secrets are needed, and alerts and
-update results go to `/tmp/herdofmacs-<job>.err`. The ntfy push still works.
+update results go to `/tmp/herdofmacs.jsonl`. The ntfy push still works.
 
 For the CLI alone, run `make install-bin`. It builds and copies the executable to
 `~/.local/bin/herd` without installing jobs or checking Telegram credentials.
@@ -299,7 +299,7 @@ The project was called macvitals. To move an installation to the new names:
    | `com.mihaibojin.macvitals.<job>` | `com.herdofmacs.<job>` |
    | `macvitals-<job>` commands | `herd-<job>` |
    | `/etc/sudoers.d/macvitals` | `/etc/sudoers.d/herdofmacs` |
-   | `/tmp/macvitals-<job>.log` and `.err` | `/tmp/herdofmacs-<job>.log` and `.err` |
+   | `/tmp/macvitals-<job>.log` and `.err` | `/tmp/herdofmacs.jsonl` |
 
 3. Rename any `MACVITALS_*` variables you set to `HERDOFMACS_*`. The old names
    are ignored. Replace `macvitals` with `herd` in your own scripts.
@@ -723,7 +723,7 @@ available is `null`.
 {"t":1766345929,"temp":28.2,"cpu":8.4}
 ```
 
-A failed push goes to `/tmp/herdofmacs-healthcheck.err`, and the next check
+A failed push goes to `/tmp/herdofmacs.jsonl`, and the next check
 tries again. `--no-notify` and `SKIP_TELEGRAM=1` also stop the push.
 
 ### Updates
@@ -970,7 +970,7 @@ the current poll or command, reads both secrets again and checks the token with
 [Telegram](https://core.telegram.org/bots/api#getme). It switches both values
 together before handling the next update and keeps its place in the queue.
 
-Check `/tmp/herdofmacs-bot.err` for `Reloaded Telegram credentials.` and send
+Check `/tmp/herdofmacs.jsonl` for `Reloaded Telegram credentials.` and send
 `/help` in the intended chat. If the reload fails, the previous chat stays
 authorized. A revoked token stays unusable. Fix the issue and repeat the commands.
 
@@ -1363,7 +1363,27 @@ The health check warns when fewer than 30 days remain.
 | `topgrade.toml` | topgrade config, also linked to `~/.config/topgrade.toml` |
 
 Data lives in `~/.local/share/herdofmacs/` (`herdofmacs.db`, update logs,
-bot offset, last announced boot, last ntfy push, a copy of the previous app). Agent logs go to `/tmp/herdofmacs-<name>.log` and `.err`.
+bot offset, last announced boot, last ntfy push, a copy of the previous app).
+
+### Logs
+
+All background jobs and the menu bar app write to `/tmp/herdofmacs.jsonl`, one JSON object a line.
+Each line starts with `time` (ISO 8601, UTC) and `level` (`ERR`, `WARN`, `INFO` or `DEBUG`), then has `job`, `message`
+and, for a failure, `error`. The app is the job `menu-bar`, and its update `update-app`. A job run writes one line with its result, and more only when something fails:
+
+```json
+{"time":"2026-12-31T13:09:00.123Z","level":"INFO","alerted":false,"avg_c":57.24,"job":"tempwatch","max_c":65.07,"message":"Temperature check","streak":0}
+```
+
+The bot logs an error that repeats once an hour, and `skipped_repeats` counts the ones it left out. Health
+readings are in the database, not in the log. topgrade's own output stays in `update-logs`, and the update's
+line names the file in `output`. To see only problems:
+
+```shell
+jq -c 'select(.level == ("ERR", "WARN"))' /tmp/herdofmacs.jsonl
+```
+
+In a terminal, the same commands print text.
 
 ## License
 

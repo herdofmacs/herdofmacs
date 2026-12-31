@@ -1,6 +1,8 @@
 #if os(macOS)
 import AppKit
+import HerdOfMacsCore
 
+JobLog.openForMenuBar()
 MainActor.assumeIsolated {
     let app = NSApplication.shared, delegate = AppDelegate()
     app.delegate = delegate

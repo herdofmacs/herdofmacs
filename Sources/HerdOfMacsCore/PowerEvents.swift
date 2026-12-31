@@ -80,7 +80,7 @@ final class PowerEvents {
             if let bootID, saved != bootID { try atomicWrite(bootID + "\n", to: stateFile) }
             try saveBotState(clean || booted ? "running" : "recovered", now)
             announced = true
-        } catch { log("Could not announce the start: \(error)") }
+        } catch { log("Could not announce the start", error: error) }
     }
     private func saveBotState(_ state: String, _ now: Date) throws {
         try atomicWrite("\(state) \(Int(now.timeIntervalSince1970))\n", to: botStateFile)
@@ -89,7 +89,7 @@ final class PowerEvents {
     /// that is neither a shutdown nor Telegram being turned off is a pause.
     /// The shutdown record can appear shortly after the signal.
     func announceStop(_ messenger: Messaging, attempts: Int = 8, interval: UInt64 = 250_000_000, now: Date = Date()) async {
-        do { try saveBotState("paused", now) } catch { log("Could not save the bot state: \(error)") }
+        do { try saveBotState("paused", now) } catch { log("Could not save the bot state", error: error) }
         var shutdown = false
         for attempt in 1...attempts {
             shutdown = shutdownImminent() || records().first?.kind == .shutdown
@@ -102,6 +102,6 @@ final class PowerEvents {
         else if !telegramEnabled() { message = "⏹️ \(machineName) bot is stopping: Telegram is turned off in config.yaml. I can't answer until it is turned on again." }
         else { message = "⏸️ \(machineName) bot is pausing for a moment. Messages you send now wait, and I answer them when I'm back." }
         do { try await messenger.send(BotReply(naming: machineName, message)) }
-        catch { log("Could not announce the stop: \(error)") }
+        catch { log("Could not announce the stop", error: error) }
     }
 }

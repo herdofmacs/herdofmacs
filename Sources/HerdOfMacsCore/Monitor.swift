@@ -46,10 +46,14 @@ package final class Monitor: @unchecked Sendable {
     /// `herd run update --app` exits with this when it changed nothing and its output says what to do first.
     package static let updateRefused: Int32 = 75
     package var program: URL { paths.program }
-    /// What the window says when `herd run update --app` has ended with `log` as its output.
+    /// The name of `herd run update --app` in the log.
+    package static let updateJob = "update-app"
+    /// What the window says when `herd run update --app` has ended. `log` is what the log gained since the start.
     package static func updateResult(status: Int32, log: String, path: String) -> String {
-        if [0, updateRefused].contains(status) { return log }
-        return "The update failed. \(Updater.reason(log) ?? "To see why, run this in a terminal on this Mac: herd run update --app")\nLog: \(path)"
+        let last = JobLog.last(updateJob, in: log)
+        if [0, updateRefused].contains(status), let last { return last }
+        if status == 0 { return "The update finished." }
+        return "The update failed. \(last ?? "To see why, run this in a terminal on this Mac: herd run update --app")\nLog: \(path)"
     }
 
     private var version: String? { paths.installedAppVersion }
@@ -58,7 +62,7 @@ package final class Monitor: @unchecked Sendable {
     package func sample(now: Date = Date()) -> (sample: MetricSample, next: TimeInterval) {
         let sample = sampler.read(now: now)
         if let minute = aggregator.add(sample, at: now) {
-            do { try Database(paths.database).insert(minute) } catch { log("Cannot store readings: \(error)") }
+            do { try Database(paths.database).insert(minute) } catch { log("Cannot store readings", error: error) }
         }
         // CPU and network need two readings, so the second one never waits 30 seconds.
         return (sample, sample[.cpu] == nil ? 3 : SystemSampler.interval)

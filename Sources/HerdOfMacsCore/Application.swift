@@ -65,6 +65,7 @@ public enum Application {
             let lock = try JobLock(paths.data.appendingPathComponent("compact.lock"))
             defer { withExtendedLifetime(lock) {} }
             try Database(paths.database).compact()
+            log("Compacted the database")
             return 0
         }
         if command == "check config" || command == "repair config" {
@@ -218,9 +219,10 @@ public enum Application {
             let messenger: Messaging = skipsNotifications(args) ? ConsoleMessenger()
                 : (try? Telegram.notifier(paths, settings: settings)) ?? ConsoleMessenger(tag: "Telegram is unavailable")
             do {
-                print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
-                                        telegramWorks: telegramWorks, telegramProblem: telegramProblem).updateApp())
-            } catch let refusal as Updater.Refusal { log("\(refusal)"); return Monitor.updateRefused }
+                let result = try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
+                                               telegramWorks: telegramWorks, telegramProblem: telegramProblem).updateApp()
+                logResult(result, terminal: result)
+            } catch let refusal as Updater.Refusal { log("\(refusal)", level: .WARN); return Monitor.updateRefused }
             return 0
         }
         let skip = skipsNotifications(args)
@@ -228,12 +230,19 @@ public enum Application {
             var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
             if !skip { collector.telegramProblem = telegramProblem }
             let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)
-            print(report.text); return 0
+            // The database holds the readings.
+            logResult("Health check", level: report.logLevel, ["status": report.status, "issues": report.issues], terminal: report.text)
+            return 0
         }
         let messenger: Messaging = skip ? ConsoleMessenger() : try Telegram.notifier(paths, settings: settings)
         switch command {
         case "run tempwatch":
-            print(try await TemperatureWatcher(paths: paths, settings: settings, messenger: messenger).run(sample: TemperatureSample.read())); return 0
+            let sample = try TemperatureSample.read()
+            let state = try await TemperatureWatcher(paths: paths, settings: settings, messenger: messenger).run(sample: sample)
+            logResult("Temperature check", level: state.alerted ? .WARN : .INFO,
+                      ["avg_c": decimal(sample.cpu_die_avg), "max_c": decimal(sample.cpu_die_max), "streak": state.streak, "alerted": state.alerted],
+                      terminal: "avg=\(number(sample.cpu_die_avg))°C max=\(number(sample.cpu_die_max))°C streak=\(state.streak) alerted=\(state.alerted)")
+            return 0
         case "run update":
             let updater = Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running, telegramWorks: telegramWorks)
             return try await updater.run(dryRun: given.has("--dry-run"))

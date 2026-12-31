@@ -231,7 +231,10 @@ extension Application {
         return "\(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint))\n\n" + rows.joined(separator: "\n")
             + (spellings.isEmpty ? "" : "\n\n" + spellings.joined(separator: "\n"))
     }
-    public static func errorText(_ error: Error) -> String {
+    public static func report(_ error: Error) {
+        if JobLog.current == nil { FileHandle.standardError.write(Data(errorText(error).utf8)) } else { log("The job failed", error: error) }
+    }
+    static func errorText(_ error: Error) -> String {
         let paint: Paint = { terminalColor($0, $1, fd: STDERR_FILENO) }
         guard let usage = error as? UsageError else { return paint("herd: \(error)", 31) + "\n" }
         return paint("herd: \(usage.problem)", 31) + "\n\n" + usage.help(paint) + "\n"

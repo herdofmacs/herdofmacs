@@ -14,7 +14,6 @@ final class AppModel: ObservableObject {
     private var latestRelease: String?
     private let follower: UpdateFollower
     private var following = false
-    nonisolated private static let updateLog = URL(fileURLWithPath: "/tmp/herdofmacs-update-app.log")
 
     init() throws {
         monitor = try Monitor()
@@ -46,7 +45,7 @@ final class AppModel: ObservableObject {
                 open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
                 // A second copy starts before this one ends, so that a failure leaves the apple in the menu bar.
                 open.arguments = ["-n", "-g", Bundle.main.bundlePath]
-                do { try open.run() } catch { return NSLog("Cannot reopen HerdOfMacs: %@", "\(error)") }
+                do { try open.run() } catch { return log("Cannot reopen HerdOfMacs", error: error) }
                 open.waitUntilExit()
                 if open.terminationStatus == 0 { NSApp.terminate(nil) }
             }
@@ -70,7 +69,7 @@ final class AppModel: ObservableObject {
     }
     func toggleTailscale() {
         guard let on = dashboard.tailscale else { return }
-        do { try monitor.setTailscale(!on) } catch { updateMessage = "\(error)" }
+        do { try monitor.setTailscale(!on) } catch { log("Cannot change the Tailscale setting", error: error); updateMessage = "\(error)" }
         refresh()
     }
     /// `herd run update --app` installs the new version with Homebrew, then quits and reopens this app.
@@ -80,18 +79,24 @@ final class AppModel: ObservableObject {
         let process = Process()
         process.executableURL = monitor.program
         process.arguments = ["run", "update", "--app"]
-        FileManager.default.createFile(atPath: Self.updateLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        // A file, because the process outlives this app and could not write to its pipe.
-        if let log = try? FileHandle(forWritingTo: Self.updateLog) { process.standardOutput = log; process.standardError = log }
-        process.terminationHandler = { finished in
-            let output = (try? String(contentsOf: Self.updateLog, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        process.environment = ProcessInfo.processInfo.environment.merging([JobLog.variable: Monitor.updateJob]) { $1 }
+        // A file, because the process outlives this app and could not write to its pipe. The jobs append to it too.
+        var start: UInt64 = 0
+        if let log = JobLog.handle() {
+            start = (try? log.seekToEnd()) ?? 0
+            process.standardOutput = log; process.standardError = log
+        }
+        process.terminationHandler = { [start] finished in
+            let log = try? FileHandle(forReadingFrom: URL(fileURLWithPath: JobLog.file))
+            try? log?.seek(toOffset: start)
+            let output = String(decoding: (try? log?.readToEnd()) ?? Data(), as: UTF8.self)
             Task { @MainActor in
                 self.updating = false
-                self.updateMessage = Monitor.updateResult(status: finished.terminationStatus, log: output, path: Self.updateLog.path)
+                self.updateMessage = Monitor.updateResult(status: finished.terminationStatus, log: output, path: JobLog.file)
                 self.refresh()
             }
         }
-        do { try process.run() } catch { updating = false; updateMessage = "The update could not start: \(error.localizedDescription)" }
+        do { try process.run() } catch { log("The update could not start", error: error); updating = false; updateMessage = "The update could not start: \(error.localizedDescription)" }
     }
 }
 #endif

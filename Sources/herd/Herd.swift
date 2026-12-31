@@ -13,7 +13,7 @@ struct Herd {
             let status = try await Application.run(arguments: Array(CommandLine.arguments.dropFirst()), executableName: URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent)
             exit(status)
         } catch {
-            FileHandle.standardError.write(Data(Application.errorText(error).utf8))
+            Application.report(error)
             exit(1)
         }
     }

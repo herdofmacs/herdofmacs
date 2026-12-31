@@ -49,12 +49,12 @@ extension Updater {
             $0 == "update" ? loaded($0) != nil : $0 != "bot" || settings.runsBot
         }
         do { try await messenger.send(BotReply(blocks: [Self.title("⬆️ Updating HerdOfMacs from \(previous) to \(new ?? "a new version")", settings.machineName)])) }
-        catch { log("Cannot announce the new version: \(error)") }
+        catch { log("Cannot announce the new version", error: error) }
         let failure: CheckFailure
         do { return try await start(new, jobs: jobs, menu: menu, logFile: logFile) } catch let first as CheckFailure {
             if first.needsTelegram && mv_cancelled() == 0 {
                 do { try await telegramWorks() } catch {
-                    log("\(name) failed a check: \(first.text)")
+                    log("\(name) failed a check: \(first.text)", level: .ERR)
                     // A locked vault also explains the failed check. The installer's text would repeat it.
                     let secrets = (error as? SecretFailure)?.reason.replacingOccurrences(of: Credentials.unlockHint, with: "")
                     throw VitalsError("""
@@ -71,7 +71,7 @@ extension Updater {
         // At shutdown every command fails, which says nothing about the new version.
         guard mv_cancelled() == 0 else { throw VitalsError("The check of \(name) failed: the update was interrupted. \(new ?? "It") stays installed.\nTo finish the update, run this in a terminal on this Mac: herd install") }
         let reason = "\(name) failed a check: \(failure.text)."
-        log(reason)
+        log(reason, level: .ERR)
         let text: String
         do {
             try restoreApp()
@@ -86,7 +86,7 @@ extension Updater {
                 Run herd install on this Mac. If that does not help, the README explains how to restore the copy in \(savedApp.path).
                 """
         }
-        do { try FailedUpdate(version: new ?? "", text: text).write(paths) } catch { log("Cannot record the failed update: \(error)") }
+        do { try FailedUpdate(version: new ?? "", text: text).write(paths) } catch { log("Cannot record the failed update", error: error) }
         throw VitalsError(text)
     }
 

@@ -83,7 +83,7 @@ struct TemperatureWatcher {
     let paths: Paths
     let settings: Settings
     let messenger: Messaging
-    func run(sample: TemperatureSample, now: Date = Date()) async throws -> String {
+    func run(sample: TemperatureSample, now: Date = Date()) async throws -> TemperatureState {
         let lock = try JobLock(paths.data.appendingPathComponent("tempwatch.lock"))
         defer { withExtendedLifetime(lock) {} }
         let stateFile = paths.data.appendingPathComponent("tempwatch_state")
@@ -101,6 +101,6 @@ struct TemperatureWatcher {
         }
         // A failed delivery leaves the alert state retryable on the next run.
         try atomicWrite(state.text, to: stateFile)
-        return "avg=\(number(sample.cpu_die_avg))°C max=\(number(sample.cpu_die_max))°C streak=\(state.streak) alerted=\(state.alerted)"
+        return state
     }
 }

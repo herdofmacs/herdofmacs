@@ -53,7 +53,7 @@ struct RemoteSessions {
         var saved = hosts
         // `studio` and `me@studio` are one machine.
         if let same = saved.firstIndex(where: { machine($0) == machine(host) }) { saved[same] = host } else { saved.append(host) }
-        do { try atomicWrite(saved.joined(separator: "\n") + "\n", to: hostsFile) } catch { log("Cannot remember \(host): \(error)") }
+        do { try atomicWrite(saved.joined(separator: "\n") + "\n", to: hostsFile) } catch { log("Cannot remember \(host)", error: error) }
     }
     /// herd's sessions first, then the others, each by name.
     static func ordered(_ listing: String) -> [(session: String, agent: String)] {
