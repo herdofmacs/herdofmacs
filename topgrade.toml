@@ -26,6 +26,10 @@ cleanup = true
 
 [commands]
 "Codex marketplaces" = "codex plugin marketplace upgrade"
+# Homebrew marks each new cask version as downloaded, and macOS then asks before each of its
+# programs first runs. Unattended, that prompt blocks Codex's helpers, so clear the mark on the
+# casks that herd runs. `sh`, because topgrade uses the login shell, which may be fish.
+"Cask quarantine" = "/bin/sh -c 'for cask in codex dotsecenv; do dir=/opt/homebrew/Caskroom/$cask; [ ! -d $dir ] || /usr/bin/xattr -dr com.apple.quarantine $dir || exit; done'"
 # The worktrees zsh plugin is a clone that should match the gw command, so both
 # move together. Does nothing on Macs without the clone.
 "worktrees" = "[ ! -d ~/.local/share/worktrees/main ] || { uv tool upgrade git-worktrees && git -C ~/.local/share/worktrees/main pull --ff-only; }"
