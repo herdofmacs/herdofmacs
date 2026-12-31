@@ -9,7 +9,7 @@ struct Sensor: Hashable {
 /// What a sensor measures. Apple documents none of them, so every assignment is an educated guess.
 enum SensorPart: String, CaseIterable {
     case cpu = "CPU cores", gpu = "GPU", chip = "Chip", memory = "Memory", ssd = "SSD", battery = "Battery"
-    case wifi = "Wi-Fi", airflow = "Airflow", insideCase = "Inside case"
+    case wifi = "Wi-Fi", insideCase = "Inside case"
 
     /// °C from which the part is degraded and critical. The chip has its own rule in HealthCollector; the rest never alert.
     var limits: (degraded: Double, critical: Double)? {
@@ -19,9 +19,15 @@ enum SensorPart: String, CaseIterable {
         case .gpu: return (90, 95)
         case .ssd: return (70, 80)
         case .battery: return (45, 55)
-        case .chip, .memory, .wifi, .airflow, .insideCase: return nil
+        case .chip, .memory, .wifi, .insideCase: return nil
         }
     }
+}
+
+/// How hot a reading is, for its colour in the window. Alerts use the limits of each part instead.
+package enum Heat: Sendable {
+    case cool, warm, hot, severe
+    package init(_ celsius: Double) { self = celsius >= 90 ? .severe : celsius >= 80 ? .hot : celsius >= 50 ? .warm : .cool }
 }
 
 /// Maps sensors to parts for one chip generation. A generation that is not listed still gets the parts every Mac shares.
@@ -57,7 +63,7 @@ struct SensorMap {
     // From https://github.com/exelban/stats (Modules/Sensors/values.swift), except Ta0p, which was measured on a Mac mini M4.
     // One key can mean different things: Tp09 is an efficiency core on M1 and a performance core on M2.
     private static let shared: [String: SensorPart] = [
-        "TH0x": .ssd, "TB1T": .battery, "TB2T": .battery, "TW0P": .wifi, "TaLP": .airflow, "TaRF": .airflow, "Ta0p": .insideCase
+        "TH0x": .ssd, "TB1T": .battery, "TB2T": .battery, "TW0P": .wifi, "TaLP": .insideCase, "TaRF": .insideCase, "Ta0p": .insideCase
     ]
     private static let generations: [String: (cpu: String, gpu: String, memory: String)] = [
         "M1": ("Tp09 Tp0T Tp01 Tp05 Tp0D Tp0H Tp0L Tp0P Tp0X Tp0b", "Tg05 Tg0D Tg0L Tg0T", "Tm02 Tm06 Tm08 Tm09"),

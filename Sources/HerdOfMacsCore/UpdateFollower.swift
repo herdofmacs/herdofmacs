@@ -16,7 +16,7 @@ package final class UpdateFollower: @unchecked Sendable {
     }
     package convenience init() throws {
         let paths = try Paths(), runner = ProcessRunner()
-        self.init(paths: paths, runner: runner, running: Application.version.replacingOccurrences(of: "herd ", with: "")) {
+        self.init(paths: paths, runner: runner, running: Application.release) {
             let settings = try Settings.load(paths)
             return Updater(paths: paths, settings: settings, runner: runner,
                            messenger: (try? Telegram.notifier(paths, settings: settings)) ?? ConsoleMessenger(tag: "Telegram is unavailable"),

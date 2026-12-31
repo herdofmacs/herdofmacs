@@ -3,7 +3,8 @@ import CProcess
 
 public enum Application {
     /// The release in HerdOfMacs.app, `git describe` in a checkout.
-    public static let version = "herd " + String(cString: mv_version())
+    static let release = String(cString: mv_version())
+    public static let version = "herd " + release
     static func skipsNotifications(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         args.contains("--no-notify") || environment["SKIP_TELEGRAM"] == "1"
     }

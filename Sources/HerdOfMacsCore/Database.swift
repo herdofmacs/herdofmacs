@@ -118,6 +118,9 @@ final class Database {
         id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL, topic INTEGER,
         first_seen REAL NOT NULL, last_seen REAL NOT NULL, connected_since REAL NOT NULL, announced TEXT NOT NULL)
         """)
+        if try !query("PRAGMA table_info(machines)").contains(where: { $0["name"]?.string == "version" }) {
+            try query("ALTER TABLE machines ADD COLUMN version TEXT")
+        }
         try query("""
         CREATE TABLE IF NOT EXISTS machine_commands (
         id INTEGER PRIMARY KEY, update_id INTEGER UNIQUE NOT NULL, machine TEXT NOT NULL, text TEXT NOT NULL, received REAL NOT NULL)

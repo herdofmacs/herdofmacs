@@ -26,7 +26,8 @@ Not goals: limits in config.yaml, learned limits, and guesses for sensors that n
 - A day of readings takes about 8 MB.
 - `SensorMap` in `Sensors.swift` maps a key to a part for each chip generation. The database holds no
   guesses, so a better guess also applies to stored readings.
-- A chip that is not in the list still gets the parts that every Mac shares: battery, SSD, Wi-Fi and airflow.
+- A chip that is not in the list still gets the parts that every Mac shares: battery, SSD, Wi-Fi and the inside of the case.
+  `Ta0p` on a Mac mini and the airflow sensors `TaLP` and `TaRF` on a MacBook Pro share the name "Inside case".
 - Only parts in the table below alert, and only when two checks in a row are at the limit. Other
   sensors are stored and shown.
 

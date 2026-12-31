@@ -131,11 +131,22 @@ final class MachinesTests: TemporaryTest {
         let store = try machines()
         for (id, seen) in [("a", 9950.0), ("b", 9500.0), ("c", 9000.0)] { try store.contact(id, name: id, now: seen); try store.set(id, state: .allowed) }
         try store.contact("d", name: "d", now: 9990)
-        let lines = try store.list(gateway: "mini", now: 10_000).plain.split(separator: "\n").map { String($0.prefix(12)) }
+        let lines = try store.list(gateway: "mini", version: "1", now: 10_000).plain.split(separator: "\n").map { String($0.prefix(12)) }
         XCTAssertEqual(lines.map { $0.prefix(1) }, ["🟢", "🟢", "🟡", "💤", "❔"])
         try store.enqueue("/run_update", for: "a", update: 1, received: 10_000, now: 10_000)
         try store.remove("a")
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 10_000), [])
+    }
+    func testListShowsTheVersionOfEachMac() throws {
+        try Database(paths.database).query("ALTER TABLE machines DROP COLUMN version")
+        let store = try machines()
+        try store.contact("a", name: "laptop", version: "0.11.0", now: 9990); try store.contact("b", name: "studio", now: 9990)
+        for id in ["a", "b"] { try store.set(id, state: .allowed) }
+        func lines() throws -> [String] { try store.list(gateway: "mini", version: "0.12.0", now: 10_000).plain.components(separatedBy: "\n") }
+        XCTAssertEqual(try lines(), ["🟢 mini · 0.12.0 · gateway", "🟢 laptop · 0.11.0 · connected", "🟢 studio · version unknown · connected"])
+        // It went back to a version that does not say which one it is.
+        try store.contact("a", name: "laptop", now: 9995)
+        XCTAssertEqual(try lines()[1], "🟢 laptop · version unknown · connected")
     }
     func testRemoveMachineUsesTheTailscaleNameAndFallsBackToTheID() async throws {
         let store = try machines()
@@ -345,6 +356,7 @@ final class LinkTests: TemporaryTest {
         let port = UInt16.random(in: 20000...40000), server = try server(port), client = client(port), store = server.machines
         tasks.append(Task { await client.run() })
         try await eventually("asks to join") { try store.machine("nLAPTOP")?.state == .asking }
+        XCTAssertEqual(try store.machine("nLAPTOP")?.version, Application.release)
         try await server.announce()
         XCTAssertEqual(texts().filter { $0.contains("wants to join") }.count, 1)
         let question = try XCTUnwrap(sent.first { ($0.1["text"] as? String)?.contains("wants to join") == true }?.1)

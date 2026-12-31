@@ -72,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.checkRelease()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
+        // Activating an app that is already active changes nothing, and the window would open without focus.
+        popover.contentViewController?.view.window?.makeKey()
     }
 }
 #endif
