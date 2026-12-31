@@ -611,7 +611,7 @@ final class SessionAndInstallTests: TemporaryTest {
     }
     func testHelpAlignsEveryDescription() {
         let plain: Application.Paint = { text, _ in text }
-        let lines = Application.help(plain).components(separatedBy: "\n")
+        let lines = Application.help(Command.all, plain).components(separatedBy: "\n")
         XCTAssertEqual(lines[0], Application.version)
         XCTAssertEqual(lines[1], "Usage: herd <command> [options]")
         for command in Command.all {
@@ -645,7 +645,7 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertEqual(name(typed), expected, typed)
         }
         for verb in ["read", "list", "new", "reboot", "connect"] {
-            guard case .verb(let commands) = Command.match([verb]) else { XCTFail(verb); continue }
+            guard case .verb(let commands) = Command.match([verb], offered: Command.all) else { XCTFail(verb); continue }
             XCTAssertTrue(commands.allSatisfy { $0.verb == verb })
         }
         for typed in ["--uninstall", "-install", "__uninstall", "uninstall-", "-", "", "list-", "-list-sessions"] { XCTAssertNil(name(typed), typed) }
@@ -653,17 +653,34 @@ final class SessionAndInstallTests: TemporaryTest {
         for (old, new) in ["status": "read status", "update-log": "read update-log", "attach-session": "connect session", "permissions": "check permissions",
                            "credentials": "check credentials", "config": "repair config", "command": "run command", "list everything": "list sessions",
                            "reboot setup admin@mini": "add machine", "reboot setup": "add machine"] {
-            guard case .unknown(_, let suggestions) = Command.match(old.components(separatedBy: " ")) else { XCTFail(old); continue }
+            guard case .unknown(_, let suggestions) = Command.match(old.components(separatedBy: " "), offered: Command.all) else { XCTFail(old); continue }
             XCTAssertTrue(suggestions.contains { $0.name == new }, old)
         }
     }
+    func testLinuxOffersOnlyWhatWorksThere() throws {
+        let plain: Application.Paint = { text, _ in text }, hidden = Command.all.filter { command in !Command.linux.contains { $0.name == command.name } }
+        XCTAssertEqual(Command.linux.count, 12)
+        let texts = [Application.help(Command.linux, plain), Application.help(for: Command.linux, plain)] + (try ["bash", "zsh", "fish"].map { try Completions.script($0, for: Command.linux) })
+        for text in texts {
+            for word in ["Telegram", "tempwatch", "thermals", "credentials", "outdated", "Screen Sharing"] { XCTAssertFalse(text.contains(word), "\(word) in \(text)") }
+        }
+        for command in hidden { XCTAssertFalse(texts[1].contains("herd \(command.name)") || texts[1].contains("  \(command.name) "), command.name) }
+        guard case .verb(let list) = Command.match(["list"], offered: Command.linux), case .verb(let read) = Command.match(["read"], offered: Command.linux),
+              case .unknown(_, let suggestions) = Command.match(["list", "everything"], offered: Command.linux) else { return XCTFail() }
+        XCTAssertEqual(list.map(\.name), ["list sessions"])
+        XCTAssertEqual(read.map(\.name), [])
+        XCTAssertEqual(suggestions.map(\.name), ["list sessions"])
+        // Still found, so that it can say that it needs a Mac.
+        guard case .command(let status, _) = Command.match(["read", "status"], offered: Command.linux) else { return XCTFail() }
+        XCTAssertEqual(status.name, "read status")
+    }
     func testApplicationRefusesIncompleteCommandsAndShowsTheirHelp() async throws {
-        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["connect", "machine"], "Missing [user@]host"), (["status"], "read status"),
-                                      (["run", "update", "--force"], "Unknown option: --force"), (["repair", "config", "now"], "Unexpected argument: now")] {
+        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--rebootable"], "Missing user@host"), (["sessions"], "list sessions"),
+                                      (["uninstall", "--force"], "Unknown option: --force"), (["repair", "config", "now"], "Unexpected argument: now")] {
             do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
             catch { XCTAssertTrue(error is UsageError && String(describing: error).contains(expected), "\(error)") }
         }
-        for arguments in [[], ["help"], ["help", "list"], ["read"], ["reboot"], ["new", "session", "--help"], ["version"]] {
+        for arguments in [[], ["help"], ["help", "list"], ["list"], ["reboot"], ["new", "session", "--help"], ["version"]] {
             let status = try await Application.run(arguments: arguments, executableName: "herd")
             XCTAssertEqual(status, 0, "\(arguments)")
         }
@@ -871,7 +888,7 @@ final class SessionAndInstallTests: TemporaryTest {
         _ = try await sessions(runner: runner).start(agent: "codex", project: "Owner/Repo", requestedName: "remote-test", ack: { _ in })
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
-        XCTAssertEqual(runner.calls.filter { $0.executable.hasSuffix("/codex") }.map(\.arguments), [["app-server", "daemon", "version"]])
+        XCTAssertEqual(runner.calls.filter { $0.executable == (try? self.sessions().binary("codex")) }.map(\.arguments), [["app-server", "daemon", "version"]])
         let remote = try XCTUnwrap(launch.arguments.firstIndex(of: "--remote"))
         XCTAssertEqual(Array(launch.arguments[remote...].prefix(4)), ["--remote", "unix:///tmp/test codex.sock", "-C", folder.path])
         XCTAssertFalse(launch.arguments.contains("--worktree"))
@@ -951,7 +968,7 @@ final class SessionAndInstallTests: TemporaryTest {
             _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "worktree-test", ack: { _ in })
             XCTAssertTrue(runner.calls.contains { $0.arguments == ["app-server", "daemon", "version"] }, "The server check must stay")
             let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
-            let codex = try XCTUnwrap(launch.arguments.firstIndex { $0.hasSuffix("/codex") })
+            let codex = try XCTUnwrap(launch.arguments.firstIndex(of: sessions.binary("codex")))
             XCTAssertEqual(Array(launch.arguments[codex...].dropFirst().prefix(4)), ["-C", folder.path, "--worktree", ";"], mode)
         }
     }
@@ -1081,6 +1098,28 @@ final class SessionAndInstallTests: TemporaryTest {
         try atomicWrite("binary HERDOFMACS_CONFIG_DIR", to: bin.appendingPathComponent("herd"))
         try installer.uninstall()
         XCTAssertFalse(fm.fileExists(atPath: bin.path + "/herd"))
+
+        // The Linux archive goes with the files it brought, and nothing else.
+        let local = directory.appendingPathComponent(".local"), functions = local.appendingPathComponent("share/zsh/site-functions")
+        let archive = Installer(paths: try Paths(environment: ["HOME": directory.path], repository: local.appendingPathComponent("lib/herdofmacs")),
+                                settings: installer.settings, runner: runner, dryRun: false)
+        try atomicWrite("binary HERDOFMACS_CONFIG_DIR", to: bin.appendingPathComponent("herd"))
+        try atomicWrite("", to: local.appendingPathComponent("lib/herdofmacs/config.example.yaml"))
+        try atomicWrite(Completions.script("zsh"), to: functions.appendingPathComponent("_herd"))
+        try atomicWrite("", to: functions.appendingPathComponent("_other"))
+        try archive.uninstall()
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: functions.path), ["_other"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: local.path + "/lib"), [])
+        XCTAssertFalse(fm.fileExists(atPath: bin.path + "/herd"))
+
+        // A checkout in the same folder, and another tool's files under the same names, stay.
+        for (file, text) in ["lib/herdofmacs/config.example.yaml": "", "lib/herdofmacs/Package.swift": "", "bin/herd": "other tool",
+                             "share/zsh/site-functions/_herd": "#compdef herd\nother tool"] {
+            try atomicWrite(text, to: local.appendingPathComponent(file))
+        }
+        let others = try fm.subpathsOfDirectory(atPath: local.path).sorted()
+        try archive.uninstall()
+        XCTAssertEqual(try fm.subpathsOfDirectory(atPath: local.path).sorted(), others)
     }
     func testInstallerWithoutTelegramNeedsNoSecretsAndRemovesTheBot() throws {
         let runner = RecordingRunner()

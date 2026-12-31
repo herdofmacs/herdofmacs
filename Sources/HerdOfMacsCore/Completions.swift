@@ -1,8 +1,10 @@
 import Foundation
 
-/// Shell completions made from `Command.all`. They complete fixed words only, never session or host names.
-enum Completions {
-    static func script(_ shell: String) throws -> String {
+/// Shell completions made from the command table. They complete fixed words only, never session or host names.
+struct Completions {
+    let all: [Command]
+    static func script(_ shell: String, for commands: [Command] = Command.offered) throws -> String { try Completions(all: commands).script(shell) }
+    private func script(_ shell: String) throws -> String {
         switch shell {
         case "bash": return bash()
         case "zsh": return zsh()
@@ -10,32 +12,32 @@ enum Completions {
         default: throw VitalsError("Completions exist for bash, zsh and fish")
         }
     }
-    private static let verbs = Command.all.reduce(into: [String]()) { if !$0.contains($1.verb) { $0.append($1.verb) } }
-    private static func commands(_ verb: String) -> [Command] { Command.all.filter { $0.verb == verb } }
+    private var verbs: [String] { all.reduce(into: []) { if !$0.contains($1.verb) { $0.append($1.verb) } } }
+    private func commands(_ verb: String) -> [Command] { all.filter { $0.verb == verb } }
     /// Every way to type the command, or the verb alone when it has only one.
-    private static func spellings(_ command: Command) -> [String]? {
+    private func spellings(_ command: Command) -> [String]? {
         commands(command.verb).count == 1 ? nil : command.nounSpellings.map { "\(command.verb) \($0)" }
     }
     /// What can follow the command, other than its options.
-    private static func values(_ command: Command) -> [String] {
+    private func values(_ command: Command) -> [String] {
         switch command.name {
         case "run command": return BotCommand.all.map(\.name)
         case "help": return verbs
         default: return command.operands.flatMap(Command.choices)
         }
     }
-    private static func takesDirectory(_ command: Command) -> Bool { command.operands.contains("[directory]") }
+    private func takesDirectory(_ command: Command) -> Bool { command.operands.contains("[directory]") }
     /// A `case` pattern for the typed verb and noun, in bash and zsh.
-    private static func pattern(_ command: Command) -> String {
+    private func pattern(_ command: Command) -> String {
         spellings(command)?.map { "\"\($0)\"" }.joined(separator: " | ") ?? "\"\(command.verb) \"*"
     }
-    private static func indented(_ lines: [String], _ spaces: Int) -> String {
+    private func indented(_ lines: [String], _ spaces: Int) -> String {
         lines.flatMap { $0.components(separatedBy: "\n") }.map { String(repeating: " ", count: spaces) + $0 }.joined(separator: "\n")
     }
 
-    private static func bash() -> String {
+    private func bash() -> String {
         let nouns = verbs.filter { !commands($0)[0].noun.isEmpty }.map { "2:\($0)) words='\(commands($0).map(\.noun).joined(separator: " "))' ;;" }
-        let rest = Command.all.compactMap { command -> String? in
+        let rest = all.compactMap { command -> String? in
             let words = (command.options.map(\.name) + values(command)).joined(separator: " ")
             guard !words.isEmpty || takesDirectory(command) else { return nil }
             let set = ["words='\(words)'"] + (takesDirectory(command) ? ["directories=1"] : [])
@@ -75,15 +77,15 @@ enum Completions {
         """
     }
 
-    private static func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-    private static func zsh() -> String {
+    private func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    private func zsh() -> String {
         func described(_ rows: [(String, String)]) -> String {
             indented(rows.map { quoted("\($0.0):\($0.1.replacingOccurrences(of: ":", with: "\\:"))") }, 12)
         }
         let nouns = verbs.filter { !commands($0)[0].noun.isEmpty }.map { verb in
             "        3:\(verb)) offers=(\n\(described(commands(verb).map { ($0.noun, $0.summary) }))\n        ) ;;"
         }
-        let rest = Command.all.compactMap { command -> String? in
+        let rest = all.compactMap { command -> String? in
             let options = command.options.map { option -> String in
                 guard !option.value.isEmpty else { return option.name }
                 let action = option.choices.isEmpty ? " " : "(\(option.choices.joined(separator: " ")))"
@@ -123,12 +125,12 @@ enum Completions {
         """
     }
 
-    private static func fish() -> String {
+    private func fish() -> String {
         func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'" }
         var lines: [String] = []
         func offer(_ condition: String, _ rest: String) { lines.append("complete -c $program -n \(quote(condition)) \(rest)") }
         for verb in verbs { offer("__herd_typed ''", "-a \(verb) -d \(quote(commands(verb).count > 1 ? Command.summaries[verb] ?? "" : commands(verb)[0].summary))") }
-        for command in Command.all {
+        for command in all {
             if !command.noun.isEmpty { offer("__herd_typed \(command.verb)", "-a \(command.noun) -d \(quote(command.summary))") }
             let condition = spellings(command).map { "__herd_command " + $0.map { "\"\($0)\"" }.joined(separator: " ") } ?? "__herd_verb \(command.verb) \(command.noun.isEmpty ? 1 : 2)"
             for option in command.options {

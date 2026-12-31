@@ -32,7 +32,7 @@ final class CompletionTests: XCTestCase {
     private func check(_ line: String, _ found: [String], _ expected: [String]) { XCTAssertEqual(found.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }.sorted(), expected.sorted(), "herd \(line)") }
 
     func testBashCompletesVerbsNounsOptionsAndValues() throws {
-        let script = try Completions.script("bash")
+        let script = try Completions.script("bash", for: Command.all)
         for shell in ["/bin/bash", "bash"] { // macOS has 3.2; Homebrew's is newer.
             for (line, expected) in cases {
                 let words = ["herd"] + line.components(separatedBy: " ")
@@ -43,7 +43,7 @@ final class CompletionTests: XCTestCase {
         }
     }
     func testFishCompletesVerbsNounsOptionsAndValues() throws {
-        let script = try Completions.script("fish")
+        let script = try Completions.script("fish", for: Command.all)
         for (line, expected) in cases {
             let text = try output("fish", ["--no-config", "-c", script + "\ncomplete -C 'herd \(line)'"])
             check(line, text.split(separator: "\n").map { String($0.prefix { $0 != "\t" }) }, expected)
@@ -51,7 +51,7 @@ final class CompletionTests: XCTestCase {
     }
     /// zsh's completion functions need a terminal, so these stand-ins print what `_herd` offers.
     func testZshCompletesVerbsNounsOptionsAndValues() throws {
-        let script = try Completions.script("zsh"), stubs = """
+        let script = try Completions.script("zsh", for: Command.all), stubs = """
         compdef() { : }
         _describe() { print -rl -- "${(@P)2%%:*}" }
         _arguments() { print -rl -- "$words[1]:$CURRENT" "$@" }

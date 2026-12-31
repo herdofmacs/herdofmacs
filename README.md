@@ -250,6 +250,35 @@ weekly self-update reports that installation failed.
 Restart access on other Macs keeps working. Running `herd add machine --rebootable`
 again replaces the old key line and sudoers file on the target.
 
+## Linux
+
+`herd` also runs on 64-bit Intel or AMD Linux, from Debian 12 on. There it starts Claude sessions and
+manages your Macs over SSH. It does not monitor the Linux machine.
+
+```bash
+sudo apt install curl tmux openssh-client
+mkdir -p ~/.local
+curl -fL https://github.com/herdofmacs/herdofmacs/releases/latest/download/herd-linux-x86_64.tar.gz |
+  tar -xz -C ~/.local --strip-components 1
+herd repair config
+```
+
+If the shell does not find `herd`, add `~/.local/bin` to `PATH`. To update, run the `curl` command
+again. `herd uninstall` removes the program and keeps your settings.
+
+| On Linux | Commands |
+|---|---|
+| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `add machine`; `reboot machine`; `check config`; `repair config` |
+| Needs a Mac | Codex sessions, health checks and temperatures, alerts, updates, the Telegram bot, `install`, Screen Sharing |
+
+Help and shell completions on Linux leave out the commands that need a Mac.
+
+Claude must be on `PATH`. fish finds the [completions](#shell-completions) by itself, and so does bash with
+the `bash-completion` package. For zsh, add `fpath+=(~/.local/share/zsh/site-functions)` before `compinit`.
+
+`make linux VERSION=x.y.z` builds the archive on Linux. The program needs the glibc of the machine that
+built it, or a newer one, so releases are built on Debian 12.
+
 ## CLI and development
 
 ```bash
@@ -350,9 +379,8 @@ configuration. `--no-notify` and `SKIP_TELEGRAM=1` allow offline job
 validation without credentials. The live bot refuses `SKIP_TELEGRAM=1`;
 use `herd run bot --print-commands` for its offline path.
 
-Linux supports builds, tests, installer dry runs, and queries against an
-existing database. `check credentials` and the remote `reboot machine` client also work
-on Linux. Collection, installation and the live Telegram bot require macOS. Linux builds require SQLite development headers
+On [Linux](#linux), builds, tests, installer dry runs and queries against an
+existing database work too. Linux builds require SQLite development headers
 (`libsqlite3-dev` on Debian/Ubuntu). CI runs `make ci` on Linux and macOS,
 and separately compiles the Apple Silicon sensor implementation. It does
 not install launchd jobs, invoke sudo for monitoring, send messages, or

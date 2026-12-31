@@ -7,7 +7,7 @@ HERD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed '
 export HERD_VERSION
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build app test lint smoke ci ci-local clean run install install-bin install-dry-run uninstall healthcheck tempwatch bot update temps commands credentials-check reboot
+.PHONY: help deps build app linux test lint smoke ci ci-local clean run install install-bin install-dry-run uninstall healthcheck tempwatch bot update temps commands credentials-check reboot
 
 help: ## Show this help
 	@echo "Usage: make <target> [ARGS=\"...\"]"
@@ -47,6 +47,9 @@ build: ## Build bin/herd
 app: ## Build an unsigned dist/HerdOfMacs.app (VERSION=x.y.z)
 	JOBS=$(JOBS) scripts/build-app.sh "$(VERSION)"
 
+linux: ## On Linux: build dist/herd-linux-<arch>.tar.gz (VERSION=x.y.z)
+	JOBS=$(JOBS) scripts/build-linux.sh "$(VERSION)"
+
 test: ## Run the tests
 	$(SWIFT) test --jobs $(JOBS) $(SWIFT_FLAGS)
 
@@ -57,7 +60,7 @@ lint: ## Check the shell scripts
 smoke: build ## Check the built CLI offline
 	bin/herd --help
 	@bin/herd version | grep -qx "herd $(HERD_VERSION)"
-	@bin/apple-temps --help | grep -q '^Usage: herd '
+	@bin/apple-temps --help 2>&1 | grep -qE '^Usage: herd |This command requires macOS'
 	bin/herd run bot --print-commands
 	bin/herd install --dry-run
 	@! bin/herd invalid-command >/dev/null 2>&1

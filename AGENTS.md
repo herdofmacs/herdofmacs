@@ -23,6 +23,10 @@ shell files only bootstrap builds or forward old entry points.
   upgrade tools or start real agent sessions in tests.
 - Linux can compile and exercise the portable core. The macOS CI job also
   compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
+- `make linux VERSION=x.y.z` packs `herd` for Linux, where it runs sessions and the SSH commands only.
+  `linux.yml` builds it on Debian 12, the oldest supported, and `scripts/check-linux.sh` runs it on plain Debian.
+  `Command.linux` names the commands that work there; help and completions on Linux show no others.
+  `lib/herdofmacs` in the archive replaces the checkout. A file added to the archive also goes in `Installer.uninstall`.
 - `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
   `BotCommand.all` and `CommandDispatcher` own all bot and local commands.
   Keep the menu, dispatcher, README and tests consistent.
@@ -116,7 +120,7 @@ shell files only bootstrap builds or forward old entry points.
   stable across releases: the output of `herd version`, `install --from-update`, the job
   labels and the `bot_ready` format. A change there makes every update go back.
 - A `v*` tag in `herdofmacs/herdofmacs` runs `release.yml`: test and build, then
-  sign, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
+  sign and publish with the Linux archive, then update the cask in `herdofmacs/homebrew-tap`. Only the last two jobs use
   the `release` environment; never run package code there. That environment and the
   tap are managed in `herdofmacs/iac`.
 - A breaking change follows the releasetools conventions: `!` in the pull request title, a

@@ -49,7 +49,7 @@ func capture(_ pattern: String, in text: String, group: Int = 1) -> String? {
 }
 func platformCheck() throws {
     #if !os(macOS)
-    throw VitalsError("This command requires macOS. Build, tests, command help, and install --dry-run work on Linux.")
+    throw VitalsError("This command requires macOS. On Linux, herd starts, lists, opens and ends sessions, and restarts Macs.")
     #endif
 }
 
@@ -90,9 +90,12 @@ struct Paths {
         // argv[0] is a bare name when the shell finds herd on PATH.
         let executable = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
         // The app always uses its own files, so a leftover HERDOFMACS_DIR cannot mix two versions.
-        let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")
-        if FileManager.default.fileExists(atPath: resources.appendingPathComponent("config.example.yaml").path) {
-            self.repository = resources; return
+        // The Linux archive has them in lib/herdofmacs.
+        for folder in ["Resources", "lib/herdofmacs"] {
+            let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(folder)
+            if FileManager.default.fileExists(atPath: resources.appendingPathComponent("config.example.yaml").path) {
+                self.repository = resources; return
+            }
         }
         if let explicit = environment["HERDOFMACS_DIR"] {
             self.repository = URL(fileURLWithPath: explicit).standardizedFileURL; return
