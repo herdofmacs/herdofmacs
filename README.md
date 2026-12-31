@@ -1093,6 +1093,7 @@ From a laptop, work in a session that runs on another Mac. The terminal connecti
 comes back by itself after the laptop sleeps or changes network.
 
 ```bash
+herd list-sessions --machine studio                 # what runs on studio
 herd attach-session --machine studio                # choose a session on studio
 herd attach-session --machine admin@studio work-claude
 herd new-session --machine studio --agent claude ~/git/my-project fix-login
@@ -1100,6 +1101,10 @@ herd new-session --machine studio --agent claude ~/git/my-project fix-login
 
 `--machine` takes what `ssh` takes: `host`, `user@host` or an alias from
 `~/.ssh/config`. There is no Telegram command for this.
+
+**List** prints what `herd list-sessions` prints on the other Mac. `herd` keeps no record
+of the sessions it started elsewhere, so plain `herd list-sessions` shows only this Mac's.
+Without `herd` there, it lists that machine's tmux sessions.
 
 **Attach** needs only SSH and tmux on the other machine, so it also works with a Mac
 or a Linux host that does not have `herd`.
@@ -1138,7 +1143,7 @@ tmux itself. That path has limits:
 - Codex runs as `codex -C <folder>`, without the Remote Control check, so the Codex
   app may not show it.
 
-Limits of all three commands:
+Limits of these commands:
 
 - **Keys only.** `herd` runs `ssh` with `BatchMode=yes`, so it never shows a password
   or host-key prompt, on the first connection or on a retry. Run `ssh <host>` once

@@ -98,6 +98,15 @@ final class RemoteSessionTests: XCTestCase {
             XCTAssertTrue(String(describing: $0).contains("Pass one: herd new-session --machine studio --agent claude <directory>"))
         }
     }
+    func testListAsksTheHostsHerdOrItsTmux() throws {
+        answers = ["herd list-sessions": ProcessResult(status: 0, output: "Agent sessions (name | created epoch | folder | exited | agent | worktree):\nanam-1231-claude|1798680519|/Users/admin/git/anam|0|claude|1\n")]
+        XCTAssertTrue(try remote().list(host: "studio").hasSuffix("anam-1231-claude|1798680519|/Users/admin/git/anam|0|claude|1"))
+        XCTAssertFalse(runner.calls.contains { $0.interactive })
+        answers = ["command -v herd": ProcessResult(status: 1, output: ""), "tmux list-sessions": ProcessResult(status: 0, output: "herd:pantheon|\nherd:api-claude|claude\n")]
+        XCTAssertEqual(try remote().list(host: "studio"), "tmux sessions on studio, where herd is not installed (name | agent):\napi-claude|claude\npantheon|")
+        answers["tmux list-sessions"] = ProcessResult(status: 1, output: "no server running")
+        XCTAssertEqual(try remote().list(host: "studio"), "No tmux sessions on studio.")
+    }
     func testRefusesValuesTheRemoteShellCouldMisread() {
         for value in ["it's", "a\\b", "", "two\nlines"] { XCTAssertThrowsError(try RemoteSessions.word(value), value) }
         for host in ["-oProxyCommand=id", "", "a b"] { XCTAssertThrowsError(try remote().attach(host: host, name: "work"), host) }
