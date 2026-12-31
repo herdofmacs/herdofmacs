@@ -77,6 +77,17 @@ struct Command {
         Command("version", text: "Show the version"),
         Command("help", operands: ["[arguments]"], text: "Show this help, or the help of one command"),
     ]
+    /// Linux has no monitoring, updates or bot, so help and completions leave out their commands there.
+    static let linux: [Command] = {
+        let names: Set = ["check config", "repair config", "new session", "list sessions", "connect session", "kill session",
+                          "add machine", "reboot machine", "uninstall", "print completions", "version", "help"]
+        return all.filter { names.contains($0.name) }
+    }()
+    #if os(Linux)
+    static let offered = linux
+    #else
+    static let offered = all
+    #endif
     /// What a verb with several commands is for.
     static let summaries = ["read": "Print a report or a reading", "check": "Test a part of the setup", "run": "Run a job in this terminal",
                             "list": "List what you have", "connect": "Open another Mac's screen, or a session"]
@@ -100,7 +111,9 @@ struct Command {
         case unknown(String, suggestions: [Command])
     }
     /// Finds `list sessions`, also when it is spelled `list s`, `list-sessions` or, as in Telegram, `list_sessions`.
-    static func match(_ words: [String]) -> Match {
+    /// Finds every command on every system, but suggests only the offered ones.
+    static func match(_ words: [String], offered: [Command] = Command.offered) -> Match {
+        func fit(_ commands: [Command]) -> [Command] { commands.filter { command in offered.contains { $0.name == command.name } } }
         // Keeps an empty first part, so that `--uninstall` is no verb.
         let parts = normalized(words.first ?? "").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map(String.init), rest = Array(words.dropFirst())
         let commands = all.filter { $0.verb == parts.first }
@@ -108,16 +121,16 @@ struct Command {
             // `status` was a command before the verbs, and `attach-session` too.
             let word = normalized(words.first ?? ""), last = word.components(separatedBy: "-").last ?? ""
             let named = [word, last].lazy.map { noun in all.filter { !$0.noun.isEmpty && $0.nounSpellings.contains(noun) } }.first { !$0.isEmpty }
-            return .unknown("Unknown command: \(words.first ?? "")", suggestions: named ?? [])
+            return .unknown("Unknown command: \(words.first ?? "")", suggestions: fit(named ?? []))
         }
         if first.noun.isEmpty { return parts.count == 1 ? .command(first, rest: rest) : .unknown("Unknown command: \(words[0])", suggestions: [first]) }
-        if parts.count == 1 && rest.isEmpty { return .verb(commands) }
+        if parts.count == 1 && rest.isEmpty { return .verb(fit(commands)) }
         let noun = parts.count == 2 ? parts[1] : normalized(rest[0])
         if let command = commands.first(where: { $0.nounSpellings.contains(noun) }) { return .command(command, rest: parts.count == 2 ? rest : Array(rest.dropFirst())) }
         // Before the verbs, `reboot setup` did this. A Mac with that name needs `reboot machine setup`.
-        if first.verb == "reboot", noun == "setup" { return .unknown("Unknown command: reboot setup", suggestions: all.filter { $0.name == "add machine" }) }
+        if first.verb == "reboot", noun == "setup" { return .unknown("Unknown command: reboot setup", suggestions: fit(all.filter { $0.name == "add machine" })) }
         if parts.count == 1, let command = commands.first(where: \.nounIsOptional) { return .command(command, rest: rest) }
-        return .unknown("herd \(first.verb) cannot take: \(noun)", suggestions: commands)
+        return .unknown("herd \(first.verb) cannot take: \(noun)", suggestions: fit(commands))
     }
 
     func parse(_ words: [String]) throws -> Arguments {
@@ -185,29 +198,31 @@ extension Application {
         return usage + (length > column - 2 ? "\n" + indent : String(repeating: " ", count: column - length)) + lines.joined(separator: "\n" + indent)
     }
     /// The verbs, with what each can act on.
-    static func help(_ paint: Paint = { terminalColor($0, $1) }) -> String {
+    static func help(_ offered: [Command] = Command.offered, _ paint: Paint = { terminalColor($0, $1) }) -> String {
         var verbs: [String] = []
-        for command in Command.all where !verbs.contains(command.verb) { verbs.append(command.verb) }
+        for command in offered where !verbs.contains(command.verb) { verbs.append(command.verb) }
         let rows = verbs.map { verb -> String in
-            let commands = Command.all.filter { $0.verb == verb }
+            let commands = offered.filter { $0.verb == verb }
             guard commands.count > 1 else { return row(commands[0].name, [], commands[0].summary, paint) }
             return row(verb, [], "\(Command.summaries[verb] ?? ""):\n" + commands.map(\.noun).joined(separator: ", "), paint)
         }
+        let hasBot = offered.contains { $0.name == "run bot" }
         return """
         \(paint(version, bold))
         \(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint)) \(syntax("[options]", yellow, paint))
 
         \(rows.joined(separator: "\n"))
 
-        A verb alone, such as `herd list`, explains its commands. Telegram has the same
-        names with underscores, such as /list_sessions.
+        A verb alone, such as `herd list`, explains its commands.\(hasBot ? " Telegram has the same\nnames with underscores, such as /list_sessions." : "")
 
-        \(paint("Configuration:", bold)) ~/.config/herdofmacs/config.yaml; Telegram secrets in dotsecenv
-        \(paint("Data:", bold))          ~/.local/share/herdofmacs/herdofmacs.db
+        \(paint("Configuration:", bold)) ~/.config/herdofmacs/config.yaml\(hasBot ? "; Telegram secrets in dotsecenv" : "")
+        \(paint("Data:", bold))          ~/.local/share/herdofmacs\(hasBot ? "/herdofmacs.db" : "")
         \(paint("Overrides:", bold))     HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR, HERDOFMACS_DATA_DIR
+        """ + (hasBot ? """
+
                        SKIP_TELEGRAM=1 prints notifications and stops ntfy pushes;
                        it does not disable bot polling.
-        """
+        """ : "")
     }
     static func help(for commands: [Command], _ paint: Paint = { terminalColor($0, $1) }) -> String {
         let rows = commands.map { command -> String in

@@ -25,6 +25,7 @@ shell files only bootstrap builds or forward old entry points.
   compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
 - `make linux VERSION=x.y.z` packs `herd` for Linux, where it runs sessions and the SSH commands only.
   `linux.yml` builds it on Debian 12, the oldest supported, and `scripts/check-linux.sh` runs it on plain Debian.
+  `Command.linux` names the commands that work there; help and completions on Linux show no others.
   `lib/herdofmacs` in the archive replaces the checkout. A file added to the archive also goes in `Installer.uninstall`.
 - `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
   `BotCommand.all` and `CommandDispatcher` own all bot and local commands.

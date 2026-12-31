@@ -268,8 +268,10 @@ again. `herd uninstall` removes the program and keeps your settings.
 
 | On Linux | Commands |
 |---|---|
-| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `add machine`; `reboot machine`; `check config`; `check credentials` |
+| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `add machine`; `reboot machine`; `check config`; `repair config` |
 | Needs a Mac | Codex sessions, health checks and temperatures, alerts, updates, the Telegram bot, `install`, Screen Sharing |
+
+Help and shell completions on Linux leave out the commands that need a Mac.
 
 Claude must be on `PATH`. fish finds the [completions](#shell-completions) by itself, and so does bash with
 the `bash-completion` package. For zsh, add `fpath+=(~/.local/share/zsh/site-functions)` before `compinit`.

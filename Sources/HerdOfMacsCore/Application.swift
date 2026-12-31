@@ -23,9 +23,13 @@ public enum Application {
         if args.isEmpty { print(help()); return 0 }
         let command: String, given: Command.Arguments
         switch Command.match(args) {
-        case .verb(let commands): print(help(for: commands)); return 0
+        case .verb(let commands):
+            if commands.isEmpty { try platformCheck() }
+            print(help(for: commands)); return 0
         case .unknown(let problem, let suggestions): throw UsageError(problem: problem, commands: suggestions)
         case .command(let found, let rest):
+            // Its help would explain a command that cannot run here.
+            if !Command.offered.contains(where: { $0.name == found.name }), wantsHelp || (try? found.parse(rest)) == nil { try platformCheck() }
             if wantsHelp { print(help(for: [found])); return 0 }
             command = found.name; args = rest; given = try found.parse(rest)
         }
