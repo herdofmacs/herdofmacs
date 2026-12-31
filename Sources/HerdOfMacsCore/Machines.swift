@@ -178,7 +178,7 @@ extension CommandDispatcher {
                 guard let known = hosts[machine.id] else { return [.init(text: machine.name, data: "/remove_machine \(machine.id)")] }
                 let data = "/remove_machine \(known.host)"
                 if all.filter({ hosts[$0.id]?.host == known.host }).count == 1, data.utf8.count <= BotReply.maxButtonData {
-                    return [.init(text: machine.name, data: data)]
+                    return [.init(text: known.host, data: data)]
                 }
                 // Tailscale keeps the names apart, so this is for a list it no longer matches.
                 return [.init(text: "\(known.host) \(known.address)", data: "/remove_machine \(machine.id)")]
