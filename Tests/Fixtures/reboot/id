@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+case $1 in
+    -un) if [ -f "$HOME/user" ]; then cat "$HOME/user"; else echo admin; fi ;;
+    -u) echo 501 ;;
+    *) exit 1 ;;
+esac
