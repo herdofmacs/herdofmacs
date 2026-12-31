@@ -137,6 +137,34 @@ final class MachinesTests: TemporaryTest {
         try store.remove("a")
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 10_000), [])
     }
+    func testRemoveMachineUsesTheTailscaleNameAndFallsBackToTheID() async throws {
+        let store = try machines()
+        for (id, name) in [("nA", "Laptop"), ("nB", "Studio"), ("nC", "Old"), ("nD", "Twin")] { try store.contact(id, name: name, now: 1) }
+        let runner = RecordingRunner()
+        runner.respond = { _ in ProcessResult(status: 0, output: #"""
+        {"Self":{"UserID":7},"Peer":{
+          "k1":{"ID":"nA","UserID":7,"DNSName":"Embo-MBP.tail1.ts.net.","TailscaleIPs":["100.64.0.2"],"Online":false},
+          "k2":{"ID":"nB","UserID":7,"DNSName":"studio.tail1.ts.net.","TailscaleIPs":["100.64.0.3"]},
+          "k3":{"ID":"nD","UserID":7,"DNSName":"studio.tail1.ts.net.","TailscaleIPs":["100.64.0.4"]},
+          "k4":{"ID":"nZ","UserID":8,"DNSName":"other.tail1.ts.net.","TailscaleIPs":["100.64.0.9"]}}}
+        """#) }
+        let gateway = CommandDispatcher(paths: paths, settings: try Settings.parse("telegram: {role: gateway}"), runner: runner)
+        let picker = try await gateway.reply(ParsedCommand("/remove_machine"), ack: { _ in })
+        XCTAssertEqual(picker.plain, """
+        Remove which Mac? It then gets no commands.
+          herd remove-machine embo-mbp  # Laptop
+          herd remove-machine nC  # Old
+          herd remove-machine nB  # studio 100.64.0.3
+          herd remove-machine nD  # studio 100.64.0.4
+        """)
+        do { _ = try await gateway.reply(ParsedCommand("/remove_machine studio"), ack: { _ in }); XCTFail("Two Macs share the name") } catch {
+            XCTAssertTrue(String(describing: error).contains("2 Macs are named studio"), "\(error)")
+        }
+        XCTAssertEqual(try store.all().count, 4)
+        _ = try await gateway.reply(ParsedCommand("/remove_machine Embo-MBP"), ack: { _ in })
+        XCTAssertNil(try store.machine("nA"))
+        XCTAssertEqual(try store.all().count, 3)
+    }
     func testAllowAndRefuseButtonsAndCommandsElsewhere() async throws {
         let store = try machines(); try store.contact("nX", name: "studio", now: 1)
         func dispatcher(_ yaml: String) throws -> CommandDispatcher { CommandDispatcher(paths: paths, settings: try Settings.parse(yaml), runner: RecordingRunner()) }

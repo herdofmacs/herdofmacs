@@ -33,6 +33,17 @@ struct Tailnet {
             return Node(id: id, name: peer["HostName"] as? String ?? address, address: address)
         }.sorted { $0.id < $1.id })
     }
+    /// The owner's devices by ID, online or not, each with its address and the first label of its
+    /// MagicDNS name. Tailscale keeps that name unique in a tailnet, which the Mac's own name is not.
+    func hosts() -> [String: (host: String, address: String)] {
+        guard let json = json(["status", "--json"]), let user = (json["Self"] as? [String: Any])?["UserID"] as? Int64 else { return [:] }
+        var hosts: [String: (host: String, address: String)] = [:]
+        for peer in (json["Peer"] as? [String: [String: Any]] ?? [:]).values where peer["UserID"] as? Int64 == user && (peer["Tags"] as? [String] ?? []).isEmpty {
+            guard let id = peer["ID"] as? String, let host = (peer["DNSName"] as? String)?.split(separator: ".").first, !host.isEmpty else { continue }
+            hosts[id] = (host.lowercased(), (peer["TailscaleIPs"] as? [String])?.first ?? "")
+        }
+        return hosts
+    }
     /// The owner's device behind a live connection; nil for anyone else's and for tagged devices.
     func owned(_ endpoint: String) -> String? {
         guard let own = json(["status", "--json"])?["Self"] as? [String: Any], let user = own["UserID"] as? Int64,

@@ -173,11 +173,28 @@ extension CommandDispatcher {
             return BotReply(blocks: [try machines.list(gateway: settings.machineName, now: now.timeIntervalSince1970)])
         }
         if command.name == "remove_machine" && command.arguments.isEmpty {
-            let buttons = try machines.all().map { [BotReply.Button(text: $0.name, data: "/remove_machine \($0.id)")] }
+            let all = try machines.all(), hosts = Tailnet(runner: runner).hosts()
+            let buttons = all.map { machine -> [BotReply.Button] in
+                guard let known = hosts[machine.id] else { return [.init(text: machine.name, data: "/remove_machine \(machine.id)")] }
+                let data = "/remove_machine \(known.host)"
+                if all.filter({ hosts[$0.id]?.host == known.host }).count == 1, data.utf8.count <= BotReply.maxButtonData {
+                    return [.init(text: machine.name, data: data)]
+                }
+                // Tailscale keeps the names apart, so this is for a list it no longer matches.
+                return [.init(text: "\(known.host) \(known.address)", data: "/remove_machine \(machine.id)")]
+            }
             return buttons.isEmpty ? BotReply(text: "No other Macs.") : BotReply(text: "Remove which Mac? It then gets no commands.", buttons: buttons)
         }
         try command.validateArity(1...1)
-        guard let machine = try machines.machine(command.arguments[0]) else { throw VitalsError("That Mac is no longer in the list") }
+        var found = try machines.machine(command.arguments[0])
+        if found == nil {
+            // A Tailscale name, when exactly one Mac in the list has it.
+            let hosts = Tailnet(runner: runner).hosts()
+            let named = try machines.all().filter { hosts[$0.id]?.host == command.arguments[0].lowercased() }
+            guard named.count <= 1 else { throw VitalsError("\(named.count) Macs are named \(command.arguments[0]). Run herd remove-machine for their IDs.") }
+            found = named.first
+        }
+        guard let machine = found else { throw VitalsError("That Mac is no longer in the list") }
         switch command.name {
         case "allow_machine":
             guard machine.state != .allowed else { return BotReply(naming: machine.name, "\(machine.name) is already allowed.") }
