@@ -24,7 +24,7 @@ public enum Application {
         ("connect", "[user@]host", "Open Screen Sharing to another Mac"),
         ("new-session", "--agent claude|codex [directory] [name] [--machine [user@]host]", "Start an agent session to control from its\nmobile app; asks which trusted folder if no\ndirectory is given. With --machine, start it\non that Mac over SSH and attach to it"),
         ("attach-session", "--machine [user@]host [name]", "Open a tmux session on another Mac over SSH\nand reconnect after sleep or network loss;\nasks which session if no name is given"),
-        ("list-sessions", "", "List running Claude and Codex sessions"),
+        ("list-sessions", "[--machine [user@]host]", "List running Claude and Codex sessions,\nhere or on another Mac over SSH"),
         ("kill-session", "[name]", "End an agent session"),
         ("list-directories", "", "List the trusted folders Telegram can start\na session in"),
         ("list-machines", "", "On the gateway: list your Macs and when each\nwas last connected"),
@@ -157,6 +157,10 @@ public enum Application {
             if let warning = try Settings.load(paths).marketplaceWarning { throw VitalsError(warning) }
             print("Configuration is valid and permits marketplace updates.")
             return 0
+        }
+        if name == "list_sessions", args.contains("--machine") {
+            guard let host = machine(&args), args.count == 1 else { throw VitalsError("Usage: herd list-sessions [--machine [user@]host]") }
+            print(try RemoteSessions(runner: ProcessRunner()).list(host: host)); return 0
         }
         // Another machine's sessions follow its settings, not this Mac's.
         if command == "attach-session" || (command == "new-session" && args.contains("--machine")) {

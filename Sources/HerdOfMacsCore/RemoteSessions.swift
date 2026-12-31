@@ -58,6 +58,19 @@ struct RemoteSessions {
         Self.ordered(try ask(host, ["tmux", "list-sessions", "-F", "'herd:#{session_name}|#{@rc_agent}'"]).output)
     }
 
+    /// What the host's own `herd list-sessions` prints. Without herd there, its tmux sessions.
+    func list(host: String) throws -> String {
+        let host = try Self.checked(host)
+        if try ask(host, ["command", "-v", "herd"]).succeeded {
+            let own = try ask(host, ["herd", "list-sessions"])
+            guard own.succeeded else { throw VitalsError("herd list-sessions failed on \(host): \(own.output.suffix(500))") }
+            return own.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let found = try sessions(host)
+        return found.isEmpty ? "No tmux sessions on \(host)." : "tmux sessions on \(host), where herd is not installed (name | agent):\n"
+            + found.map { "\($0.session)|\($0.agent)" }.joined(separator: "\n")
+    }
+
     func attach(host: String, name: String?) throws -> Int32 {
         let host = try Self.checked(host)
         let session: String
