@@ -152,11 +152,13 @@ final class MachinesTests: TemporaryTest {
         let picker = try await gateway.reply(ParsedCommand("/remove_machine"), ack: { _ in })
         XCTAssertEqual(picker.plain, """
         Remove which Mac? It then gets no commands.
-          herd remove machine embo-mbp  # Laptop
+          herd remove machine embo-mbp
           herd remove machine nC  # Old
           herd remove machine nB  # studio 100.64.0.3
           herd remove machine nD  # studio 100.64.0.4
         """)
+        // Telegram shows the same names as the terminal.
+        XCTAssertEqual(picker.buttons.map { $0[0].text }, ["embo-mbp", "Old", "studio 100.64.0.3", "studio 100.64.0.4"])
         do { _ = try await gateway.reply(ParsedCommand("/remove_machine studio"), ack: { _ in }); XCTFail("Two Macs share the name") } catch {
             XCTAssertTrue(String(describing: error).contains("2 Macs are named studio"), "\(error)")
         }
