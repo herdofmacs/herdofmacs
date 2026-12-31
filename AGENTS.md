@@ -109,6 +109,8 @@ shell files only bootstrap builds or forward old entry points.
 - Child jobs run noninteractively with a timeout and isolated process group;
   timeout/cancellation must terminate descendants. Interactive installer sudo
   keeps the foreground terminal group. launchd operations use sudo -n.
+- Every error a user can see, logs included, says why it failed and which command to run next. Pass on another
+  `herd`'s own error with `Updater.reason`. Never write "see the log" without the reason and the path.
 - Say "update", never "upgrade", in messages, docs and names. "Upgrade" stays only in other tools' commands
   and output, such as `brew upgrade`, and in the `upgraded` column, which the previous version still reads.
 - `herd run update` uses topgrade. Do not reimplement package managers.

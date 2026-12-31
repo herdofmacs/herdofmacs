@@ -53,21 +53,32 @@ extension Updater {
         do { return try await start(new, jobs: jobs, menu: menu, logFile: logFile) } catch let first as CheckFailure {
             if first.needsTelegram && mv_cancelled() == 0 {
                 do { try await telegramWorks() } catch {
-                    throw VitalsError("\(name) failed a check: \(first.text). The previous version cannot use Telegram now either, so \(new ?? "it") stays: \(error)")
+                    log("\(name) failed a check: \(first.text)")
+                    // A locked vault also explains the failed check. The installer's text would repeat it.
+                    let secrets = (error as? SecretFailure)?.reason.replacingOccurrences(of: Credentials.unlockHint, with: "")
+                    throw VitalsError("""
+                        \(name) failed a check: \(secrets == nil ? first.text : "it cannot read the Telegram secrets").
+                        The previous version cannot use Telegram now either, so \(new ?? "it") stays: \(secrets ?? "\(error)").
+                        \(secrets == nil ? "When Telegram works again" : "To finish the update"), run this in a terminal on this Mac: \(secrets == nil ? "" : Credentials.unlockCommand + " && ")herd install
+                        Then quit HerdOfMacs in the menu bar and open it again.
+                        """)
                 }
                 // Telegram may have come back only now.
                 do { return try await start(new, jobs: jobs, menu: menu, logFile: logFile) } catch let second as CheckFailure { failure = second }
             } else { failure = first }
         }
         // At shutdown every command fails, which says nothing about the new version.
-        guard mv_cancelled() == 0 else { throw VitalsError("The check of \(name) failed: the update was interrupted. \(new ?? "It") stays installed.") }
+        guard mv_cancelled() == 0 else { throw VitalsError("The check of \(name) failed: the update was interrupted. \(new ?? "It") stays installed.\nTo finish the update, run this in a terminal on this Mac: herd install") }
         let reason = "\(name) failed a check: \(failure.text)."
         log(reason)
         let text: String
         do {
             try restoreApp()
             _ = try await start(old, jobs: jobs, menu: menu, logFile: logFile)
-            text = "\(reason) Went back to \(previous), which runs now."
+            text = """
+                \(reason) Went back to \(previous), which runs now.
+                The next release installs normally. To try \(new ?? "this one") again, run this in a terminal on this Mac: brew reinstall --cask herdofmacs && herd install
+                """
         } catch {
             text = """
                 \(reason) Going back to \(previous) failed: \((error as? CheckFailure)?.text ?? "\(error)"). \(paths.installedAppVersion ?? "No version") is installed.
@@ -91,7 +102,7 @@ extension Updater {
         if let menu { do { _ = try await (menuApp() ?? menu).restartIfChanged(from: "") } catch { restart = error } }
         try await watch(version, jobs: jobs, menu: menu != nil)
         // An app that refuses to quit still runs the version from before, which is no fault of the new one.
-        if let restart { throw VitalsError("\(note), but HerdOfMacs restart failed: \(restart)") }
+        if let restart { throw VitalsError("\(note), but HerdOfMacs restart failed: \(restart). Quit HerdOfMacs in the menu bar and open it again.") }
         return note
     }
     func menuApp() -> DesktopApp? { desktopApps().first { $0.identifier == "\(Paths.label).app" } }

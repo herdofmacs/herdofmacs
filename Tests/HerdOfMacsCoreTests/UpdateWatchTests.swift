@@ -32,7 +32,7 @@ final class UpdateWatchTests: TemporaryTest {
         case ("brew", "upgrade"): try setVersion("1.1.0"); return result(true)
         case (paths.program.path, "version"): return result(!bad || herdStarts, "herd \(version)\n")
         case (paths.program.path, "install"):
-            guard !bad || installs else { return result(false) }
+            guard !bad || installs else { return result(false, "Checking\nherd: sudo needs a password\n") }
             pid += 1
             if !bad || botConnects { try atomicWrite("\(pid) herd \(version)\n", to: paths.data.appendingPathComponent("bot_ready")) }
             return result(true)
@@ -77,7 +77,7 @@ final class UpdateWatchTests: TemporaryTest {
     }
     func testEachFailureGoesBackAndSaysWhy() async throws {
         let failures: [(String, () -> Void)] = [
-            ("herd version", { self.herdStarts = false }), ("installation failed", { self.installs = false }),
+            ("herd version", { self.herdStarts = false }), ("installation failed: sudo needs a password", { self.installs = false }),
             ("restarting", { self.botStays = false }), ("did not connect", { self.botConnects = false }),
             ("menu bar app", { self.menuStays = false }), ("compact job", { self.jobsLoad = false })]
         for (reason, fail) in failures {
@@ -90,7 +90,7 @@ final class UpdateWatchTests: TemporaryTest {
             XCTAssertEqual(menuVersion, "1.0.0", reason)
             XCTAssertTrue(menuRunning, reason)
             XCTAssertEqual(readText(paths.data.appendingPathComponent("bot_ready")), "\(pid) herd 1.0.0\n", reason)
-            for text in [reason, "HerdOfMacs 1.1.0 failed", "Went back to 1.0.0"] { XCTAssertTrue(report.contains(text), report) }
+            for text in [reason, "HerdOfMacs 1.1.0 failed", "Went back to 1.0.0", "brew reinstall --cask herdofmacs && herd install"] { XCTAssertTrue(report.contains(text), report) }
             XCTAssertEqual(try status(), "FAILED")
         }
         // Otherwise macOS holds the restored app until someone approves it on the screen.
@@ -106,7 +106,39 @@ final class UpdateWatchTests: TemporaryTest {
             let report = try await update()
             XCTAssertEqual(paths.installedAppVersion, "1.1.0")
             XCTAssertTrue(report.contains("1.1.0 stays"), report)
+            XCTAssertTrue(report.contains("When Telegram works again, run this in a terminal on this Mac: herd install\n"), report)
         }
+    }
+    func testALockedVaultAfterTheUpdateSaysHowToFinish() async throws {
+        installs = false
+        var updater = try updater()
+        updater.telegramWorks = { throw SecretFailure(reason: "GPG key is locked or missing" + Credentials.unlockHint, description: "long") }
+        do { _ = try await updater.updateApp(); XCTFail("The failed setup was accepted") } catch {
+            XCTAssertEqual("\(error)", """
+                HerdOfMacs 1.1.0 failed a check: it cannot read the Telegram secrets.
+                The previous version cannot use Telegram now either, so 1.1.0 stays: GPG key is locked or missing.
+                To finish the update, run this in a terminal on this Mac: herd unlock credentials && herd install
+                Then quit HerdOfMacs in the menu bar and open it again.
+                """)
+        }
+    }
+    func testAHomebrewFailureSaysHowToRetry() async throws {
+        for step in ["update", "upgrade"] {
+            runner.respond = { [unowned self] call in
+                call.executable == "brew" && call.arguments.first == step ? ProcessResult(status: 1, output: "Error: no network") : try respond(call)
+            }
+            do { _ = try await updater().updateApp(); XCTFail("brew \(step) failed") } catch {
+                for text in ["was not updated", "no network", "herd run update --app", "herd check permissions"] { XCTAssertTrue("\(error)".contains(text), "\(error)") }
+            }
+            XCTAssertEqual(paths.installedAppVersion, "1.0.0")
+        }
+    }
+    func testTheWindowShowsWhyTheUpdateFailedAndNotOnlyTheLog() {
+        func text(_ status: Int32, _ log: String) -> String { Monitor.updateResult(status: status, log: log, path: "/tmp/x.log") }
+        XCTAssertEqual(text(0, "herdofmacs: now 1.1.0"), "herdofmacs: now 1.1.0")
+        XCTAssertEqual(text(Monitor.updateRefused, "Unlock first"), "Unlock first")
+        XCTAssertEqual(text(1, "Checking\nherd: No network.\nRetry"), "The update failed. No network.\nRetry\nLog: /tmp/x.log")
+        XCTAssertEqual(text(9, "Checking"), "The update failed. To see why, run this in a terminal on this Mac: herd run update --app\nLog: /tmp/x.log")
     }
     func testAShortTelegramOutageGetsASecondCheck() async throws {
         botConnects = false
@@ -171,7 +203,11 @@ final class UpdateWatchTests: TemporaryTest {
         var locked = try updater()
         locked.telegramProblem = { "GPG key is locked or missing · unlock: herd unlock credentials" }
         do { _ = try await locked.updateApp(); XCTFail("It updated with a locked vault") }
-        catch { XCTAssertTrue(error is Updater.Refusal && "\(error)".contains("herd unlock credentials"), "\(error)") }
+        catch { XCTAssertTrue(error is Updater.Refusal && "\(error)".hasSuffix("""
+            GPG key is locked or missing.
+            Run this in a terminal on this Mac: herd unlock credentials
+            Then click "Update and restart" again.
+            """), "\(error)") }
         XCTAssertEqual(runner.calls.map(\.executable), [])
         XCTAssertEqual(paths.installedAppVersion, "1.0.0")
         XCTAssertEqual(messenger.messages, [])
