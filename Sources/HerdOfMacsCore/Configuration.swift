@@ -22,6 +22,7 @@ struct Settings: Decodable {
         var dotsecenv_config: String?; var dotsecenv_vault: String?; var gpg_home: String?
     }
     struct Ntfy: Decodable { var topic: String }
+    struct Tailscale: Decodable { var auto_restart: Bool? }
     var machine_name: String?
     var features: Features?
     var tempwatch: Temperature?
@@ -32,6 +33,8 @@ struct Settings: Decodable {
     var telegram: Telegram?
     var authrestart: AuthRestart?
     var ntfy: Ntfy?
+    var tailscale: Tailscale?
+    var tailscaleAutoRestart: Bool { tailscale?.auto_restart ?? false }
     var missingMarketplaceSteps: [String] {
         guard let tools = update?.tools, !tools.isEmpty else { return [] }
         return ["claude_code_plugins", "custom_commands"].filter { !tools.contains($0) }
@@ -106,6 +109,32 @@ struct Settings: Decodable {
               name.range(of: #"\A(?:[A-Za-z][A-Za-z0-9_]*::)?[A-Za-z_][A-Za-z0-9_.]*\z"#, options: .regularExpression) != nil else {
             throw VitalsError("Secret references must be dotsecenv key names, not secret values")
         }
+    }
+    /// Changes one line, because writing the parsed YAML back would drop the user's comments.
+    static func settingTailscaleAutoRestart(_ on: Bool, in text: String) throws -> String {
+        var lines = text.components(separatedBy: "\n")
+        func matches(_ line: String, _ pattern: String) -> Bool { line.range(of: pattern, options: .regularExpression) != nil }
+        if let section = lines.firstIndex(where: { matches($0, #"^tailscale:\s*(#.*)?$"#) }) {
+            let end = lines[(section + 1)...].firstIndex { matches($0, #"^[^\s#]"#) } ?? lines.count
+            if let line = lines[section..<end].firstIndex(where: { matches($0, #"^\s+auto_restart:"#) }) {
+                lines[line] = lines[line].replacingOccurrences(of: #"(auto_restart:)[^#]*?(\s+#.*)?$"#, with: "$1 \(on)$2", options: .regularExpression)
+            } else { lines.insert("  auto_restart: \(on)", at: section + 1) }
+        } else if try parse(text).tailscale == nil {
+            while lines.last?.isEmpty == true { lines.removeLast() }
+            lines += ["", "tailscale:", "  auto_restart: \(on)", ""]
+        }
+        let updated = lines.joined(separator: "\n")
+        guard (try? parse(updated))?.tailscaleAutoRestart == on else {
+            throw VitalsError("Cannot change tailscale.auto_restart in config.yaml; the file is unchanged. Set it to \(on) by hand.")
+        }
+        return updated
+    }
+    static func setTailscaleAutoRestart(_ on: Bool, _ paths: Paths) throws {
+        let lock = try JobLock(paths.config.appendingPathComponent("config.lock"))
+        defer { withExtendedLifetime(lock) {} }
+        let file = paths.config.appendingPathComponent("config.yaml").resolvingSymlinksInPath()
+        let text = FileManager.default.fileExists(atPath: file.path) ? try String(contentsOf: file, encoding: .utf8) : ""
+        try atomicWrite(settingTailscaleAutoRestart(on, in: text), to: file)
     }
     static func load(_ paths: Paths) throws -> Settings {
         let file = paths.config.appendingPathComponent("config.yaml")

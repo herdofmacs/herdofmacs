@@ -20,6 +20,11 @@ telegram:
   # Optional: restrict lookup to one vault; otherwise use the config's order.
   # dotsecenv_vault: ~/.local/share/dotsecenv/vault
 
+# Only for a gateway or client: true turns Tailscale back on within a minute whenever it is
+# off, also after you quit it. The Tailscale button in the menu bar window changes it.
+# tailscale:
+#   auto_restart: false
+
 # Name used in Telegram messages (default: the Mac's ComputerName)
 # machine_name: Mac Mini
 

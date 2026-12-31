@@ -57,39 +57,28 @@ struct Tailnet {
 
 /// One period without Tailscale, saved so that a restart repeats nothing.
 struct Outage: Codable, Equatable {
-    enum Repair: Equatable { case open, up }
     var since: TimeInterval
     var state: Tailnet.State
     /// Seconds fully awake since then: sleep is not an outage.
     var awake: TimeInterval = 0
     var lastTick: TimeInterval
     var tries = 0
-    var triedAt: TimeInterval = 0
-    var leaveOff = false
     var postedAt: TimeInterval?
     static let grace: TimeInterval = 300, interval: TimeInterval = 3600
 
-    mutating func repair(_ now: TimeInterval) -> Repair? {
-        guard tries == 0 || (tries == 1 && awake >= Self.grace) || now - triedAt >= Self.interval else { return nil }
-        switch state {
-        case .notRunning: tries += 1; triedAt = now; return .open
-        case .stopped where !leaveOff: tries += 1; triedAt = now; return .up
-        default: return nil
-        }
-    }
     func shouldPost(_ now: TimeInterval) -> Bool {
         guard let postedAt else { return awake >= Self.grace }
         return now - postedAt >= Self.interval
     }
-    func message(_ machine: String) -> String {
-        let cause: String
+    func message(_ machine: String, autoRestart: Bool) -> String {
+        let tried = "\(tries) time\(tries == 1 ? "" : "s")", cause: String
         switch state {
         case .needsLogin: cause = "Tailscale needs you to sign in again. I can't fix that from here."
-        case .stopped where leaveOff: cause = "Tailscale is turned off. I turned it on, and it went off again, so I leave it off. Turn it on at the Mac."
-        case .stopped: cause = "Tailscale is turned off. I tried to turn it on \(tries) time\(tries == 1 ? "" : "s")."
+        case .stopped where autoRestart: cause = "Tailscale is turned off. I tried to turn it on \(tried)."
+        case .notRunning where autoRestart: cause = "Tailscale is not running. I tried to open it \(tried)."
+        case .stopped, .notRunning: cause = "Tailscale is off, and I leave it off. Turn it on at the Mac. To let me do that, set Tailscale to On in the HerdOfMacs window."
         case .missing: cause = "Tailscale is not installed, or I can't run it."
         case .starting, .running: cause = "Tailscale is trying to connect."
-        case .notRunning: cause = "Tailscale is not running. I tried to open it \(tries) time\(tries == 1 ? "" : "s")."
         }
         return "⚠️ \(machine) left the tailnet at \(Self.clock(since))\n\(cause)\nCommands can't pass through it. Alerts still work.\nNext message in 1 hour."
     }
@@ -99,19 +88,30 @@ struct Outage: Codable, Equatable {
     static func clock(_ time: TimeInterval) -> String { String(stamp(Date(timeIntervalSince1970: time)).dropFirst(11).prefix(5)) }
 }
 
-/// Repairs Tailscale and reports while it is down.
+/// Reports while Tailscale is down, and turns it back on each minute when the settings allow it.
 final class TailnetWatch {
     let tailnet: Tailnet, machine: String, file: URL
+    let autoRestart: () -> Bool
     let send: (BotReply) async throws -> Void
-    init(tailnet: Tailnet, machine: String, file: URL, send: @escaping (BotReply) async throws -> Void) {
-        self.tailnet = tailnet; self.machine = machine; self.file = file; self.send = send
+    init(tailnet: Tailnet, machine: String, file: URL, autoRestart: @escaping () -> Bool, send: @escaping (BotReply) async throws -> Void) {
+        self.tailnet = tailnet; self.machine = machine; self.file = file; self.autoRestart = autoRestart; self.send = send
     }
-    private var turnedOnFile: URL { file.appendingPathExtension("on") }
     private func open() { _ = try? tailnet.runner.output("open", ["-g", "-a", "Tailscale"], timeout: 15) }
+    private func repair(_ outage: inout Outage) {
+        switch outage.state {
+        case .notRunning: open()
+        case .stopped:
+            _ = tailnet.run(["up"], timeout: 20)
+            // Quit also turns Tailscale off, and `up` connects without its app. Opening a running app could show its window.
+            if (try? tailnet.runner.run(Invocation(executable: "pgrep", arguments: ["-x", "Tailscale"], timeout: 5)))?.status == 1 { open() }
+        default: return
+        }
+        outage.tries += 1
+    }
     func tick(_ date: Date = Date()) async {
         guard tailnet.fullyAwake() else { return }
         let now = date.timeIntervalSince1970, state = tailnet.status().state
-        var saved = try? JSONDecoder().decode(Outage.self, from: Data(contentsOf: file))
+        let saved = try? JSONDecoder().decode(Outage.self, from: Data(contentsOf: file))
         if state == .running {
             guard let outage = saved else { return }
             if outage.postedAt != nil || outage.awake >= Outage.grace {
@@ -121,25 +121,13 @@ final class TailnetWatch {
             return
         }
         var outage = saved ?? Outage(since: now, state: state, lastTick: now)
-        // Turned off again soon after herd turned it on: the user wants it off.
-        if saved == nil, let on = Double(readText(turnedOnFile)), now - on < Outage.interval { outage.leaveOff = true }
-        saved = nil
         // A longer gap means that the Mac slept or herd was stopped.
         outage.awake += min(max(0, now - outage.lastTick), 90)
         outage.lastTick = now; outage.state = state
-        switch outage.repair(now) {
-        case .open: open()
-        case .up:
-            if tailnet.run(["up"], timeout: 20)?.succeeded == true {
-                outage.leaveOff = true
-                try? atomicWrite("\(now)", to: turnedOnFile)
-            }
-            // Quit also turns Tailscale off, and `up` connects without its app. Opening a running app could show its window.
-            if (try? tailnet.runner.run(Invocation(executable: "pgrep", arguments: ["-x", "Tailscale"], timeout: 5)))?.status == 1 { open() }
-        case nil: break
-        }
+        let on = autoRestart()
+        if on { repair(&outage) }
         if outage.shouldPost(now) {
-            do { try await send(BotReply(naming: machine, outage.message(machine))); outage.postedAt = now } catch { log("Could not report the tailnet: \(error)") }
+            do { try await send(BotReply(naming: machine, outage.message(machine, autoRestart: on))); outage.postedAt = now } catch { log("Could not report the tailnet: \(error)") }
         }
         if let data = try? JSONEncoder().encode(outage) { try? atomicWrite(String(decoding: data, as: UTF8.self), to: file) }
     }

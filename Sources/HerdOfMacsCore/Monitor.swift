@@ -21,6 +21,8 @@ package struct Dashboard: Sendable {
     package let updateFailure: String?
     package let minutes: [MetricMinute]
     package let rows: [(name: String, value: String)]
+    /// Whether herd turns Tailscale back on. nil on a Mac that does not need Tailscale.
+    package let tailscale: Bool?
 }
 
 /// The menu bar app's only entry point into the core. Call `sample` from one queue:
@@ -79,7 +81,7 @@ package final class Monitor: @unchecked Sendable {
                          command: isShown(Credentials.unlockHint) ? Credentials.unlockCommand : nil,
                          newVersion: newVersion, updateBlock: updateBlock, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
-                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now))
+                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now), tailscale: tailscale())
     }
 
     /// Health checks run every minute, so 10 minutes without one means that the jobs stopped.
@@ -128,6 +130,11 @@ package final class Monitor: @unchecked Sendable {
               let started = row["started_at"]?.string, let status = row["status"]?.string else { return "Never" }
         return "\(started.prefix(16)), \(status == "OK" ? "OK" : status.lowercased())"
     }
+    private func tailscale() -> Bool? {
+        guard let settings = try? Settings.load(paths), settings.telegramEnabled, [.gateway, .client].contains(settings.telegramRole) else { return nil }
+        return settings.tailscaleAutoRestart
+    }
+    package func setTailscale(_ on: Bool) throws { try Settings.setTailscaleAutoRestart(on, paths) }
     private func bot() -> String {
         guard (try? Settings.load(paths).telegramEnabled) != false else { return "Off" }
         guard (try? Settings.load(paths).runsBot) != false else { return "Alerts only" }

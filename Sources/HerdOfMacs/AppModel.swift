@@ -69,6 +69,11 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self.dashboard = dashboard }
         }
     }
+    func toggleTailscale() {
+        guard let on = dashboard.tailscale else { return }
+        do { try monitor.setTailscale(!on) } catch { updateMessage = "\(error)" }
+        refresh()
+    }
     /// `herd update --app` installs the new version with Homebrew, then quits and reopens this app.
     func update() {
         updating = true

@@ -217,15 +217,17 @@ One TCP connection stays open, never SSH. Inside the encryption, each line is a 
 ### When Tailscale is down
 
 Every Mac, the gateway included, checks `tailscale status --json` each minute while fully awake.
+It repairs Tailscale only with `tailscale.auto_restart: true`, which the button in the menu bar
+window sets. The default is false, because Tailscale can be off on purpose. The setting is read at each check.
 
 | What it finds | What it does |
 |---|---|
 | Tailscale is not running | Opens the app |
-| Tailscale is turned off, which Quit also does | Runs `tailscale up`, and opens the app if it is closed. If you turn it off again within an hour, `herd` leaves it off |
+| Tailscale is turned off, which Quit also does | Runs `tailscale up`, and opens the app if it is closed |
 | Tailscale needs a sign-in | Cannot fix it. Asks you to sign in on that Mac |
 | No internet | Waits. Nothing can be sent either |
 
-It tries at once, after 5 minutes, and then before each hourly message. It never signs out,
+It tries at each check, however often Tailscale goes off. It never signs out,
 changes Tailscale's settings or asks for an administrator password.
 
 If Tailscale is still down after 5 minutes, the Mac posts in its own topic, straight to Telegram:
