@@ -532,6 +532,7 @@ behavior and its temporary retention of a disk unlock key.
 | `~/.config/dotsecenv/config` | dotsecenv identity and encrypted vault locations |
 | dotsecenv vault | Encrypted `herdofmacs::TELEGRAM_TOKEN` and `herdofmacs::TELEGRAM_CHAT_ID` |
 
+Both `config` commands first print the path of the file they use.
 `herd config check` validates the YAML and exits nonzero when an explicit
 `update.tools` list excludes marketplace updates. `herd config repair`
 adds the missing marketplace steps and saves the original file beside the
