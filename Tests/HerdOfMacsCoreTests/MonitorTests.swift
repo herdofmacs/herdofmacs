@@ -96,6 +96,24 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(Monitor(paths: try Paths(environment: ["HOME": directory.path + "/none"], repository: repository), runner: runner)
             .dashboard(latestRelease: nil).state, .stopped)
     }
+    func testTheTailscaleButtonChangesOnlyItsLine() throws {
+        XCTAssertFalse(try Settings.parse("{}").tailscaleAutoRestart)
+        func set(_ on: Bool, _ text: String) throws -> String { try Settings.settingTailscaleAutoRestart(on, in: text) }
+        XCTAssertEqual(try set(true, "# mine\ntelegram:\n  role: client # laptop\n"), "# mine\ntelegram:\n  role: client # laptop\n\ntailscale:\n  auto_restart: true\n")
+        XCTAssertEqual(try set(false, "tailscale: # keep\n  # why\n  auto_restart: true  # on\nswap:\n  degraded_gib: 9\n"), "tailscale: # keep\n  # why\n  auto_restart: false  # on\nswap:\n  degraded_gib: 9\n")
+        XCTAssertEqual(try set(true, "tailscale:\nswap:\n  degraded_gib: 9"), "tailscale:\n  auto_restart: true\nswap:\n  degraded_gib: 9")
+        XCTAssertThrowsError(try set(true, "tailscale: {auto_restart: false}\n"))
+    }
+    func testTheTailscaleButtonShowsOnlyWhereItIsNeeded() throws {
+        let monitor = Monitor(paths: paths, runner: RecordingRunner()), file = paths.config.appendingPathComponent("config.yaml")
+        for (text, expected) in [("{}", nil), ("telegram:\n  role: notifier\n", nil), ("telegram:\n  role: client\n", false)] as [(String, Bool?)] {
+            try atomicWrite(text, to: file)
+            XCTAssertEqual(monitor.dashboard(latestRelease: nil).tailscale, expected, text)
+        }
+        try monitor.setTailscale(true)
+        XCTAssertEqual(monitor.dashboard(latestRelease: nil).tailscale, true)
+        XCTAssertEqual(try Settings.load(paths).telegramRole, .client)
+    }
     #if os(macOS)
     func testReadsThisMac() throws {
         let sampler = SystemSampler()

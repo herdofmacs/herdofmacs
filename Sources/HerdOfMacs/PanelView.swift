@@ -35,6 +35,11 @@ struct PanelView: View {
             HStack {
                 Text("HerdOfMacs \(model.version)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                if let on = dashboard.tailscale {
+                    Button("Tailscale \(on ? "On" : "Off")") { model.toggleTailscale() }
+                        .help(on ? "herd turns Tailscale back on within a minute. Click to leave it off when it goes off."
+                                 : "herd leaves Tailscale off when it goes off. Click to turn it back on by itself.")
+                }
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .help("Closes this window and stops its readings. Background jobs keep running.")

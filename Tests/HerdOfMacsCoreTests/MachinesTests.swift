@@ -184,7 +184,7 @@ final class MachinesTests: TemporaryTest {
 
 final class TailnetTests: TemporaryTest {
     let runner = RecordingRunner()
-    var state = "Running", awake = true
+    var state = "Running", awake = true, autoRestart = true
     override func setUpWithError() throws {
         try super.setUpWithError()
         runner.respond = { [unowned self] call in
@@ -226,7 +226,7 @@ final class TailnetTests: TemporaryTest {
     }
     func watch() -> (TailnetWatch, RecordingMessenger) {
         let messenger = RecordingMessenger()
-        return (TailnetWatch(tailnet: Tailnet(runner: runner), machine: "laptop", file: directory.appendingPathComponent("outage"), send: { try await messenger.send($0) }), messenger)
+        return (TailnetWatch(tailnet: Tailnet(runner: runner), machine: "laptop", file: directory.appendingPathComponent("outage"), autoRestart: { self.autoRestart }, send: { try await messenger.send($0) }), messenger)
     }
     func at(_ minutes: Double) -> Date { Date(timeIntervalSince1970: 1_000_000 + minutes * 60) }
     func count(_ executable: String, _ argument: String) -> Int { runner.calls.filter { $0.executable == executable && $0.arguments.contains(argument) }.count }
@@ -235,23 +235,29 @@ final class TailnetTests: TemporaryTest {
         let (watch, messenger) = watch(); state = "dead"
         for minute in 0...130 { await watch.tick(at(Double(minute))) }
         XCTAssertEqual(messenger.messages.count, 3) // after 5, 65 and 125 minutes
-        XCTAssertEqual(count("open", "Tailscale"), 4)
+        XCTAssertEqual(count("open", "Tailscale"), 131)
         state = "Running"
         for minute in 131...133 { await watch.tick(at(Double(minute))) }
         XCTAssertEqual(messenger.messages.count, 4)
         XCTAssertTrue(messenger.messages[3].contains("rejoined"))
     }
-    func testTurnedOffTailscaleIsTurnedOnOnceWithoutOptions() async {
-        let (watch, messenger) = watch(); state = "Stopped"
-        await watch.tick(at(0))
+    func testTurnedOffTailscaleIsTurnedOnEveryTimeWithoutOptions() async {
+        let (watch, messenger) = watch()
+        for minute in 0..<10 { state = minute % 2 == 0 ? "Stopped" : "Running"; await watch.tick(at(Double(minute))) }
         XCTAssertEqual(runner.calls.last { $0.arguments.first == "up" }?.arguments, ["up"])
-        state = "Running"; await watch.tick(at(1))
-        state = "Stopped"
-        for minute in 2...80 { await watch.tick(at(Double(minute))) }
-        XCTAssertEqual(count("tailscale", "up"), 1)
-        XCTAssertEqual(messenger.messages.count, 2)
-        XCTAssertTrue(messenger.messages[0].contains("went off again"))
+        XCTAssertEqual(count("tailscale", "up"), 5)
+        XCTAssertEqual(messenger.messages, [])
         XCTAssertEqual(count("open", "Tailscale"), 0) // its app was open all along
+    }
+    func testWithTheSettingOffTailscaleStaysOffUntilItChanges() async {
+        let (watch, messenger) = watch(); autoRestart = false
+        for (minute, down) in ["Stopped", "dead", "dead", "Stopped", "Stopped", "Stopped", "Stopped"].enumerated() { state = down; await watch.tick(at(Double(minute))) }
+        XCTAssertEqual(count("tailscale", "up") + count("open", "Tailscale"), 0)
+        XCTAssertEqual(messenger.messages.count, 1)
+        XCTAssertTrue(messenger.messages[0].contains("I leave it off"), messenger.messages[0])
+        autoRestart = true
+        await watch.tick(at(7))
+        XCTAssertEqual(count("tailscale", "up"), 1)
     }
     func testQuitTailscaleIsTurnedOnAndItsAppReopened() async {
         let working = runner.respond
@@ -266,8 +272,8 @@ final class TailnetTests: TemporaryTest {
         runner.respond = { $0.arguments.last == "up" ? ProcessResult(status: 1, output: "") : try working($0) }
         let (watch, messenger) = watch(); state = "Stopped"
         for minute in 0...10 { await watch.tick(at(Double(minute))) }
-        XCTAssertEqual(count("tailscale", "up"), 2)
-        XCTAssertTrue(messenger.messages[0].contains("I tried to turn it on 2 times"), messenger.messages[0])
+        XCTAssertEqual(count("tailscale", "up"), 11)
+        XCTAssertTrue(messenger.messages[0].contains("I tried to turn it on 6 times"), messenger.messages[0])
     }
     func testClosedLaptopStaysQuiet() async {
         let (watch, messenger) = watch(); state = "dead"; awake = false

@@ -163,7 +163,8 @@ public enum Application {
             #if os(macOS)
             let tailnet = Tailnet(runner: runner)
             func watch(_ send: @escaping (BotReply) async throws -> Void) {
-                let watch = TailnetWatch(tailnet: tailnet, machine: settings.machineName, file: paths.data.appendingPathComponent("tailnet_outage"), send: send)
+                let watch = TailnetWatch(tailnet: tailnet, machine: settings.machineName, file: paths.data.appendingPathComponent("tailnet_outage"),
+                                         autoRestart: { (try? Settings.load(paths).tailscaleAutoRestart) ?? false }, send: send)
                 tasks.append(Task { while !Task.isCancelled { await watch.tick(); try? await Task.sleep(nanoseconds: 60_000_000_000) } })
             }
             if settings.telegramRole == .gateway {

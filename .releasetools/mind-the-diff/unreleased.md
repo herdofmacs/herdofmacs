@@ -51,3 +51,33 @@ grep -rnIE 'herd (status|vitals|history|cpu|load|memory|swap|thermals|temps|upda
 - `herd read status` prints the report.
 - `herd list` explains the list commands.
 - `/read_status` in the main chat answers for every connected Mac.
+
+## herdofmacs-tailscale-setting
+
+`herd` no longer turns Tailscale back on by default. In 0.9.0, a gateway or client did this once an hour.
+
+### Where
+
+Each Mac with `telegram.role: gateway` or `client`.
+
+### Detect
+
+```shell
+grep -A2 '^tailscale:' ~/.config/herdofmacs/config.yaml
+```
+
+No `auto_restart: true` means that `herd` leaves Tailscale off.
+
+### Change
+
+To keep the repair, click **Tailscale Off** in the menu bar window of each Mac, so that it says
+**Tailscale On**. Or add this to `config.yaml`:
+
+```yaml
+tailscale:
+  auto_restart: true
+```
+
+### Verify
+
+Quit Tailscale. Its app opens again within about a minute.
