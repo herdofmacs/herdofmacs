@@ -972,11 +972,20 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertEqual(Array(launch.arguments[codex...].dropFirst().prefix(4)), ["-C", folder.path, "--worktree", ";"], mode)
         }
     }
+    func testJobsStillStartWithoutRun() async throws {
+        #if os(macOS)
+        for job in Installer.jobs {
+            let direct = try await Application.run(arguments: [job, "--help"], executableName: "herd")
+            let link = try await Application.run(arguments: ["--help"], executableName: "herd-" + job)
+            XCTAssertEqual([direct, link], [0, 0], job)
+        }
+        #endif
+    }
     func testPlistsUseNativeCLIAndKeepSchedules() throws {
         let installer = Installer(paths: paths, settings: try Settings.parse("update: {schedule: {weekday: 3, hour: 2, minute: 15}}"), runner: RecordingRunner(), dryRun: true)
         for job in installer.jobs {
             let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: installer.plist(job), format: nil) as? [String: Any])
-            XCTAssertEqual(plist["ProgramArguments"] as? [String], [paths.home.path + "/.local/bin/herd", job])
+            XCTAssertEqual(plist["ProgramArguments"] as? [String], [paths.home.path + "/.local/bin/herd", "run", job])
             XCTAssertEqual(plist["Label"] as? String, "com.herdofmacs." + job)
             XCTAssertEqual(plist["StandardOutPath"] as? String, "/tmp/herdofmacs-\(job).log")
             if job == "healthcheck" { XCTAssertEqual(plist["StartInterval"] as? Int, 60) }

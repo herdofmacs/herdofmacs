@@ -268,7 +268,7 @@ struct Installer {
         var text = try String(contentsOf: file, encoding: .utf8)
         for (key, value) in settings.schedule { text = text.replacingOccurrences(of: "@UPDATE_\(key.uppercased())@", with: "\(value)") }
         guard var plist = try PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { throw VitalsError("Invalid launchd template") }
-        plist["ProgramArguments"] = [jobProgram, job]
+        plist["ProgramArguments"] = [jobProgram, "run", job]
         // System Settings then lists the jobs under the app's name.
         if paths.app != nil { plist["AssociatedBundleIdentifiers"] = "\(Paths.label).app" }
         plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path]

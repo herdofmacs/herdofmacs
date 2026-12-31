@@ -64,7 +64,7 @@ final class AppBundleTests: TemporaryTest {
         XCTAssertEqual(target("apple-temps"), "/somewhere/else")
         let data = try Data(contentsOf: directory.appendingPathComponent("Library/LaunchAgents/com.herdofmacs.update.plist"))
         let plist = try XCTUnwrap(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-        XCTAssertEqual(plist["ProgramArguments"] as? [String], [program.path, "update"])
+        XCTAssertEqual(plist["ProgramArguments"] as? [String], [program.path, "run", "update"])
         XCTAssertEqual(plist["AssociatedBundleIdentifiers"] as? String, "com.herdofmacs.app")
     }
     func testAppWithoutHomebrewLinksTheCommandItself() throws {
@@ -112,7 +112,9 @@ final class AppBundleTests: TemporaryTest {
             let runner = RecordingRunner()
             runner.respond = { ProcessResult(status: 0, output: $0.arguments.contains("--probe") ? answer : "") }
             _ = try await Updater(paths: paths, settings: try Settings.parse("{}"), runner: runner, messenger: RecordingMessenger()).run()
-            XCTAssertEqual(runner.calls.first { $0.arguments.contains("--probe") }?.disclaim, true)
+            let probe = try XCTUnwrap(runner.calls.first { $0.arguments.contains("--probe") })
+            XCTAssertEqual(probe.arguments, ["check", "permissions", "--probe"])
+            XCTAssertTrue(probe.disclaim)
             XCTAssertTrue(try XCTUnwrap(management.status()).hasPrefix(expected))
         }
     }

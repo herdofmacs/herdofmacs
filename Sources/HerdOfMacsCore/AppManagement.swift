@@ -24,7 +24,7 @@ struct AppManagement {
         return try test(disclaim: false) == .denied
     }
     private func test(disclaim: Bool) throws -> Access {
-        Access(rawValue: try runner.output(paths.program.path, ["permissions", "--probe"], timeout: 30, disclaim: disclaim)) ?? .unknown
+        Access(rawValue: try runner.output(paths.program.path, ["check", "permissions", "--probe"], timeout: 30, disclaim: disclaim)) ?? .unknown
     }
     /// Checks access and opens System Settings when it is missing.
     func request() throws -> (access: Access, message: String) {
