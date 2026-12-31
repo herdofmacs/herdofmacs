@@ -69,7 +69,9 @@ public enum Application {
             return 0
         }
         // Another machine's sessions follow its settings, not this Mac's.
-        let remote = RemoteSessions(runner: ProcessRunner())
+        var remote = RemoteSessions(runner: ProcessRunner())
+        remote.hostsFile = paths.data.appendingPathComponent("session_hosts")
+        if given.has("--all") && given.has("--machine") { throw VitalsError("Use --all or --machine, not both") }
         if command == "connect session" { return try remote.attach(host: given["--machine"], name: given.operands.first) }
         if let host = given["--machine"] {
             if command == "list sessions" { print(try remote.list(host: host)); return 0 }
@@ -84,6 +86,9 @@ public enum Application {
             print("Opening \(url)"); return 0
         }
         let runner = ProcessRunner()
+        if given.has("--all") {
+            print(remote.listAll(here: Sessions(paths: paths, settings: settings, runner: runner).list().plain)); return 0
+        }
         if command == "add machine" {
             let secret = given["--password-secret"]
             print(try AuthRestartSetup(paths: paths, settings: settings, runner: runner).run(
