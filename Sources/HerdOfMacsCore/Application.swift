@@ -108,7 +108,11 @@ public enum Application {
                                            requestedName: given["--name"], attended: true, ack: { log($0) }).plain)
             return 0
         }
-        if command == "check credentials" {
+        if command == "check credentials" || command == "unlock credentials" {
+            if command == "unlock credentials" {
+                print("Unlocking the GPG key for the Telegram secrets\n" + Credentials.sources(paths, settings: settings))
+                try Credentials.unlock(paths, settings: settings)
+            }
             _ = try Credentials.load(paths, settings: settings)
             print("Telegram credentials are available through dotsecenv (no pinentry).")
             return 0
@@ -189,20 +193,23 @@ public enum Application {
             }
             try await bot.run(); return 0
         }
+        let telegramProblem = { settings.telegramEnabled ? Credentials.problem(paths, settings: settings) : nil }
         let telegramWorks = { _ = try await Telegram(Credentials.load(paths, settings: settings)).request("getMe", fields: [:], timeout: 10) }
         if given.has("--app") {
             guard given.options.count == 1 else { throw VitalsError("Use herd run update --app without other options") }
-            // A locked vault must not block the button, so the report then goes only to the log.
+            // The updater refuses while the vault is locked and says how to unlock it, so this must not fail first.
             let messenger: Messaging = skipsNotifications(args) ? ConsoleMessenger()
                 : (try? Telegram.notifier(paths, settings: settings)) ?? ConsoleMessenger(tag: "Telegram is unavailable")
-            print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
-                                    telegramWorks: telegramWorks).upgradeApp())
+            do {
+                print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
+                                        telegramWorks: telegramWorks, telegramProblem: telegramProblem).upgradeApp())
+            } catch let refusal as Updater.Refusal { log("\(refusal)"); return Monitor.updateRefused }
             return 0
         }
         let skip = skipsNotifications(args)
         if command == "run healthcheck" {
             var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
-            if !skip && settings.telegramEnabled { collector.telegramProblem = { Credentials.problem(paths, settings: settings) } }
+            if !skip { collector.telegramProblem = telegramProblem }
             let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)
             print(report.text); return 0
         }

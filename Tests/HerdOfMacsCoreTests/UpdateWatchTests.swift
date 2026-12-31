@@ -150,6 +150,26 @@ final class UpdateWatchTests: TemporaryTest {
         try setVersion("1.1.0")
         XCTAssertNil(monitor.dashboard(latestRelease: "1.1.0").updateFailure)
     }
+    /// The new version's installer needs the secrets, so Homebrew must not replace the app before they are readable.
+    func testUpdateAndRestartChangesNothingWhileTheVaultIsLocked() async throws {
+        var locked = try updater()
+        locked.telegramProblem = { "GPG key is locked or missing · unlock: herd unlock credentials" }
+        do { _ = try await locked.upgradeApp(); XCTFail("It updated with a locked vault") }
+        catch { XCTAssertTrue(error is Updater.Refusal && "\(error)".contains("herd unlock credentials"), "\(error)") }
+        XCTAssertEqual(runner.calls.map(\.executable), [])
+        XCTAssertEqual(paths.installedAppVersion, "1.0.0")
+        XCTAssertEqual(messenger.messages, [])
+    }
+    func testTheWindowKnowsThatALockedVaultBlocksTheUpdate() throws {
+        let database = try Database(paths.database), monitor = Monitor(paths: paths, runner: runner)
+        for (status, issue, blocked) in [("DEGRADED", "🟠 Telegram secrets · unavailable · dotsecenv: vault or secret unavailable", true), ("DEGRADED", "🟠 Swap · 18.00 GiB · normal: below 16", false),
+                                         // One failed reading is common right after a wake.
+                                         ("HEALTHY", "🟡 Telegram secrets · unavailable · dotsecenv: operation timed out", false)] {
+            try database.insertHealth(["timestamp": .text(stamp()), "overall_status": .text(status), "issues": .text(issue)])
+            XCTAssertEqual(monitor.dashboard(latestRelease: "1.1.0").updateBlock?.contains("1.1.0"), blocked ? true : nil, issue)
+            XCTAssertNil(monitor.dashboard(latestRelease: "1.0.0").updateBlock, issue)
+        }
+    }
     func testBotRecordsItsFirstPoll() async throws {
         let file = paths.data.appendingPathComponent("bot_ready")
         let loop = try BotLoop(transport: FakeBot(), offsetFile: paths.data.appendingPathComponent("bot_offset")) { _, _ in BotReply(text: "") }

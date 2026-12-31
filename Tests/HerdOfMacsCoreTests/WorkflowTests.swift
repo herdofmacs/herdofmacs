@@ -687,6 +687,7 @@ final class SessionAndInstallTests: TemporaryTest {
         let terminalOnly: Set = [
             "read temps",                                               // JSON for scripts
             "check config", "check credentials", "check permissions", "repair config", "install", "uninstall", // Setup, and the bot needs it to work
+            "unlock credentials",                                       // GPG asks for the passphrase on the Mac
             "run healthcheck", "run tempwatch", "run compact", "run bot", // Jobs that launchd runs
             "run command",                                              // Runs these commands in a terminal
             "connect machine", "connect session",                       // Open a window or a terminal

@@ -58,7 +58,7 @@ final class AppModel: ObservableObject {
             let output = (try? String(contentsOf: Self.upgradeLog, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             Task { @MainActor in
                 self.upgrading = false
-                self.upgradeMessage = finished.terminationStatus == 0 ? output : "The update failed. See \(Self.upgradeLog.path)"
+                self.upgradeMessage = [0, Monitor.updateRefused].contains(finished.terminationStatus) ? output : "The update failed. See \(Self.upgradeLog.path)"
                 self.refresh()
             }
         }

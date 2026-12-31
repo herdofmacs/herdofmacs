@@ -69,6 +69,9 @@ shell files only bootstrap builds or forward old entry points.
 - User settings: `~/.config/herdofmacs/config.yaml`, parsed with Yams into
   validated typed settings. Machine-specific choices stay out of source.
 - Secrets: dotsecenv (tested with v0.11.1), read directly with `--no-pinentry`.
+  Only `herd unlock credentials` and saving a restart password allow pinentry.
+  Never tell a user to run `dotsecenv` to unlock a key: a relative vault path in its config depends on the
+  current folder, so it can unlock another key. Show `Credentials.unlockCommand`.
   YAML holds references/paths only. No plaintext-file or exported-value fallback.
   Exception: `ntfy.topic` sits in config.yaml by choice; treat it as a secret.
   Never print values, log Telegram or ntfy URLs, persist decrypted output, or commit it.

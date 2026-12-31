@@ -45,7 +45,7 @@ struct SecretProcess: SecretCapturing {
         defer { buffer.update(repeating: 0, count: capacity); buffer.deallocate() }
         var count = 0
         let status = mv_capture(binary, args, env, home.path, buffer, capacity, &count, timeout)
-        try checkStatus(status, noPinentry: true)
+        try checkStatus(status, noPinentry: arguments.contains("--no-pinentry"))
         guard let text = String(bytes: UnsafeBufferPointer(start: buffer, count: count), encoding: .utf8) else {
             throw VitalsError("dotsecenv returned invalid UTF-8")
         }
@@ -76,23 +76,53 @@ struct Credentials {
     let chatID: String
     var botID: String { String(token.prefix { $0 != ":" }) }
 
+    /// Never show a `dotsecenv` command instead: its config can list vaults relative to the current folder, so the
+    /// same words can read another vault and unlock another key.
+    static let unlockCommand = "herd unlock credentials"
+    static let unlockHint = " · unlock: " + unlockCommand
+
     /// Why alerts cannot be sent, or nil when the secrets are readable. A locked key names the command that unlocks it.
     static func problem(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess()) -> String? {
         do { _ = try load(paths, settings: settings, process: process); return nil }
-        catch let failure as SecretFailure {
-            guard failure.reason.hasPrefix("GPG key") else { return failure.reason }
-            return failure.reason + " · unlock: dotsecenv secret get \(settings.telegram?.token_secret ?? "\(paths.secretNamespace)::TELEGRAM_TOKEN") >/dev/null"
-        } catch { return "\(error)" }
+        catch { return (error as? SecretFailure)?.reason ?? "\(error)" }
     }
 
-    static func load(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess()) throws -> Credentials {
-        let config = settings.telegram
+    /// The same lookups as `load`, except that GPG may ask for the passphrase.
+    static func unlock(_ paths: Paths, settings: Settings, process: SecretProcess = SecretProcess(timeout: 300)) throws {
+        var process = process
+        // GPG shows a text prompt on this terminal. dotsecenv's own input is not one.
+        if let terminal = ttyname(STDIN_FILENO) { process.environment["GPG_TTY"] = String(cString: terminal) }
+        _ = try load(paths, settings: settings, process: process, pinentry: true)
+    }
+    /// Where `load` reads, to compare with what the passphrase prompt says.
+    static func sources(_ paths: Paths, settings: Settings) -> String {
+        let config = settings.telegram, path = { credentialPath($0, home: paths.home) }, secrets = references(paths, settings)
+        let key = CredentialKey(home: paths.home, settings: settings, runner: ProcessRunner()).fingerprint()
+        return """
+              Secrets:  \(secrets.token), \(secrets.chatID)
+              Vault:    \(config?.dotsecenv_vault.map(path) ?? "the first in the config that has them")
+              Config:   \(path(config?.dotsecenv_config ?? "~/.config/dotsecenv/config"))
+              GPG key:  \(key ?? "unknown")
+              Keyring:  \(path(config?.gpg_home ?? "~/.gnupg"))
+            """
+    }
+    private static func references(_ paths: Paths, _ settings: Settings) -> (token: String, chatID: String) {
+        (settings.telegram?.token_secret ?? "\(paths.secretNamespace)::TELEGRAM_TOKEN",
+         settings.telegram?.chat_id_secret ?? "\(paths.secretNamespace)::TELEGRAM_CHAT_ID")
+    }
+
+    static func load(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess(), pinentry: Bool = false) throws -> Credentials {
+        let config = settings.telegram, secrets = references(paths, settings)
         func get(_ reference: String) throws -> String {
-            try readSecret(reference, home: paths.home, config: config?.dotsecenv_config,
-                           vault: config?.dotsecenv_vault, gpgHome: config?.gpg_home, process: process)
+            do {
+                return try readSecret(reference, home: paths.home, config: config?.dotsecenv_config,
+                                      vault: config?.dotsecenv_vault, gpgHome: config?.gpg_home, process: process, pinentry: pinentry)
+            } catch let failure as SecretFailure where failure.reason.hasPrefix("GPG key") && !pinentry {
+                throw SecretFailure(reason: failure.reason + unlockHint,
+                                    description: "\(failure.reason), so herd cannot read the Telegram secrets. To unlock it, run this in a terminal on this Mac: \(unlockCommand)")
+            }
         }
-        let token = try get(config?.token_secret ?? "\(paths.secretNamespace)::TELEGRAM_TOKEN")
-        let chatID = try get(config?.chat_id_secret ?? "\(paths.secretNamespace)::TELEGRAM_CHAT_ID")
+        let token = try get(secrets.token), chatID = try get(secrets.chatID)
         guard token.range(of: #"\A[0-9]+:[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil,
               chatID.range(of: #"\A-?[0-9]+\z"#, options: .regularExpression) != nil,
               let chat = Int64(chatID), chat != 0, String(chat) == chatID else {
@@ -130,9 +160,9 @@ func writeSecret(_ reference: String, password: String, home: URL, config: Strin
 }
 
 func readSecret(_ reference: String, home: URL, config: String?, vault: String?, gpgHome: String?,
-                process: SecretCapturing) throws -> String {
+                process: SecretCapturing, pinentry: Bool = false) throws -> String {
     // Raw output preserves numeric IDs and password whitespace; remove only the output newline.
-    let value = try process.capture(arguments: ["--no-pinentry"] + secretArguments(home: home, config: config, vault: vault) + ["secret", "get", "--", reference], home: home,
+    let value = try process.capture(arguments: (pinentry ? [] : ["--no-pinentry"]) + secretArguments(home: home, config: config, vault: vault) + ["secret", "get", "--", reference], home: home,
                                     gpgHome: credentialPath(gpgHome ?? "~/.gnupg", home: home))
     return value.utf8.last == 10 ? String(value.unicodeScalars.dropLast()) : value
 }
