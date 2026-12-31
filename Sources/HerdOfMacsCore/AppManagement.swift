@@ -48,7 +48,7 @@ struct AppManagement {
         case .unknown: return "⚪ Unknown · \(checked)"
         }
     }
-    /// Creates and deletes a file in a few installed apps, as Homebrew does before an upgrade.
+    /// Creates and deletes a file in a few installed apps, as Homebrew does before it replaces an app.
     /// More than one, because macOS does not protect every app.
     static func probe(_ applications: URL = URL(fileURLWithPath: "/Applications")) -> Access {
         let fm = FileManager.default

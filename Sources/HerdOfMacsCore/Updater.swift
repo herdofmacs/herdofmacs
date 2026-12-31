@@ -2,14 +2,14 @@ import Foundation
 import CProcess
 
 struct UpdateSummary {
-    struct Upgrade: Equatable { let name, from, to: String }
+    struct Update: Equatable { let name, from, to: String }
     let text: String
     let ok: Int
     let failed: [String]
-    let upgrades: [Upgrade]
+    let updates: [Update]
     /// One entry for each failed step, or the last output when topgrade itself stopped.
     let errors: [String]
-    var upgraded: [String] { upgrades.map { "\($0.name) \($0.from) -> \($0.to)" } }
+    var updated: [String] { updates.map { "\($0.name) \($0.from) -> \($0.to)" } }
     static func clean(_ text: String) -> String {
         text.replacingOccurrences(of: #"\x1b\[[0-9;?]*[A-Za-z]|\\x1b\[[0-9;]*m"#, with: "", options: .regularExpression)
             .split(separator: "\n", omittingEmptySubsequences: false)
@@ -23,11 +23,11 @@ struct UpdateSummary {
         ok = summary.filter { $0.hasSuffix(": OK") }.count
         failed = summary.filter { $0.hasSuffix(": FAILED") }.map { String($0.dropLast(8)) }
         let output = lines.prefix(start ?? lines.count).filter { !$0.hasPrefix("DEBUG ") }
-        var found: [Upgrade] = []
+        var found: [Update] = []
         for (index, line) in output.enumerated() {
-            if let upgrade = Self.upgrade(line, after: index > 0 ? output[index - 1] : ""), !found.contains(upgrade) { found.append(upgrade) }
+            if let update = Self.update(line, after: index > 0 ? output[index - 1] : ""), !found.contains(update) { found.append(update) }
         }
-        upgrades = found
+        updates = found
         errors = start == nil ? [output.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(5).map { String($0.prefix(300)) }.joined(separator: "\n")]
             : Self.errors(output, failed: failed)
     }
@@ -35,16 +35,16 @@ struct UpdateSummary {
         guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else { return nil }
         return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: line).map { String(line[$0]) } }
     }
-    private static func upgrade(_ line: String, after previous: String) -> Upgrade? {
+    private static func update(_ line: String, after previous: String) -> Update? {
         // Homebrew's and mise's lists, for example "lz4  1.11.1  -> 1.12.0". Homebrew may add the tap to the name.
-        if let part = groups(#"^\s*(?:[\w.-]+/[\w.-]+/)?([\w@./+-]+)\s+(v?\d\S*)\s+(?:->|→)\s+(v?\d\S*)\s*$"#, line) { return Upgrade(name: part[0], from: part[1], to: part[2]) }
+        if let part = groups(#"^\s*(?:[\w.-]+/[\w.-]+/)?([\w@./+-]+)\s+(v?\d\S*)\s+(?:->|→)\s+(v?\d\S*)\s*$"#, line) { return Update(name: part[0], from: part[1], to: part[2]) }
         // Homebrew names each package above its versions.
         if let name = groups(#"^==> Upgrading (\S+)$"#, previous), let part = groups(#"^\s+(\S+) -> (\S+)\s*$"#, line) {
-            return Upgrade(name: name[0], from: part[0], to: part[1])
+            return Update(name: name[0], from: part[0], to: part[1])
         }
-        if let part = groups(#"Plugin "([^"]+)" updated from (\S+) to (\S+)"#, line) { return Upgrade(name: part[0], from: part[1], to: part[2]) }
-        if let part = groups(#"^Successfully updated from (\S+) to version (\S+)"#, line) { return Upgrade(name: "Claude Code", from: part[0], to: part[1]) }
-        if let part = groups(#"updated - rustc (\S+) .*\(from rustc (\S+)"#, line) { return Upgrade(name: "Rust", from: part[1], to: part[0]) }
+        if let part = groups(#"Plugin "([^"]+)" updated from (\S+) to (\S+)"#, line) { return Update(name: part[0], from: part[1], to: part[2]) }
+        if let part = groups(#"^Successfully updated from (\S+) to version (\S+)"#, line) { return Update(name: "Claude Code", from: part[0], to: part[1]) }
+        if let part = groups(#"updated - rustc (\S+) .*\(from rustc (\S+)"#, line) { return Update(name: "Rust", from: part[1], to: part[0]) }
         return nil
     }
     private static func errors(_ output: [String], failed: [String]) -> [String] {
@@ -195,7 +195,7 @@ struct Updater {
         try database.query("""
         UPDATE update_runs SET finished_at=?,duration_s=?,status=?,exit_code=?,ok_steps=?,failed_steps=?,upgraded=?,restarted=? WHERE id=?
         """, [.text(stamp()), .number(duration), .text(status), .number(Double(result.status)), .number(Double(summary.ok)),
-               .text(summary.failed.joined(separator: ", ")), .text(summary.upgraded.joined(separator: "\n")), .text(restarted.joined(separator: ", ")), id])
+               .text(summary.failed.joined(separator: ", ")), .text(summary.updated.joined(separator: "\n")), .text(restarted.joined(separator: ", ")), id])
         completed = true
         try await messenger.send(Self.report(name: settings.machineName, status: status, dryRun: dryRun, seconds: duration, summary: summary, restarted: restarted,
                                              notes: [selfUpdate, warning.trimmingCharacters(in: .newlines)].filter { !$0.isEmpty }))
@@ -222,25 +222,25 @@ struct Updater {
         case "INTERRUPTED": outcome = "🔴 \(run) was interrupted"
         default: outcome = "🔴 \(run) failed"
         }
-        let time = PowerEvents.duration(seconds), upgrades = summary.upgrades
+        let time = PowerEvents.duration(seconds), updates = summary.updates
         let steps = "\(count(summary.ok, "step")) succeeded" + (summary.failed.isEmpty ? "" : " and \(summary.failed.count) failed")
-        let versions = upgrades.isEmpty ? "No new versions reported." : "\(count(upgrades.count, "new version")) installed."
+        let versions = updates.isEmpty ? "No new versions reported." : "\(count(updates.count, "new version")) installed."
         var blocks = [title(outcome, name), .paragraph(summary.text.isEmpty ? "It stopped after \(time)." : "\(versions) \(steps) in \(time).")]
         let isError = { (text: String) in text.contains("failed") }
         let errors = (summary.errors + restarted.filter(isError) + notes.filter(isError)).filter { !$0.isEmpty }
         if !errors.isEmpty { blocks += [.heading("Errors"), .paragraph(errors.map { "• \($0)" }.joined(separator: "\n"))] }
-        if !upgrades.isEmpty {
-            blocks += [.heading("Installed"), .table([["Name", "Version"]] + upgrades.prefix(30).map { [$0.name, "\($0.from) → \($0.to)"] })]
-            if upgrades.count > 30 { blocks.append(.paragraph("and \(upgrades.count - 30) more")) }
+        if !updates.isEmpty {
+            blocks += [.heading("Installed"), .table([["Name", "Version"]] + updates.prefix(30).map { [$0.name, "\($0.from) → \($0.to)"] })]
+            if updates.count > 30 { blocks.append(.paragraph("and \(updates.count - 30) more")) }
         }
         let reopened = restarted.filter { !isError($0) }
         if !reopened.isEmpty { blocks += [.heading("Restarted"), .paragraph(reopened.joined(separator: "\n"))] }
         return BotReply(blocks: blocks + notes.filter { !isError($0) }.map { .paragraph($0) })
     }
 
-    /// Upgrades only HerdOfMacs, for the "Update and restart" button.
-    func upgradeApp(poll: Double = 5) async throws -> String {
-        guard paths.app != nil else { throw VitalsError("Only HerdOfMacs.app upgrades through Homebrew. In a checkout, run git pull and make install.") }
+    /// Updates only HerdOfMacs, for the "Update and restart" button.
+    func updateApp(poll: Double = 5) async throws -> String {
+        guard paths.app != nil else { throw VitalsError("Only HerdOfMacs.app updates through Homebrew. In a checkout, run git pull and make install.") }
         let file = paths.data.appendingPathComponent("update.lock"), deadline = Date().addingTimeInterval(settings.updateTimeout)
         while JobLock.isHeld(file) {
             guard Date() < deadline, mv_cancelled() == 0 else { throw VitalsError("Another update is still running. Try again when it finishes.") }
@@ -253,9 +253,9 @@ struct Updater {
         let menu = menuApp(), before = paths.installedAppVersion
         _ = try runner.output("brew", ["update"], timeout: 600)
         try saveApp()
-        let upgrade = Result { try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800) }
+        let install = Result { try runner.output("brew", ["upgrade", "--cask", "herdofmacs"], timeout: 1800) }
         guard paths.installedAppVersion != before else {
-            _ = try upgrade.get()
+            _ = try install.get()
             return "Homebrew has no newer version of HerdOfMacs than \(before ?? "this one")."
         }
         do {

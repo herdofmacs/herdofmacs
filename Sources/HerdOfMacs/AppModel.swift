@@ -6,12 +6,12 @@ import HerdOfMacsCore
 final class AppModel: ObservableObject {
     @Published private(set) var sample: MetricSample = [:]
     @Published private(set) var dashboard: Dashboard
-    @Published private(set) var upgrading = false
-    @Published private(set) var upgradeMessage: String?
+    @Published private(set) var updating = false
+    @Published private(set) var updateMessage: String?
     private let monitor: Monitor
     private let queue = DispatchQueue(label: "com.herdofmacs.monitor", qos: .utility)
     private var latestRelease: String?
-    nonisolated private static let upgradeLog = URL(fileURLWithPath: "/tmp/herdofmacs-upgrade.log")
+    nonisolated private static let updateLog = URL(fileURLWithPath: "/tmp/herdofmacs-update-app.log")
 
     init() throws {
         monitor = try Monitor()
@@ -44,25 +44,25 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self.dashboard = dashboard }
         }
     }
-    /// `herd update --app` upgrades with Homebrew, then quits and reopens this app.
-    func upgrade() {
-        upgrading = true
-        upgradeMessage = nil
+    /// `herd update --app` installs the new version with Homebrew, then quits and reopens this app.
+    func update() {
+        updating = true
+        updateMessage = nil
         let process = Process()
         process.executableURL = monitor.program
         process.arguments = ["update", "--app"]
-        FileManager.default.createFile(atPath: Self.upgradeLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        FileManager.default.createFile(atPath: Self.updateLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
         // A file, because the process outlives this app and could not write to its pipe.
-        if let log = try? FileHandle(forWritingTo: Self.upgradeLog) { process.standardOutput = log; process.standardError = log }
+        if let log = try? FileHandle(forWritingTo: Self.updateLog) { process.standardOutput = log; process.standardError = log }
         process.terminationHandler = { finished in
-            let output = (try? String(contentsOf: Self.upgradeLog, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let output = (try? String(contentsOf: Self.updateLog, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             Task { @MainActor in
-                self.upgrading = false
-                self.upgradeMessage = [0, Monitor.updateRefused].contains(finished.terminationStatus) ? output : "The update failed. See \(Self.upgradeLog.path)"
+                self.updating = false
+                self.updateMessage = [0, Monitor.updateRefused].contains(finished.terminationStatus) ? output : "The update failed. See \(Self.updateLog.path)"
                 self.refresh()
             }
         }
-        do { try process.run() } catch { upgrading = false; upgradeMessage = "The update could not start: \(error.localizedDescription)" }
+        do { try process.run() } catch { updating = false; updateMessage = "The update could not start: \(error.localizedDescription)" }
     }
 }
 #endif

@@ -24,14 +24,14 @@ phone keeps working as it does today.
 | Cask updates | A GitHub App installed only on the tap, with write access to contents. No personal token |
 | Infrastructure | OpenTofu in the private repository `herdofmacs/iac`, using the modules in `releasetools/terraform-modules` |
 | Commands | The cask links both `herd` and `herdofmacs` to the same program |
-| App updates | Homebrew does the upgrade. The app only checks and offers it |
+| App updates | Homebrew does the update. The app only checks and offers it |
 | Where it shows | Menu bar only. No Dock icon |
 | Icons | One cartoon apple in the menu bar, three as the app icon. No bite mark, so they do not resemble Apple's logo |
 
 Alternatives considered:
 
 - **Sparkle for updates:** adds a framework to embed and sign, a second signing key
-  and an update feed. Homebrew is already required and already upgrades casks weekly.
+  and an update feed. Homebrew is already required and already updates casks weekly.
 - **Permissions for the update job only:** needs a second copy of `herd` outside the app.
 - **Full Disk Access:** covers App Management too, but also opens Mail, Messages and
   Safari data to every install script the updater runs.
@@ -134,7 +134,7 @@ license.
 Tests use temporary directories and fake runners. They never sign, prompt, open
 System Settings or install jobs. Three checks need a person and a real Mac:
 
-1. App Management stays granted after upgrading from one signed release to the next.
+1. App Management stays granted after updating from one signed release to the next.
 2. macOS shows one HerdOfMacs entry for the app and its jobs.
 3. An agent session started from Telegram does not have the app's permissions.
 

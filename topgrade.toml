@@ -10,7 +10,7 @@
 # system: `softwareupdate --install --all` needs root and may reboot a
 #         machine meant to run 24/7; leave OS updates to macOS automatic
 #         updates.
-# pip3:   only upgrades pip for Apple's /usr/bin/python3.
+# pip3:   only updates pip for Apple's /usr/bin/python3.
 # tailscale: `sudo tailscale update` cannot prompt for a password
 #         without a TTY; let Tailscale update itself instead
 #         (`tailscale set --auto-update`).
@@ -21,7 +21,7 @@ disable = ["system", "pip3", "tailscale"]
 # which otherwise fail when run without a TTY.
 assume_yes = true
 
-# brew cleanup, mise prune and friends after upgrading
+# brew cleanup, mise prune and friends after updating
 cleanup = true
 
 [commands]

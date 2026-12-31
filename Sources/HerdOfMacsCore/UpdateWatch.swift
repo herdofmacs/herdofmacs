@@ -8,7 +8,7 @@ extension Updater {
     /// Without the .app suffix, so macOS never lists or opens the copy as a second HerdOfMacs.
     private var savedApp: URL { paths.data.appendingPathComponent("previous-app") }
 
-    /// Homebrew deletes its own copy of the old version during an upgrade.
+    /// Homebrew deletes its own copy of the old version during an update.
     func saveApp() throws {
         guard let app = paths.app else { return }
         let fm = FileManager.default, copy = paths.data.appendingPathComponent("previous-app.new")

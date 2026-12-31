@@ -16,11 +16,11 @@ shell files only bootstrap builds or forward old entry points.
 - `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`. `Paths.app` is
   set when `herd` runs from it, and `Contents/Resources` replaces the checkout.
 - `Sources/HerdOfMacs` holds only the menu bar item and its window. Measuring, state and
-  upgrades live in the core behind `Monitor`, the only type the app uses. It is shared
+  updates live in the core behind `Monitor`, the only type the app uses. It is shared
   through `package` access.
 - `make test` runs XCTest with temporary directories, fake process runners,
   and intercepted HTTP. Never use real Telegram credentials, install jobs,
-  upgrade tools or start real agent sessions in tests.
+  update tools or start real agent sessions in tests.
 - Linux can compile and exercise the portable core. The macOS CI job also
   compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
 - `make linux VERSION=x.y.z` packs `herd` for Linux, where it runs sessions and the SSH commands only.
@@ -109,6 +109,8 @@ shell files only bootstrap builds or forward old entry points.
 - Child jobs run noninteractively with a timeout and isolated process group;
   timeout/cancellation must terminate descendants. Interactive installer sudo
   keeps the foreground terminal group. launchd operations use sudo -n.
+- Say "update", never "upgrade", in messages, docs and names. "Upgrade" stays only in other tools' commands
+  and output, such as `brew upgrade`, and in the `upgraded` column, which the previous version still reads.
 - `herd run update` uses topgrade. Do not reimplement package managers.
   Keep system, pip3 and tailscale (sudo without a TTY) disabled in
   topgrade.toml, and assume_yes on so manual runs pass --yes like the
@@ -134,7 +136,7 @@ shell files only bootstrap builds or forward old entry points.
   the new version in the pull request that prepares a release, before tagging. `release.yml`
   fails when it differs from the tag.
 - Sign `herd` with the app's identifier, `com.herdofmacs.app`. Never list the launchd
-  jobs under the cask's `uninstall`: Homebrew runs it on upgrades, which would stop
+  jobs under the cask's `uninstall`: Homebrew runs it on updates, which would stop
   the update job midway.
 - launchd labels are com.herdofmacs.<job>. Plist ProgramArguments
   invoke `herd` directly. Preserve schedules, log paths and bot KeepAlive.

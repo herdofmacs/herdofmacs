@@ -138,7 +138,7 @@ final class UpdateWatchTests: TemporaryTest {
     }
     func testUpdateAndRestartSendsTheFailureAndThePanelShowsIt() async throws {
         botStays = false
-        do { _ = try await updater().upgradeApp(); XCTFail("The bad version was accepted") }
+        do { _ = try await updater().updateApp(); XCTFail("The bad version was accepted") }
         catch { XCTAssertTrue("\(error)".contains("Went back to 1.0.0"), "\(error)") }
         XCTAssertEqual(messenger.messages.count, 2)
         XCTAssertTrue(messenger.messages[0].contains("Updating HerdOfMacs from 1.0.0 to 1.1.0"))
@@ -157,20 +157,20 @@ final class UpdateWatchTests: TemporaryTest {
         for (settings, expected) in [("telegram: {role: notifier}", ["⬆️ Updating HerdOfMacs from 1.0.0 to 1.1.0", "🟢 HerdOfMacs 1.1.0 is running"]), ("{}", ["⬆️ Updating HerdOfMacs from 1.0.0 to 1.1.0"])] {
             messenger.messages = []
             try setVersion("1.0.0")
-            _ = try await updater(settings).upgradeApp()
+            _ = try await updater(settings).updateApp()
             XCTAssertEqual(messenger.messages.map { $0.components(separatedBy: " · ")[0] }, expected)
         }
         // An announcement that does not arrive must not stop the update.
         messenger.fail = true
         try setVersion("1.0.0")
-        _ = try await updater("telegram: {role: notifier}").upgradeApp()
+        _ = try await updater("telegram: {role: notifier}").updateApp()
         XCTAssertEqual(paths.installedAppVersion, "1.1.0")
     }
     /// The new version's installer needs the secrets, so Homebrew must not replace the app before they are readable.
     func testUpdateAndRestartChangesNothingWhileTheVaultIsLocked() async throws {
         var locked = try updater()
         locked.telegramProblem = { "GPG key is locked or missing · unlock: herd unlock credentials" }
-        do { _ = try await locked.upgradeApp(); XCTFail("It updated with a locked vault") }
+        do { _ = try await locked.updateApp(); XCTFail("It updated with a locked vault") }
         catch { XCTAssertTrue(error is Updater.Refusal && "\(error)".contains("herd unlock credentials"), "\(error)") }
         XCTAssertEqual(runner.calls.map(\.executable), [])
         XCTAssertEqual(paths.installedAppVersion, "1.0.0")

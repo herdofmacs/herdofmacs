@@ -13,7 +13,7 @@
         <string>update</string>
     </array>
 
-    <!-- /upgrade in Telegram starts it on demand via launchctl kickstart -->
+    <!-- /run_update in Telegram starts it on demand via launchctl kickstart -->
     <key>StartCalendarInterval</key>
     <dict>
         <key>Weekday</key>

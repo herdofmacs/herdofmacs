@@ -202,7 +202,7 @@ public enum Application {
                 : (try? Telegram.notifier(paths, settings: settings)) ?? ConsoleMessenger(tag: "Telegram is unavailable")
             do {
                 print(try await Updater(paths: paths, settings: settings, runner: runner, messenger: messenger, desktopApps: DesktopApp.running,
-                                        telegramWorks: telegramWorks, telegramProblem: telegramProblem).upgradeApp())
+                                        telegramWorks: telegramWorks, telegramProblem: telegramProblem).updateApp())
             } catch let refusal as Updater.Refusal { log("\(refusal)"); return Monitor.updateRefused }
             return 0
         }

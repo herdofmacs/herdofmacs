@@ -12,7 +12,7 @@ through a Telegram bot. Its original implementation comprised about 2,450 lines
 of Bash plus a small Swift IOKit temperature reader. Most shell code handled
 configuration, parsing, state, SQL, HTTP, and coordination between processes.
 These responsibilities benefit from typed models and tests that do not require
-live hardware, credentials, or package upgrades.
+live hardware, credentials, or package updates.
 
 Swift Package Manager builds one executable, `herd`. The CLI runs the health
 checks, temperature watcher, bot, updater, agent sessions and installer. Shell
@@ -78,7 +78,7 @@ The health check, temperature watcher, compactor and updater run once per launch
 The bot is a long-running polling process. launchd owns scheduling and bot
 restarts; no additional scheduler, service, web server or resident Swift daemon
 is introduced. The bot starts updates through a separate launchd job so a bot
-restart cannot terminate an upgrade in progress.
+restart cannot terminate an update in progress.
 
 ## CLI and compatibility entry points
 
@@ -194,7 +194,7 @@ configuration is not overwritten by installation.
 and print results but do not push to ntfy or advance their heartbeat timestamp. Temperature
 watching still advances its monitoring/alert state; messages are printed instead
 of delivered. The updater still creates records/logs and prints its notification.
-With `--dry-run`, topgrade simulates upgrades and `herd` records the result locally.
+With `--dry-run`, topgrade simulates updates and `herd` records the result locally.
 
 ### Credential handling
 
@@ -499,8 +499,8 @@ Topgrade receives the configured TOML, `--no-tmux`, `--no-ask-retry`,
 a nonempty tool list exists. Stdin is closed, and `TOPGRADE_SKIP_BRKC_NOTIFY=true`
 skips topgrade's prompt on the first run of a major release. The TOML disables `system`, `pip3`
 and `tailscale`, and enables cleanup and Homebrew autoremove. Homebrew builds
-topgrade without its self-update feature and upgrades it as a formula. macOS
-operating-system upgrades remain outside this updater.
+topgrade without its self-update feature and updates it as a formula. macOS
+operating-system updates remain outside this updater.
 
 ANSI escapes and carriage-return progress output are normalized for reports.
 The final topgrade summary determines OK/FAILED step counts; version-change lines
@@ -563,7 +563,7 @@ run FAILED.
 
 A topgrade `--dry-run` does not restart jobs or self-update; it still executes
 configured version checks and records a run/log. `--no-notify` is separate.
-Results include duration, step outcome, upgrades, restart results, and self-update
+Results include duration, step outcome, updates, restart results, and self-update
 information. Non-OK completed runs attach the full log. The newest 20 update logs
 are retained after successful reporting. `/read_update_log` only reads paths resolved
 under this installation's update-log directory; it does not read arbitrary
@@ -725,7 +725,7 @@ command parsing, unauthorized messages, durable offsets, Unicode chunking,
 intercepted HTTP, project confinement, agent defaults/trust prompts, plist
 rendering, dry-run effects and installer reruns. Tests use isolated temporary
 state, injected process runners or intercepted requests; they do not contact
-Telegram, start real agent sessions, upgrade tools or change the host's services.
+Telegram, start real agent sessions, update tools or change the host's services.
 
 ## Compatibility differences, limitations, and rollout
 
@@ -750,7 +750,7 @@ above, with these explicit behavior changes:
 Swift does not remove the temperature reader's private IOHID API dependency or
 macOS tool-output/version dependencies. Linux tests and macOS compilation do
 not establish correct sensor readings, service installation, sudo behavior,
-real package upgrades or live agent/Telegram operation. No hardware or live
+real package updates or live agent/Telegram operation. No hardware or live
 service result is claimed from the local portable suite.
 
 Before rollout on the always-on Mac:
@@ -773,4 +773,4 @@ Rollback requires stopping the new jobs and reinstalling a known-good previous
 revision; retain the config/data backup and inspect any local file formats before
 restoring. The app goes back by itself after a failed self-update; a checkout does
 not. No autonomous login/trust acceptance, background
-macOS OS upgrades, or new web-access surface is introduced.
+macOS OS updates, or new web-access surface is introduced.
