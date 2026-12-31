@@ -21,14 +21,18 @@ final class PasswordPromptTests: XCTestCase {
             defer { wait(for: [answered], timeout: 3) }
             DispatchQueue.global().async {
                 defer { answered.fulfill() }
-                var ready = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
-                let readyCount = poll(&ready, 1, 2000)
-                XCTAssertEqual(readyCount, 1)
-                guard readyCount == 1 else { return }
-                var prompt = [UInt8](repeating: 0, count: 256)
-                let count = read(master, &prompt, prompt.count)
-                XCTAssertGreaterThan(count, 0)
-                XCTAssertTrue(String(decoding: prompt.prefix(max(0, count)), as: UTF8.self).contains("Enter to skip"))
+                // The terminal passes the prompt on in pieces, so one read can return only its start.
+                var prompt = Data()
+                while !String(decoding: prompt, as: UTF8.self).contains("Enter to skip") {
+                    var ready = pollfd(fd: master, events: Int16(POLLIN), revents: 0), piece = [UInt8](repeating: 0, count: 256)
+                    let readyCount = poll(&ready, 1, 2000)
+                    XCTAssertEqual(readyCount, 1)
+                    guard readyCount == 1 else { return }
+                    let count = read(master, &piece, piece.count)
+                    XCTAssertGreaterThan(count, 0)
+                    guard count > 0 else { return }
+                    prompt.append(contentsOf: piece.prefix(count))
+                }
                 var flags = termios()
                 XCTAssertEqual(tcgetattr(terminal, &flags), 0)
                 XCTAssertEqual(flags.c_lflag & tcflag_t(ECHO | ECHONL), 0)
