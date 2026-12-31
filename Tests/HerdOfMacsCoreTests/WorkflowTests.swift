@@ -625,7 +625,9 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertTrue(help.contains(name.replacingOccurrences(of: "_", with: "-")), command.name)
         }
         let reply = BotReply(text: "Pick", buttons: [[.init(text: "x", data: "/new_session_claude Owner/my_repo")]])
-        XCTAssertEqual(reply.plain, "Pick\n  herd command new_session_claude Owner/my_repo")
+        XCTAssertEqual(reply.plain, "Pick\n  herd command new_session_claude Owner/my_repo  # x")
+        let named = BotReply(text: "Remove which Mac?", buttons: [[.init(text: "laptop", data: "/remove_machine nABC123CNTRL")], [.init(text: "Claude: fix", data: "/kill_session claude/fix")]])
+        XCTAssertEqual(named.plain, "Remove which Mac?\n  herd remove-machine nABC123CNTRL  # laptop\n  herd kill-session claude/fix")
     }
     func testFolderPickerPaginates() async throws {
         try trust("claude", try (0..<10).map { try project("Owner/Repo\($0)") })

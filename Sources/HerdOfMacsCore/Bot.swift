@@ -60,7 +60,10 @@ struct BotReply: Equatable {
         ([text] + buttons.flatMap { $0 }.map { button in
             var words = button.data.dropFirst().components(separatedBy: " ")
             words[0] = words[0].hasPrefix("new_session_") ? "command " + words[0] : words[0].replacingOccurrences(of: "_", with: "-")
-            return "  herd " + words.joined(separator: " ")
+            let line = "  herd " + words.joined(separator: " ")
+            // A command that holds only an ID, such as a Mac's, does not say what it is for.
+            let named = button.text.split(separator: " ").last.map { line.lowercased().contains($0.lowercased()) } ?? true
+            return named ? line : line + "  # " + button.text
         }).joined(separator: "\n")
     }
 }

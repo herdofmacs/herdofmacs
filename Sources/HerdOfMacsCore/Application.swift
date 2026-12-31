@@ -28,7 +28,7 @@ public enum Application {
         ("kill-session", "[name]", "End an agent session"),
         ("list-directories", "", "List the trusted folders Telegram can start\na session in"),
         ("list-machines", "", "On the gateway: list your Macs and when each\nwas last connected"),
-        ("remove-machine", "[id]", "On the gateway: remove a Mac from the chat"),
+        ("remove-machine", "[host]", "On the gateway: remove a Mac from the chat,\nby its Tailscale name"),
         ("outdated", "", "List available updates without installing them"),
         ("update-log", "", "Show progress or result of the last update"),
         ("command", "<name> [arguments]", "Run a command as Telegram does\n(e.g. command update)"),
