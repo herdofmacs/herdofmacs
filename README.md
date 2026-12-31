@@ -674,6 +674,9 @@ marketplaces and update installed plugins. It also enables `custom_commands`
 to run `codex plugin marketplace upgrade`, which requires Codex on `PATH`.
 The same step upgrades [worktrees](https://github.com/MihaiBojin/worktrees) and
 its zsh plugin if the plugin is cloned at `~/.local/share/worktrees/main`.
+It also clears the macOS download mark (`com.apple.quarantine`) from the `codex` and
+`dotsecenv` casks. Without that, macOS asks before each new version's programs first run, and
+an unattended Codex session waits for an answer. Other casks keep the mark.
 Update runs warn in their logs and notifications when a nonempty `update.tools`
 list excludes either step. Run `herd repair config` to enable the missing
 steps. `herd install` performs the same repair. An absent or empty tools
