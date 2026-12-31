@@ -15,7 +15,7 @@ final class UpdateTests: TemporaryTest {
         try data.write(to: contents.appendingPathComponent("Info.plist"), options: .atomic)
     }
 
-    func testUpgradedDesktopReopensOnlyAfterExit() async throws {
+    func testUpdatedDesktopReopensOnlyAfterExit() async throws {
         try writeVersion("1")
         var events: [String] = []
         var polls = 0
@@ -43,7 +43,7 @@ final class UpdateTests: TemporaryTest {
         XCTAssertTrue(events.isEmpty, "Unchanged version")
     }
 
-    func testDryRunAndFailedUpgradeLeaveDesktopAlone() async throws {
+    func testDryRunAndFailedUpdateLeaveDesktopAlone() async throws {
         try writeVersion("1")
         let app = DesktopApp(name: "Codex", identifier: "test.app", url: directory, exited: { false },
                              quit: { XCTFail("Unexpected quit"); return false }, reopen: { XCTFail("Unexpected launch") })
@@ -93,7 +93,7 @@ final class UpdateTests: TemporaryTest {
         let summary = UpdateSummary("\u{1b}[31mtool 1 -> 2\u{1b}[0m\n―― 12:00:00 - Summary ――\nHomebrew: OK\nRust: FAILED\n")
         XCTAssertEqual(summary.ok, 1)
         XCTAssertEqual(summary.failed, ["Rust"])
-        XCTAssertEqual(summary.upgraded, ["tool 1 -> 2"])
+        XCTAssertEqual(summary.updated, ["tool 1 -> 2"])
         XCTAssertEqual(summary.status(ProcessResult(status: 0, output: "")), "FAILED")
         XCTAssertEqual(summary.status(ProcessResult(status: 124, output: "", timedOut: true)), "TIMEOUT")
         XCTAssertEqual(UpdateSummary("crash").status(ProcessResult(status: 1, output: "")), "ERROR")
@@ -136,9 +136,9 @@ final class UpdateTests: TemporaryTest {
         Brew (ARM): OK
         Brew Cask (ARM): OK
         """
-    func testSummaryReadsUpgradesAndErrorsFromEachTool() {
+    func testSummaryReadsUpdatesAndErrorsFromEachTool() {
         let summary = UpdateSummary(realRun)
-        XCTAssertEqual(summary.upgraded, ["node 26.13.1 -> 26.14.0", "Rust 1.100.1 -> 1.101.0", "Claude Code 2.1.356 -> 2.1.358", "tasks 0.4.0 -> 0.7.1",
+        XCTAssertEqual(summary.updated, ["node 26.13.1 -> 26.14.0", "Rust 1.100.1 -> 1.101.0", "Claude Code 2.1.356 -> 2.1.358", "tasks 0.4.0 -> 0.7.1",
                                           "libksba 1.9.2 -> 1.9.3", "fontconfig 2.18.4 -> 2.19.0", "dotsecenv 0.15.1 -> 0.15.2"])
         XCTAssertEqual(summary.errors, ["mise: Failed to install aqua:pnpm/pnpm@12: verification failed"])
         // Without one error block for each failed step, only the names are certain.

@@ -51,7 +51,7 @@ struct Command {
         Command("repair", "config", text: "Back up the settings and enable missing marketplace steps. Creates the settings file if there is none"),
         Command("unlock", "credentials", text: "Unlock the GPG key that reads the Telegram secrets. Reads the same vault and keyring as the background jobs, from any folder, and lets GPG ask for the passphrase"),
         Command("run", "update", [dryRun, noNotify, Option(name: "--app")],
-                text: "Run topgrade, track results and restart jobs. With --app alone, upgrade only HerdOfMacs.app with Homebrew and restart it"),
+                text: "Run topgrade, track results and restart jobs. With --app alone, update only HerdOfMacs.app with Homebrew and restart it"),
         Command("run", "healthcheck", [noNotify], text: "Collect metrics, store a check, send alerts"),
         Command("run", "tempwatch", [noNotify], text: "Sample temperatures and advance alert state"),
         Command("run", "compact", text: "Summarize whole days older than a week"),

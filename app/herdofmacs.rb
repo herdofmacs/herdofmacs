@@ -21,7 +21,7 @@ cask "herdofmacs" do
   fish_completion "#{appdir}/HerdOfMacs.app/Contents/Resources/completions/herd.fish", target: "herdofmacs.fish"
 
   # The launchd jobs are listed only here: `uninstall launchctl:` also runs on every
-  # upgrade, and would stop the update job that is running the upgrade.
+  # `brew upgrade`, and would stop the update job that is running it.
   zap launchctl: [
         "com.herdofmacs.bot",
         "com.herdofmacs.compact",

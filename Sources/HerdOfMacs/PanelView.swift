@@ -20,7 +20,7 @@ struct PanelView: View {
                 }
             }
             if let command = dashboard.command { CommandRow(command: command) }
-            if dashboard.newVersion != nil || dashboard.updateFailure != nil || model.upgrading || model.upgradeMessage != nil { updateRow }
+            if dashboard.newVersion != nil || dashboard.updateFailure != nil || model.updating || model.updateMessage != nil { updateRow }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], spacing: 14) {
                 MetricChart(name: "CPU", metric: .cpu, unit: "%", top: 100, model: model)
                 MetricChart(name: "Memory", metric: .memory, unit: "%", top: 100, model: model)
@@ -46,15 +46,15 @@ struct PanelView: View {
 
     private var updateRow: some View {
         HStack {
-            Text(model.upgrading ? "Updating. This can wait for a running update."
-                : model.dashboard.updateBlock ?? model.dashboard.updateFailure ?? model.upgradeMessage ?? "Version \(model.dashboard.newVersion ?? "") is ready")
+            Text(model.updating ? "Updating. This can wait for a running update."
+                : model.dashboard.updateBlock ?? model.dashboard.updateFailure ?? model.updateMessage ?? "Version \(model.dashboard.newVersion ?? "") is ready")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer()
-            if model.upgrading { ProgressView().controlSize(.small) }
+            if model.updating { ProgressView().controlSize(.small) }
             else if model.dashboard.newVersion != nil {
-                Button("Update and restart") { model.upgrade() }.buttonStyle(.borderedProminent).disabled(model.dashboard.updateBlock != nil)
+                Button("Update and restart") { model.update() }.buttonStyle(.borderedProminent).disabled(model.dashboard.updateBlock != nil)
             }
         }
         .padding(8)

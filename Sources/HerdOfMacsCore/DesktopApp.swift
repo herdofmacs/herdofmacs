@@ -35,7 +35,7 @@ struct DesktopApp {
     }
 
     func version() -> String? {
-        // Bundle caches its Info.plist across an in-place upgrade.
+        // Bundle caches its Info.plist across an in-place update.
         guard let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               info["CFBundleIdentifier"] as? String == identifier,

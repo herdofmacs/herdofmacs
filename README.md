@@ -143,7 +143,7 @@ legacy plaintext credential files are left untouched and are no longer read.
 item. The [Quickstart](#quickstart) installs it with Homebrew.
 
 The launchd jobs run the program inside the app, and `herd install` removes its own
-`~/.local/bin` links once Homebrew provides the command. When the weekly update upgrades
+`~/.local/bin` links once Homebrew provides the command. When the weekly update replaces
 the app, it reinstalls the jobs so they run the new version, then checks that version.
 `update.self_update` applies only to a checkout.
 
@@ -213,7 +213,7 @@ and the Telegram bot. Quit stops only this display: the background jobs keep run
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
 Mode, and stores the mean and peak of each minute for 7 days. It asks GitHub for the
 latest release every hour and each time you open the window. "Update and restart" runs `herd update --app`, which waits for a
-running update, then upgrades with Homebrew. It first reads the Telegram secrets, because the new
+running update, then installs the new version with Homebrew. It first reads the Telegram secrets, because the new
 version cannot be set up without them. If it cannot read them, it changes nothing and says why. The
 button is off while the window shows that problem.
 
@@ -391,7 +391,7 @@ existing database work too. Linux builds require SQLite development headers
 (`libsqlite3-dev` on Debian/Ubuntu). CI runs `make ci` on Linux and macOS,
 and separately compiles the Apple Silicon sensor implementation. It does
 not install launchd jobs, invoke sudo for monitoring, send messages, or
-run real package upgrades. Sensor behavior needs a real Apple Silicon Mac.
+run real package updates. Sensor behavior needs a real Apple Silicon Mac.
 
 See [design 001](docs/design/001-swift-cli.md) for the complete implemented
 architecture, commands, monitoring rules, persistence and operations. The
@@ -679,7 +679,7 @@ always disables `system` (OS updates are left to macOS), `pip3` and
 The example enables `claude_code_plugins` to refresh Claude Code
 marketplaces and update installed plugins. It also enables `custom_commands`
 to run `codex plugin marketplace upgrade`, which requires Codex on `PATH`.
-The same step upgrades [worktrees](https://github.com/MihaiBojin/worktrees) and
+The same step updates [worktrees](https://github.com/MihaiBojin/worktrees) and
 its zsh plugin if the plugin is cloned at `~/.local/share/worktrees/main`.
 Update runs warn in their logs and notifications when a nonempty `update.tools`
 list excludes either step. Run `herd repair config` to enable the missing
@@ -689,7 +689,7 @@ configuration unchanged. Marketplace steps appear in the update summary and
 respect `--dry-run`.
 
 `update.restart` restarts jobs after an update when the output of their
-`check` command changed, e.g. a daemon after its binary was upgraded. A
+`check` command changed, e.g. a daemon after its binary was updated. A
 `label` is restarted with `launchctl kickstart -k`; a `command` runs
 instead, for jobs kickstart can't restart (like a launcher that only
 supervises a tmux session):
@@ -706,7 +706,7 @@ update:
 With `update.self_update: true`, each run also fast-forwards this checkout
 (clean, on the default branch only) and reinstalls when new commits arrive.
 
-After a successful upgrade, the updater checks Claude, ChatGPT (Codex) and HerdOfMacs
+After a successful update, the updater checks Claude, ChatGPT (Codex) and HerdOfMacs
 if they were running when topgrade started. When the installed version or
 build changes, the updater requests a normal quit and waits up to 15 seconds
 for the original process to exit. It reopens the same app in the background,
@@ -1108,7 +1108,7 @@ At 03:15 local time, `herd run compact` summarizes complete days older than
 seven days. Each transaction writes that day's statistics to `health_daily`
 and deletes its raw `health_checks` rows. Each numeric sensor has a count,
 mean and percentiles. Text values have counts.
-Temperature spikes and upgrade logs have separate histories.
+Temperature spikes and update logs have separate histories.
 
 ### Claude and Codex sessions
 

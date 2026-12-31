@@ -23,7 +23,7 @@ A small C adapter handles POSIX process groups and timeout cleanup.
 | Bot command/session management | Swift validation and routing | Keep exact command matching, path confinement, defaults and session limits |
 | Updates | Swift orchestration, log parsing, persistence and restarts | Keep topgrade's package-manager knowledge while testing our own policy |
 | Installation | Swift filesystem operations and plist serialization | Preserve existing paths, migrations, schedules and dry runs |
-| Package upgrades | topgrade and configured package managers | Reimplementing Homebrew/mise/rustup adds maintenance without product value |
+| Package updates | topgrade and configured package managers | Reimplementing Homebrew/mise/rustup adds maintenance without product value |
 | macOS service/privilege management | launchctl, sudo and pmset | These are the supported system administration boundaries |
 | Power, CPU, memory and disk collection | powermetrics, top, sysctl, vm_stat, diskutil, optional smartctl | Retain known measurement semantics; use diskutil's structured plist output |
 | Agent sessions | tmux and the Claude/Codex CLIs | Preserve each agent's supported remote-control and permission behavior |
@@ -94,7 +94,7 @@ launchd or sensor readings. Before using the new jobs on the always-on Mac:
 1. Run `make ci` and `make temps` on the Mac; confirm plausible nonzero die
    temperatures and compare health readings with the system tools.
 2. Back up `~/.config/herdofmacs` and `~/.local/share/herdofmacs` as usual before
-   a monitoring upgrade. Store Telegram values in dotsecenv, configure unattended
+   a monitoring update. Store Telegram values in dotsecenv, configure unattended
    GPG access, and run `make credentials-check`; remove obsolete plaintext copies
    after verification. See [Telegram setup](../README.md#setup).
 3. Review `make install-dry-run`, then run `make install` interactively.
@@ -106,6 +106,6 @@ launchd or sensor readings. Before using the new jobs on the always-on Mac:
    isolated tmux server; then validate authorized Telegram delivery and
    normal scheduling. Do not infer successful alerts from a running PID.
 
-Live Telegram, actual package upgrades, privilege changes and agent sessions
+Live Telegram, actual package updates, privilege changes and agent sessions
 are deliberately absent from CI. No new daemon, web service or credentials
 are required to build and test the package.
