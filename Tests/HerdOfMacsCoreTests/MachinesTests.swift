@@ -45,7 +45,7 @@ final class MachinesTests: TemporaryTest {
         let store = try machines(), now = Date().timeIntervalSince1970
         try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", topic: 7)
         let bot = FakeBot(); var local: [String] = []
-        let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset"), route: { try store.route($0, topic: $1, update: $2, received: $3) }) { command, _ in
+        let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset"), route: { try store.route($0, topic: $1, own: nil, name: "mini", update: $2, received: $3) }) { command, _ in
             local.append(command.name); return BotReply(text: "local")
         }
         // Not allowed yet: a topic alone gives no access.
@@ -58,17 +58,71 @@ final class MachinesTests: TemporaryTest {
          {"update_id":4,"message":{"chat":{"id":42},"message_thread_id":8,"text":"/update"}},
          {"update_id":5,"message":{"chat":{"id":42},"text":"/cpu"}}]
         """))
-        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/status", "/kill_session claude/x"])
+        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/status", "/kill_session claude/x", "/cpu"])
         XCTAssertEqual(local, ["cpu"])
         XCTAssertEqual(bot.messages.filter { $0.contains("No Mac uses this topic") }.count, 2)
+    }
+    func testMainChatIsForAllMacs() throws {
+        let store = try machines(), now = Date(timeIntervalSince1970: 10_000)
+        var update: Int64 = 0
+        func route(_ text: String, topic: Int64? = nil) throws -> Routing {
+            update += 1
+            return try store.route(text, topic: topic, own: 5, name: "mini", update: update, received: now, now: now)
+        }
+        func waiting(_ id: String) throws -> [Machines.Command] { try store.waiting(for: id, after: 0, now: 10_000) }
+        XCTAssertEqual(try route("/update").text, "/update", "a gateway without clients works alone")
+        for (id, seen) in [("a", 9990.0), ("b", 9990.0), ("c", 5000.0), ("d", 9990.0)] {
+            try store.contact(id, name: "mac-\(id)", now: seen)
+            if id != "d" { try store.set(id, state: .allowed) }
+        }
+        // Read commands go to every connected Mac.
+        let status = try route("/Status")
+        XCTAssertEqual(status.text, "/Status"); XCTAssertEqual(status.place, .mainChat("mini"))
+        XCTAssertEqual(status.reply?.text.contains("mac-c is offline"), true); XCTAssertEqual(status.reply?.text.contains("mac-a"), false)
+        for id in ["a", "b"] { XCTAssertEqual(try waiting(id).map(\.text), ["/Status"]); XCTAssertEqual(try waiting(id).map(\.mainChat), [true]) }
+        for id in ["c", "d"] { XCTAssertEqual(try waiting(id), []) }
+        _ = try store.route("/Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
+        XCTAssertEqual(try waiting("b").count, 1, "a repeated update is not queued twice")
+        for name in ["detail", "history 3", "cpu", "load", "memory", "swap", "thermal", "outdated", "update_log", "list_directories"] {
+            XCTAssertEqual(try route("/" + name).place, .mainChat("mini"), name)
+        }
+        for name in ["list_machines", "remove_machine", "help", "allow_machine a", "nonsense"] {
+            let once = try route("/" + name)
+            XCTAssertEqual(once.text, "/" + name); XCTAssertEqual(once.place, .here); XCTAssertNil(once.reply)
+        }
+        // Commands for one Mac ask which one.
+        let queued = try waiting("a").count
+        for name in ["update", "list_sessions", "list-sessions", "kill_session", "new_session_claude", "new_session_codex o/r"] {
+            let picker = try route("/" + name)
+            XCTAssertNil(picker.text)
+            XCTAssertEqual(picker.reply?.buttons, [[.init(text: "mini", data: "/on here /\(name)")], [.init(text: "mac-a", data: "/on a /\(name)")],
+                                                   [.init(text: "mac-b", data: "/on b /\(name)")], [.init(text: "💤 mac-c", data: "/on c /\(name)")]])
+        }
+        XCTAssertEqual(try waiting("a").count, queued)
+        let long = try route("/new_session_claude owner/" + String(repeating: "x", count: 60))
+        XCTAssertEqual(long.reply?.buttons, []); XCTAssertEqual(long.reply?.text.contains("topic"), true)
+        let here = try route("/on here /new_session_codex o/r")
+        XCTAssertEqual(here.text, "/new_session_codex o/r"); XCTAssertEqual(here.place, .ownTopic)
+        XCTAssertNil(try route("/on a /new_session_codex o/r").text)
+        XCTAssertEqual(try waiting("a").last?.text, "/new_session_codex o/r"); XCTAssertEqual(try waiting("a").last?.mainChat, false)
+        XCTAssertEqual(try route("/on c /update").reply?.text.contains("mac-c is offline"), true)
+        for bad in ["/on d /update", "/on a", "/on a update"] { XCTAssertThrowsError(try route(bad), bad) }
+        // The gateway's own topic.
+        let own = try route("/update", topic: 5)
+        XCTAssertEqual(own.text, "/update"); XCTAssertEqual(own.place, .here)
+    }
+    func testEveryCommandHasAPlaceInTheMainChat() {
+        let names = Set(BotCommand.all.map(\.name))
+        XCTAssertTrue(Machines.targeted.isSubset(of: names))
+        XCTAssertEqual(Machines.everywhere, names.subtracting(Machines.targeted).subtracting(["list_machines", "remove_machine", "help"]))
     }
     func testCommandsForAnOfflineMacWaitOneHourAndRepeatsAreIgnored() throws {
         let store = try machines()
         try store.contact("a", name: "laptop", now: 1000); try store.set("a", topic: 7); try store.set("a", state: .allowed)
         let sent = Date(timeIntervalSince1970: 2000)
-        let reply = try store.route("/update", topic: 7, update: 5, received: sent, now: sent)
+        let reply = try store.route("/update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent).reply
         XCTAssertTrue(try XCTUnwrap(reply).text.hasPrefix("laptop is offline"))
-        _ = try store.route("/update", topic: 7, update: 5, received: sent, now: sent)
+        _ = try store.route("/update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent)
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2000 + hour).count, 1)
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2001 + hour), [])
         XCTAssertEqual(try store.expired(2001 + hour).map(\.text), ["/update"])
@@ -324,6 +378,50 @@ final class LinkTests: TemporaryTest {
         lock.lock(); let count = reports.count; lock.unlock()
         try await Task.sleep(nanoseconds: 2_000_000_000)
         lock.lock(); XCTAssertEqual(reports.count, count); lock.unlock()
+    }
+    func testRepliesGoWhereTheCommandWasSent() async throws {
+        let store = Machines(try Database(directory.appendingPathComponent("main/herd.db"))), now = Date().timeIntervalSince1970
+        try store.contact("a", name: "laptop", now: now); try store.set("a", state: .allowed)
+        let loop = try BotLoop(transport: telegram(), offsetFile: directory.appendingPathComponent("offset"),
+                               route: { try store.route($0, topic: $1, own: 5, name: "mini", update: $2, received: $3) },
+                               home: { $0.inTopic(5) }) { command, _ in BotReply(text: "ran \(command.name)") }
+        try await loop.process(JSONDecoder().decode([BotUpdate].self, from: Data("""
+        [{"update_id":1,"message":{"chat":{"id":42},"text":"/swap"}},
+         {"update_id":2,"callback_query":{"id":"a","data":"/on here /update","message":{"chat":{"id":42}}}},
+         {"update_id":3,"message":{"chat":{"id":42},"message_thread_id":5,"text":"/cpu"}}]
+        """.utf8)))
+        let messages = sent.filter { $0.0 == "sendMessage" }.map { ($0.1["text"] as? String ?? "", $0.1["message_thread_id"] as? Int) }
+        XCTAssertEqual(messages.map(\.0), ["<b>mini</b>: ran swap", "ran update", "Sent to mini. The answer appears in its topic.", "ran cpu"].map { $0.replacingOccurrences(of: "Sent to mini", with: "Sent to <b>mini</b>") })
+        XCTAssertEqual(messages.map(\.1), [nil, 5, nil, 5])
+    }
+    func testClientAnswersInTheMainChatWhenAskedThere() async throws {
+        let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
+        try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
+        _ = try store.route("/swap", topic: nil, own: nil, name: "mini", update: 1, received: Date())
+        let client = client(port); tasks.append(Task { await client.run() })
+        let sender = telegram(); TopicFile(paths).attach(to: sender, machine: "laptop")
+        let loop = try BotLoop(transport: LinkedTransport(telegram: sender, client: client), offsetFile: directory.appendingPathComponent("link_offset")) { _, _ in BotReply(text: "1 GiB") }
+        try await loop.poll()
+        XCTAssertEqual(TopicFile(paths).current, 101)
+        XCTAssertEqual(texts().last, "<b>laptop</b>: 1 GiB")
+        XCTAssertNil(sent.last { $0.0 == "sendMessage" }?.1["message_thread_id"])
+    }
+    func testGatewayGetsItsOwnTopicOnceAMacHasJoined() async throws {
+        let server = try server(UInt16.random(in: 20000...40000)), topic = TopicFile(paths)
+        try server.machines.contact("a", name: "laptop", now: 1)
+        try await server.createOwnTopic("mini", topic)
+        XCTAssertNil(topic.current)
+        try server.machines.set("a", state: .allowed)
+        try await server.createOwnTopic("mini", topic); try await server.createOwnTopic("mini", topic)
+        XCTAssertEqual(topic.current, 101)
+        XCTAssertEqual(texts().count, 1); XCTAssertTrue(texts()[0].contains("<b>mini</b> is the gateway"))
+        // A job on the gateway found that the topic was deleted.
+        missingTopic = 101
+        let job = telegram(); topic.attach(to: job)
+        try await job.send("alert")
+        XCTAssertEqual(texts().last, "alert")
+        try await server.createOwnTopic("mini", topic)
+        XCTAssertEqual(topic.current, 102)
     }
     func testButtonsNeverMoveToTheMainChat() async throws {
         let sender = telegram(); try TopicFile(paths).save(101); TopicFile(paths).attach(to: sender, machine: "laptop")

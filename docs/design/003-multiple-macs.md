@@ -8,7 +8,7 @@
 
 Control every Mac from one Telegram chat, and know which ones are connected.
 
-- The gateway is an always-on Mac. It answers in the main chat. Every other Mac has its own topic.
+- The gateway is an always-on Mac. Every Mac has its own topic. The main chat is for all of them.
 - Adding a Mac takes a few minutes, including the tenth one.
 - Macs that travel, sleep or lose their network are normal, not errors.
 
@@ -61,7 +61,8 @@ dispatcher and the commands stay the same for every source.
 
 ### Topics choose the Mac
 
-- A command in a topic goes to that topic's Mac. A command in the main chat goes to the gateway.
+- A command in a topic goes to that topic's Mac. In the main chat, a command that only reads
+  goes to every connected Mac. A command that changes something, and `/list_sessions`, asks which Mac.
 - A button goes to the Mac that sent it, so button data needs no Mac name.
 - Alerts, replies, "typing" and log files go to the sending Mac's topic.
 - If a topic was deleted, its Mac's messages go to the main chat with the Mac's name in front,

@@ -15,6 +15,8 @@ struct LinkMessage: Codable, Equatable {
     var last: Int64? = nil
     var topic: Int64? = nil, lostTopic: Int64? = nil
     var id: Int64? = nil, received: Double? = nil, text: String? = nil
+    /// The command was sent to all Macs, so the reply goes to the main chat.
+    var mainChat: Bool? = nil
 }
 
 #if os(macOS)
@@ -115,6 +117,8 @@ final class LinkServer {
     private var telegram: Telegram, listener: NWListener?, address: String?
     /// When this Mac last began to listen without a break.
     private var listeningSince = Date(), lastCheck = Date()
+    /// This Mac's own name and topic.
+    var own: (name: String, topic: TopicFile)?
     init(machines: Machines, tailnet: Tailnet, telegram: Telegram) {
         self.machines = machines; self.tailnet = tailnet; self.telegram = telegram
         identify = tailnet.owned
@@ -154,8 +158,20 @@ final class LinkServer {
         if !running { listener?.cancel(); listener = nil }
     }
     private var heardFor: Date { lock.lock(); defer { lock.unlock() }; return listeningSince }
+    /// The main chat is for all Macs, so this one gets a topic too when another one joins.
+    func createOwnTopic(_ name: String, _ topic: TopicFile) async throws {
+        guard topic.current == nil, try machines.all().contains(where: { $0.state == .allowed }) else { return }
+        let id = try await current.createTopic(name)
+        try topic.save(id)
+        try await current.inTopic(id).send(BotReply(naming: name, "✅ \(name) is the gateway. Send its commands here. In the main chat, commands such as /status go to all your Macs."))
+    }
     func run() async {
+        var triedTopic = Date.distantPast
         while !Task.isCancelled && mv_cancelled() == 0 {
+            if let own, Date().timeIntervalSince(triedTopic) >= 60 {
+                do { try await createOwnTopic(own.name, own.topic) }
+                catch { triedTopic = Date(); log("Could not set up the gateway's topic: \(error)") }
+            }
             let status = tailnet.status()
             checked(running: status.state == .running)
             if status.state == .running, let host = status.address, needsListener(host) {
@@ -205,7 +221,7 @@ final class LinkServer {
                 if state != told { told = state; link.send(state) }
                 if state.kind == .welcome {
                     for command in try machines.waiting(for: id, after: sent, now: now) {
-                        link.send(LinkMessage(kind: .command, id: command.id, received: command.received, text: command.text))
+                        link.send(LinkMessage(kind: .command, id: command.id, received: command.received, text: command.text, mainChat: command.mainChat ? true : nil))
                         sent = command.id
                     }
                 }
@@ -265,7 +281,7 @@ final class LinkClient {
         let end = Date().addingTimeInterval(wait)
         while true {
             let updates = locked { pending.map { message in
-                BotUpdate(update_id: message.id!, message: .init(chat: .init(id: chat), text: message.text, date: message.received), callback_query: nil)
+                BotUpdate(update_id: message.id!, message: .init(chat: .init(id: chat), text: message.text, date: message.received, answerAs: message.mainChat == true ? machine : nil), callback_query: nil)
             } }
             if !updates.isEmpty || Date() >= end || mv_cancelled() != 0 { return updates }
             try await Task.sleep(nanoseconds: 100_000_000)
@@ -373,5 +389,6 @@ struct LinkedTransport: BotTransport {
     func send(_ reply: BotReply) async throws { try await telegram.send(reply) }
     func document(_ file: URL, caption: String) async throws { try await telegram.document(file, caption: caption) }
     func answer(callback id: String) async throws { try await telegram.answer(callback: id) }
+    func inMainChat(naming machine: String) -> BotTransport { telegram.inMainChat(naming: machine) }
 }
 #endif

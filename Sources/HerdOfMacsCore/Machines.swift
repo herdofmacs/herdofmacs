@@ -1,6 +1,6 @@
 import Foundation
 
-/// The topic that the gateway gave this Mac. Every job reads it.
+/// This Mac's topic, which the gateway creates. Every job reads it.
 struct TopicFile {
     let url: URL
     init(_ paths: Paths) { url = paths.data.appendingPathComponent("telegram_topic") }
@@ -8,11 +8,22 @@ struct TopicFile {
     var current: Int64? { words.count == 1 ? Int64(words[0]) : nil }
     var lost: Int64? { words.first == "lost" ? words.last.flatMap { Int64($0) } : nil }
     func save(_ topic: Int64) throws { try atomicWrite("\(topic)\n", to: url) }
-    func attach(to telegram: Telegram, machine: String) {
+    func lose(_ topic: Int64) { try? atomicWrite("lost \(topic)\n", to: url) }
+    /// The gateway owns the main chat, so it needs no name there.
+    func attach(to telegram: Telegram, machine: String? = nil) {
         telegram.machine = machine
         telegram.topic = { current }
-        telegram.topicLost = { try? atomicWrite("lost \($0)\n", to: url) }
+        telegram.topicLost = { lose($0) }
     }
+}
+
+/// What the gateway does with a command from the chat.
+struct Routing {
+    enum Place: Equatable { case here, mainChat(_ name: String), ownTopic }
+    /// The command to run on this Mac, if any, and where its reply goes.
+    var text: String?, place = Place.here
+    /// Sent where the command was sent.
+    var reply: BotReply?
 }
 
 /// The gateway's record of the other Macs and of the commands waiting for them.
@@ -22,8 +33,14 @@ final class Machines {
         let id: String, name: String, state: State, topic: Int64?
         let lastSeen: Double, connectedSince: Double, announced: String
     }
-    struct Command: Equatable { let id: Int64, machine: String, text: String, received: Double }
+    struct Command: Equatable { let id: Int64, machine: String, text: String, received: Double, mainChat: Bool }
     static let commands: Set<String> = ["list_machines", "remove_machine", "allow_machine", "refuse_machine"]
+    /// In the main chat, these ask for a Mac.
+    static let targeted: Set<String> = ["update", "list_sessions", "kill_session", "new_session_claude", "new_session_codex"]
+    /// In the main chat, every connected Mac answers these.
+    static let everywhere = Set(BotCommand.all.map(\.name)).subtracting(targeted).subtracting(commands).subtracting(["help"])
+    /// The gateway in a button's data, where the other Macs have their Tailscale ID.
+    private static let gatewayID = "here"
     static let idleAfter: TimeInterval = 600, contactLimit: TimeInterval = 90, steadyAfter: TimeInterval = 120
     let database: Database
     init(_ database: Database) { self.database = database }
@@ -56,14 +73,15 @@ final class Machines {
     }
 
     /// IDs follow the clock, so they keep rising even if this database is lost.
-    func enqueue(_ text: String, for machine: String, update: Int64, received: Double, now: Double) throws {
+    func enqueue(_ text: String, for machine: String, update: Int64, received: Double, now: Double, mainChat: Bool = false) throws {
         try database.query("""
-            INSERT OR IGNORE INTO machine_commands (id, update_id, machine, text, received)
-            VALUES (max(?, (SELECT coalesce(max(id), 0) + 1 FROM machine_commands)), ?, ?, ?, ?)
-            """, [.number((now * 1000).rounded(.down)), .number(Double(update)), .text(machine), .text(text), .number(received)])
+            INSERT OR IGNORE INTO machine_commands (id, update_id, machine, text, received, main_chat)
+            VALUES (max(?, (SELECT coalesce(max(id), 0) + 1 FROM machine_commands)), ?, ?, ?, ?, ?)
+            """, [.number((now * 1000).rounded(.down)), .number(Double(update)), .text(machine), .text(text), .number(received), .number(mainChat ? 1 : 0)])
     }
     private func command(_ row: [String: SQLValue]) -> Command {
-        Command(id: Int64(row["id"]?.double ?? 0), machine: row["machine"]?.string ?? "", text: row["text"]?.string ?? "", received: row["received"]?.double ?? 0)
+        Command(id: Int64(row["id"]?.double ?? 0), machine: row["machine"]?.string ?? "", text: row["text"]?.string ?? "", received: row["received"]?.double ?? 0,
+                mainChat: row["main_chat"]?.double == 1)
     }
     func waiting(for machine: String, after id: Int64, now: Double) throws -> [Command] {
         try database.query("SELECT * FROM machine_commands WHERE machine = ? AND id > ? AND received >= ? ORDER BY id",
@@ -77,16 +95,50 @@ final class Machines {
     }
     func drop(_ command: Command) throws { try database.query("DELETE FROM machine_commands WHERE id = ?", [.number(Double(command.id))]) }
 
-    /// A command from a topic. The reply explains why it does not run now, if so.
-    func route(_ text: String, topic: Int64, update: Int64, received: Date, now: Date = Date()) throws -> BotReply? {
-        guard let machine = try all().first(where: { $0.topic == topic && $0.state == .allowed }) else {
-            return BotReply(text: "No Mac uses this topic. Send the command in the main chat or in another Mac's topic.")
+    /// A topic belongs to one Mac. The main chat is for all of them, or asks which one.
+    /// `own` and `name` are this Mac's topic and name.
+    func route(_ text: String, topic: Int64?, own: Int64?, name: String, update: Int64, received: Date, now: Date = Date()) throws -> Routing {
+        if let topic, topic == own { return Routing(text: text) }
+        let macs = try all().filter { $0.state == .allowed }, time = now.timeIntervalSince1970
+        func isOffline(_ machine: Machine) -> Bool { time - machine.lastSeen > Self.contactLimit }
+        func pass(_ text: String, to machine: Machine) throws -> BotReply? {
+            try enqueue(text, for: machine.id, update: update, received: received.timeIntervalSince1970, now: time)
+            guard isOffline(machine) else { return nil }
+            let end = received.timeIntervalSince1970 + BotLoop.commandLifetime
+            return BotReply(naming: machine.name, "\(machine.name) is offline. It runs this if it is back by \(Outage.clock(end)).")
         }
-        let time = now.timeIntervalSince1970
-        try enqueue(text, for: machine.id, update: update, received: received.timeIntervalSince1970, now: time)
-        guard time - machine.lastSeen > Self.contactLimit else { return nil }
-        let end = received.timeIntervalSince1970 + BotLoop.commandLifetime
-        return BotReply(naming: machine.name, "\(machine.name) is offline. It runs this if it is back by \(Outage.clock(end)).")
+        func sent(to name: String) -> BotReply { BotReply(naming: name, "Sent to \(name). The answer appears in its topic.") }
+        if let topic {
+            guard let machine = macs.first(where: { $0.topic == topic }) else {
+                return Routing(reply: BotReply(text: "No Mac uses this topic. Send the command in the main chat or in another Mac's topic."))
+            }
+            return Routing(reply: try pass(text, to: machine))
+        }
+        let command = ParsedCommand(text)
+        // A button from the question below.
+        if command.name == "on" {
+            let words = text.split(maxSplits: 2, whereSeparator: \.isWhitespace).map(String.init)
+            guard words.count == 3, words[2].hasPrefix("/") else { throw VitalsError("Send a command, then choose a Mac with the buttons") }
+            if words[1] == Self.gatewayID { return Routing(text: words[2], place: .ownTopic, reply: sent(to: name)) }
+            guard let machine = macs.first(where: { $0.id == words[1] }) else { throw VitalsError("That Mac is no longer in the list") }
+            return Routing(reply: try pass(words[2], to: machine) ?? sent(to: machine.name))
+        }
+        guard !macs.isEmpty else { return Routing(text: text) }
+        if Self.targeted.contains(command.name) {
+            let buttons = ([(Self.gatewayID, name)] + macs.map { ($0.id, (isOffline($0) ? "💤 " : "") + $0.name) })
+                .map { [BotReply.Button(text: $0.1, data: "/on \($0.0) \(text)")] }
+            guard buttons.allSatisfy({ $0[0].data.utf8.count <= BotReply.maxButtonData }) else {
+                return Routing(reply: BotReply(text: "This is too long for a button. Send it in the topic of the Mac that should run it."))
+            }
+            return Routing(reply: BotReply(text: "On which Mac? \(text)", buttons: buttons))
+        }
+        guard Self.everywhere.contains(command.name) else { return Routing(text: text) }
+        for (index, machine) in macs.enumerated() where !isOffline(machine) {
+            // One update becomes several commands. Telegram's own IDs are positive, so these never match one.
+            try enqueue(text, for: machine.id, update: -(update * 1024 + Int64(index)), received: received.timeIntervalSince1970, now: time, mainChat: true)
+        }
+        let offline = macs.filter(isOffline).map { "💤 \($0.name) is offline, last seen \(stamp(Date(timeIntervalSince1970: $0.lastSeen)).prefix(16))" }
+        return Routing(text: text, place: .mainChat(name), reply: offline.isEmpty ? nil : BotReply(text: offline.joined(separator: "\n")))
     }
     func list(gateway: String, now: Double) throws -> ReportBlock {
         let rows = [("🟢", gateway, "gateway")] + (try all()).map { machine in
