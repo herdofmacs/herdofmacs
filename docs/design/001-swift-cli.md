@@ -561,6 +561,14 @@ run FAILED.
 - If the updater is interrupted, the new version stays and nobody checks it. A second
   watcher job would cover that short window, but would itself need installing and updating.
 
+After a manual `brew upgrade`, no updater runs. The menu bar app is then the old process, and
+([UpdateFollower.swift](../../Sources/HerdOfMacsCore/UpdateFollower.swift)) does the updater's part. While its
+version is installed, it keeps a copy in `running-app`. When another version has been installed for
+two of its minute checks and no updater holds `update.lock`, it makes that copy `previous-app`, runs
+the checks above without the menu bar app, and reopens itself. The bot cannot do this: launchd ends
+its whole process group on a restart, so nothing would be left to go back. The app tries each
+version once, and changes nothing without a copy. Nothing checks that the reopened app runs.
+
 A topgrade `--dry-run` does not restart jobs or self-update; it still executes
 configured version checks and records a run/log. `--no-notify` is separate.
 Results include duration, step outcome, updates, restart results, and self-update
@@ -583,6 +591,7 @@ All persistent state defaults to `~/.local/share/herdofmacs`:
 | `session_names` | Session names generated today, one per line |
 | `bot_ready` | Process ID and version of the bot, written after its first poll that works or that Telegram refuses because something else reads the bot (HTTP 409) |
 | `previous-app` | Copy of HerdOfMacs.app from before the last update |
+| `running-app` | Copy of HerdOfMacs.app that the menu bar app keeps of its own version |
 | `failed_update` | Last version that failed its checks, and the report |
 | `last_boot` | Boot session UUID of the last announced start |
 | `bot_state` | `running`, `recovered` or `paused`, and the epoch it began |

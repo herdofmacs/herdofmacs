@@ -132,6 +132,8 @@ package final class Monitor: @unchecked Sendable {
         guard (try? Settings.load(paths).telegramEnabled) != false else { return "Off" }
         guard (try? Settings.load(paths).runsBot) != false else { return "Alerts only" }
         let state = (try? runner.output("launchctl", ["print", "gui/\(getuid())/\(Paths.label).bot"], timeout: 5)) ?? ""
-        return state.contains("state = running") ? "Running" : "Stopped"
+        guard state.contains("state = running") else { return "Stopped" }
+        // The app itself can be the old one, so this compares with what is installed.
+        return paths.botVersion(runner).flatMap { $0 == version ? nil : "Running \($0)" } ?? "Running"
     }
 }

@@ -9,9 +9,10 @@ extension Updater {
     private var savedApp: URL { paths.data.appendingPathComponent("previous-app") }
 
     /// Homebrew deletes its own copy of the old version during an update.
-    func saveApp() throws {
+    func saveApp() throws { try saveApp(to: savedApp) }
+    func saveApp(to savedApp: URL) throws {
         guard let app = paths.app else { return }
-        let fm = FileManager.default, copy = paths.data.appendingPathComponent("previous-app.new")
+        let fm = FileManager.default, copy = savedApp.appendingPathExtension("new")
         // An older copy must never stand in for the version that runs now.
         for old in [copy, savedApp] where fm.fileExists(atPath: old.path) { try fm.removeItem(at: old) }
         try fm.createDirectory(at: paths.data, withIntermediateDirectories: true)
@@ -104,6 +105,12 @@ extension Updater {
         // An app that refuses to quit still runs the version from before, which is no fault of the new one.
         if let restart { throw VitalsError("\(note), but HerdOfMacs restart failed: \(restart). Quit HerdOfMacs in the menu bar and open it again.") }
         return note
+    }
+    /// Makes the menu bar app's copy the one to go back to.
+    func useCopy(_ copy: URL) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: savedApp.path) { try fm.removeItem(at: savedApp) }
+        try fm.moveItem(at: copy, to: savedApp)
     }
     func menuApp() -> DesktopApp? { desktopApps().first { $0.identifier == "\(Paths.label).app" } }
     private func loaded(_ job: String) -> String? {

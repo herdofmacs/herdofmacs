@@ -188,8 +188,16 @@ Homebrew still lists the version that failed as installed. That keeps later upda
 installing it again, and the next release installs normally. To try the same version again, run
 `brew reinstall --cask herdofmacs`, then `herd install`.
 
-Nothing checks the new version after a manual `brew upgrade`, or if the Mac restarts or the
-updater stops during the check. To go back by hand:
+After a manual `brew upgrade`, the bot keeps running the old version. The menu bar app notices
+this within about two minutes. It moves the bot and the jobs to the new version with the same checks,
+goes back if they fail, and then reopens itself. This starts with the first update after the release
+that added it. If the app is not running, run `herd install` yourself.
+
+In a terminal, `herd version` also says which version the bot runs. The window shows that version
+while it differs from the installed one.
+
+Nothing checks the new version if the Mac restarts or the updater stops during the check. To go
+back by hand:
 
 ```bash
 rm -rf /Applications/HerdOfMacs.app

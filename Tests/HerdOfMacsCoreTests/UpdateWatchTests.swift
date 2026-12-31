@@ -222,6 +222,73 @@ final class UpdateWatchTests: TemporaryTest {
             XCTAssertNil(monitor.dashboard(latestRelease: "1.0.0").updateBlock, issue)
         }
     }
+    private func follower() -> UpdateFollower {
+        UpdateFollower(paths: paths, runner: runner, running: "1.0.0") { try self.updater() }
+    }
+    private func bot(_ version: String) throws { try atomicWrite("\(pid) herd \(version)\n", to: paths.data.appendingPathComponent("bot_ready")) }
+    func testTheAppMovesTheJobsToAVersionInstalledByHand() async throws {
+        let follower = follower()
+        try bot("1.0.0")
+        var result = await follower.follow()
+        XCTAssertEqual(result, .nothing)
+        XCTAssertEqual(Paths.appVersion(paths.data.appendingPathComponent("running-app")), "1.0.0")
+        try setVersion("1.1.0")
+        result = await follower.follow() // Homebrew may still be copying
+        XCTAssertEqual(result, .nothing)
+        XCTAssertFalse(runner.calls.contains { $0.arguments.first == "install" })
+        result = await follower.follow()
+        XCTAssertEqual(result, .reopen)
+        XCTAssertEqual(paths.botVersion(runner), "1.1.0")
+        XCTAssertEqual(Paths.appVersion(paths.data.appendingPathComponent("previous-app")), "1.0.0")
+    }
+    func testTheAppGoesBackWhenAVersionInstalledByHandFails() async throws {
+        let follower = follower()
+        try bot("1.0.0")
+        _ = await follower.follow()
+        botStays = false
+        try setVersion("1.1.0")
+        _ = await follower.follow()
+        guard case .failed(let text) = await follower.follow() else { return XCTFail("accepted") }
+        XCTAssertTrue(text.contains("Went back to 1.0.0"), text)
+        XCTAssertEqual(paths.installedAppVersion, "1.0.0")
+        XCTAssertEqual(paths.botVersion(runner), "1.0.0")
+        XCTAssertTrue(messenger.messages.last!.contains("Went back to 1.0.0"))
+        let result = await follower.follow()
+        XCTAssertEqual(result, .nothing)
+    }
+    func testTheAppChangesNothingWithoutACopyToGoBackTo() async throws {
+        let follower = follower()
+        try bot("1.0.0")
+        try setVersion("1.1.0")
+        _ = await follower.follow()
+        guard case .failed(let text) = await follower.follow() else { return XCTFail("accepted") }
+        XCTAssertTrue(text.hasSuffix("herd install"), text)
+        XCTAssertFalse(runner.calls.contains { $0.arguments.first == "install" })
+        var result = await follower.follow()
+        XCTAssertEqual(result, .nothing) // says it once
+        try bot("1.1.0") // someone ran herd install
+        result = await follower.follow()
+        XCTAssertEqual(result, .reopen)
+    }
+    func testTheAppLeavesARunningUpdateAlone() async throws {
+        let follower = follower()
+        try bot("1.0.0")
+        _ = await follower.follow()
+        try setVersion("1.1.0")
+        let lock = try JobLock(paths.data.appendingPathComponent("update.lock"))
+        for _ in 0..<3 { let result = await follower.follow(); XCTAssertEqual(result, .nothing) }
+        withExtendedLifetime(lock) {}
+        XCTAssertFalse(runner.calls.contains { $0.arguments.first == "install" })
+    }
+    func testAnOldBotIsNamedInTheTerminalAndTheWindow() throws {
+        try bot("1.0.0")
+        try setVersion("1.1.0")
+        XCTAssertEqual(Application.botNote(paths, runner, installed: "herd 1.1.0"), "The bot still runs 1.0.0. To restart it on this version, run: herd install")
+        XCTAssertEqual(Application.botNote(paths, runner, installed: "herd 1.0.0"), "The bot runs this version too.")
+        XCTAssertTrue(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil).rows.contains { $0.value == "Running 1.0.0" })
+        pid += 1 // the file is from a bot that ended
+        XCTAssertNil(Application.botNote(paths, runner))
+    }
     func testBotRecordsItsFirstPoll() async throws {
         let file = paths.data.appendingPathComponent("bot_ready")
         let loop = try BotLoop(transport: FakeBot(), offsetFile: paths.data.appendingPathComponent("bot_offset")) { _, _ in BotReply(text: "") }

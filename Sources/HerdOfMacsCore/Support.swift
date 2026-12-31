@@ -66,8 +66,16 @@ struct Paths {
         let contents = repository.deletingLastPathComponent(), app = contents.deletingLastPathComponent()
         return repository.lastPathComponent == "Resources" && contents.lastPathComponent == "Contents" && app.pathExtension == "app" ? app : nil
     }
-    var installedAppVersion: String? {
-        app.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
+    var installedAppVersion: String? { app.flatMap(Self.appVersion) }
+    static func appVersion(_ app: URL) -> String? {
+        NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
+    }
+    /// The version of the bot that runs now. It can be older than the installed one until it restarts.
+    func botVersion(_ runner: Running) -> String? {
+        guard let state = try? runner.output("launchctl", ["print", "gui/\(getuid())/\(Self.label).bot"], timeout: 5),
+              let pid = capture(#"^\s*pid = (\d+)"#, in: state) else { return nil }
+        let start = "\(pid) herd ", ready = readText(data.appendingPathComponent("bot_ready")).trimmingCharacters(in: .whitespacesAndNewlines)
+        return ready.hasPrefix(start) ? String(ready.dropFirst(start.count)) : nil
     }
     var program: URL { app?.appendingPathComponent("Contents/Helpers/herd") ?? repository.appendingPathComponent("bin/herd") }
 
