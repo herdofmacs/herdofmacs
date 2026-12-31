@@ -147,8 +147,10 @@ public enum Application {
         }
         if command == "config" {
             guard args == ["check"] || args == ["repair"] else { throw VitalsError("Usage: herd config check|repair") }
-            if args == ["repair"] { print(try Installer.repairConfiguration(paths)); return 0 }
             let file = paths.config.appendingPathComponent("config.yaml")
+            // First, so that errors show it too.
+            print("Configuration file: \(file.path)")
+            if args == ["repair"] { print(try Installer.repairConfiguration(paths)); return 0 }
             guard FileManager.default.fileExists(atPath: file.path) else {
                 throw VitalsError("Configuration not found: \(file.path). Run herd config repair to create it.")
             }
