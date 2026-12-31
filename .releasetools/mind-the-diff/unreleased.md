@@ -8,7 +8,8 @@ All background jobs and the menu bar app log to `/tmp/herdofmacs.jsonl`, one JSO
 ### Where
 
 - Scripts and log viewers that read the old files.
-- The update job: an automatic update never replaces it, so it keeps its old files until `herd install` runs.
+- The update job: it moves to the new file when the menu bar app next starts. Without that app, it keeps its old
+  files until `herd install` runs.
 
 ### Detect
 
@@ -20,7 +21,7 @@ grep -rnIE '/tmp/herdofmacs-[a-z-]+\.(log|err)' ~/.zshrc ~/.bashrc ~/.config ~/.
 
 ### Change
 
-1. Run `herd install` once on every Mac.
+1. On a Mac where the menu bar app does not run, run `herd install` once.
 2. Read `/tmp/herdofmacs.jsonl` instead, and select a job with `jq -c 'select(.job == "bot")'`.
 
 ### Verify
