@@ -194,7 +194,7 @@ final class UpdateTests: TemporaryTest {
         XCTAssertEqual(try Database(paths.database).query("SELECT status FROM update_runs")[0]["status"], .text("OK"))
         XCTAssertEqual(try Database(paths.database).query("SELECT dry_run FROM update_runs")[0]["dry_run"]?.double, 1)
         XCTAssertTrue(messenger.messages.last?.contains("Dry run finished") == true)
-        XCTAssertTrue(messenger.messages.last?.contains("herd config repair") == true)
+        XCTAssertTrue(messenger.messages.last?.contains("herd repair config") == true)
         XCTAssertEqual(readText(file), config)
         let logs = try FileManager.default.contentsOfDirectory(at: paths.data.appendingPathComponent("update-logs"), includingPropertiesForKeys: nil)
         XCTAssertTrue(readText(try XCTUnwrap(logs.first)).contains("update.tools excludes marketplace steps"))
@@ -317,8 +317,8 @@ final class BotTests: TemporaryTest {
         try await loop.process(updates("""
         [{"update_id":10,"message":{"chat":{"id":42},"text":"/first"}},
          {"update_id":11,"message":{"chat":{"id":42},"text":"/second"}},
-         {"update_id":12,"message":{"chat":{"id":42},"text":"/update"}},
-         {"update_id":13,"callback_query":{"id":"old","data":"/update","message":{"chat":{"id":42}}}},
+         {"update_id":12,"message":{"chat":{"id":42},"text":"/run_update"}},
+         {"update_id":13,"callback_query":{"id":"old","data":"/run_update","message":{"chat":{"id":42}}}},
          {"update_id":14,"callback_query":{"id":"new","data":"/help","message":{"chat":{"id":7}}}}]
         """))
         XCTAssertEqual(reloads, 2)
@@ -330,19 +330,23 @@ final class BotTests: TemporaryTest {
         XCTAssertEqual(mv_cancelled(), 0)
     }
     func testExactCommandNormalization() {
-        XCTAssertEqual(ParsedCommand("/NEW-SESSION-CLAUDE@MyBot Owner/Repo name"), ParsedCommand("new_session_claude Owner/Repo name"))
-        XCTAssertNotEqual(ParsedCommand("/status_bad").name, "status")
-        XCTAssertEqual(ParsedCommand("/history 20").arguments, ["20"])
+        let typed = ParsedCommand("new_session --agent claude Owner/Repo")
+        for same in ["/NEW-SESSION@MyBot --agent claude Owner/Repo", "/new session —agent claude Owner/Repo", "/new s --agent claude Owner/Repo"] {
+            XCTAssertEqual(ParsedCommand(same), typed, same)
+        }
+        XCTAssertEqual(ParsedCommand("/list d").name, "list_directories")
+        XCTAssertNotEqual(ParsedCommand("/read_status_bad").name, "read_status")
+        XCTAssertEqual(ParsedCommand("/read_history 20").arguments, ["20"])
     }
     func testUnauthorizedUpdatesAreAcknowledgedWithoutDispatch() async throws {
         let bot = FakeBot(); var commands: [String] = []
         let file = directory.appendingPathComponent("offset")
         let loop = try BotLoop(transport: bot, offsetFile: file) { command, _ in commands.append(command.name); return BotReply(text: "done") }
         try await loop.process(updates("""
-        [{"update_id":10,"message":{"chat":{"id":7},"text":"/update"}},
-         {"update_id":11,"message":{"chat":{"id":42},"text":"/history 2"}}]
+        [{"update_id":10,"message":{"chat":{"id":7},"text":"/run_update"}},
+         {"update_id":11,"message":{"chat":{"id":42},"text":"/read_history 2"}}]
         """))
-        XCTAssertEqual(commands, ["history"])
+        XCTAssertEqual(commands, ["read_history"])
         XCTAssertEqual(bot.messages, ["done"])
         let offset = await loop.offset
         XCTAssertEqual(offset, 12)
@@ -353,10 +357,10 @@ final class BotTests: TemporaryTest {
         let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset")) { command, _ in commands.append(command); return BotReply(text: "ok") }
         try await loop.process(updates("""
         [{"update_id":30,"message":{"chat":{"id":42},"text":"update"}},
-         {"update_id":31,"message":{"chat":{"id":42},"text":"please /update"}},
-         {"update_id":32,"message":{"chat":{"id":42},"text":"/history 2"}}]
+         {"update_id":31,"message":{"chat":{"id":42},"text":"please /run_update"}},
+         {"update_id":32,"message":{"chat":{"id":42},"text":"/read_history 2"}}]
         """))
-        XCTAssertEqual(commands, [ParsedCommand("/history 2")])
+        XCTAssertEqual(commands, [ParsedCommand("/read_history 2")])
         XCTAssertEqual(bot.messages, ["ok"])
         let offset = await loop.offset
         XCTAssertEqual(offset, 33)
@@ -365,10 +369,10 @@ final class BotTests: TemporaryTest {
         let bot = FakeBot(); var commands: [ParsedCommand] = []
         let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset")) { command, _ in commands.append(command); return BotReply(text: "ok") }
         try await loop.process(updates("""
-        [{"update_id":20,"callback_query":{"id":"cb1","data":"/new_session_claude Owner/A","message":{"chat":{"id":7}}}},
-         {"update_id":21,"callback_query":{"id":"cb2","data":"/new_session_claude Owner/A","message":{"chat":{"id":42}}}}]
+        [{"update_id":20,"callback_query":{"id":"cb1","data":"/new_s --agent claude Owner/A","message":{"chat":{"id":7}}}},
+         {"update_id":21,"callback_query":{"id":"cb2","data":"/new_s --agent claude Owner/A","message":{"chat":{"id":42}}}}]
         """))
-        XCTAssertEqual(commands, [ParsedCommand("/new_session_claude Owner/A")])
+        XCTAssertEqual(commands, [ParsedCommand("/new_session --agent claude Owner/A")])
         XCTAssertEqual(bot.answered, ["cb2"])
         XCTAssertEqual(bot.messages, ["ok"])
         let offset = await loop.offset
@@ -377,7 +381,7 @@ final class BotTests: TemporaryTest {
     func testDeliveryFailureCannotReplaySideEffects() async throws {
         let bot = FakeBot(); bot.fail = true; var runs = 0
         let loop = try BotLoop(transport: bot, offsetFile: directory.appendingPathComponent("offset")) { _, _ in runs += 1; return BotReply(text: "started") }
-        let batch = try updates("[{\"update_id\":1,\"message\":{\"chat\":{\"id\":42},\"text\":\"/update\"}}]")
+        let batch = try updates("[{\"update_id\":1,\"message\":{\"chat\":{\"id\":42},\"text\":\"/run_update\"}}]")
         do { try await loop.process(batch); XCTFail() } catch {}
         bot.fail = false
         try await loop.process(batch)
@@ -386,8 +390,8 @@ final class BotTests: TemporaryTest {
         XCTAssertEqual(offset, 2)
     }
     func testMenuMatchesREADMEAndDispatchTable() throws {
-        XCTAssertEqual(BotCommand.all.count, 19)
-        XCTAssertEqual(Set(BotCommand.all.map(\.name)).count, 19)
+        XCTAssertEqual(BotCommand.all.count, 18)
+        XCTAssertEqual(Set(BotCommand.all.map(\.name)).count, 18)
         let readme = try String(contentsOf: repository.appendingPathComponent("README.md"))
         for command in BotCommand.all { XCTAssertTrue(readme.contains(command.menu), command.menu) }
     }
@@ -400,7 +404,7 @@ final class BotTests: TemporaryTest {
     }
     func testHistoryValidatesCountBeforeQuery() async throws {
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
-        for input in ["history -1", "history 1;DROP", "history 2 extra"] {
+        for input in ["read_history -1", "read_history 1;DROP", "read_history 2 extra"] {
             do { _ = try await dispatcher.reply(ParsedCommand(input), ack: { _ in }); XCTFail(input) } catch {}
         }
     }
@@ -409,10 +413,10 @@ final class BotTests: TemporaryTest {
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: runner)
         let old = try await dispatcher.reply(ParsedCommand("/upgrade"), ack: { _ in })
         XCTAssertTrue(old.text.contains("Unknown command"))
-        do { _ = try await dispatcher.reply(ParsedCommand("/update now"), ack: { _ in }); XCTFail() } catch {}
+        do { _ = try await dispatcher.reply(ParsedCommand("/run_update now"), ack: { _ in }); XCTFail() } catch {}
         XCTAssertTrue(runner.calls.isEmpty)
-        let reply = try await dispatcher.reply(ParsedCommand("/UPDATE@MyBot"), ack: { _ in })
-        XCTAssertTrue(reply.text.contains("/update_log"))
+        let reply = try await dispatcher.reply(ParsedCommand("/RUN_UPDATE@MyBot"), ack: { _ in })
+        XCTAssertTrue(reply.text.contains("/read_update_log"))
         XCTAssertEqual(runner.calls.map(\.executable), ["launchctl"])
         XCTAssertEqual(runner.calls.first?.arguments, ["kickstart", "gui/\(getuid())/\(Paths.label).update"])
     }
@@ -474,10 +478,17 @@ final class SessionAndInstallTests: TemporaryTest {
         try trust("claude", [try project("Owner/A"), try project("Owner/" + String(repeating: "x", count: 60))])
         let settings = try Settings.parse("remote_control: {projects_dir: '\(directory.path)/projects', worktree: never}")
         let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: RecordingRunner())
-        let claude = try await dispatcher.reply(ParsedCommand("/new_session_claude"), ack: { _ in })
-        XCTAssertEqual(claude.buttons, [[BotReply.Button(text: "Owner/A", data: "/new_session_claude Owner/A")]])
+        let agents = try await dispatcher.reply(ParsedCommand("/new_session"), ack: { _ in })
+        XCTAssertEqual(agents.buttons.map { $0[0].data }, ["/new_session --agent claude", "/new_session --agent codex"])
+        let chosen = try await dispatcher.reply(ParsedCommand("/new_session Owner/A --name fix"), ack: { _ in })
+        XCTAssertEqual(chosen.buttons[0][0].data, "/new_session --agent claude Owner/A --name fix")
+        do { _ = try await dispatcher.reply(ParsedCommand("/new_session --agent other"), ack: { _ in }); XCTFail() }
+        catch { XCTAssertTrue(String(describing: error).contains("--agent must be claude or codex. Use /new_session [--agent"), "\(error)") }
+        let claude = try await dispatcher.reply(ParsedCommand(agents.buttons[0][0].data), ack: { _ in })
+        XCTAssertEqual(claude.buttons, [[BotReply.Button(text: "Owner/A", data: "/new_s --agent claude Owner/A")]])
+        XCTAssertTrue(claude.text.contains("type /new_session --agent claude Owner/xxx"))
         XCTAssertTrue(claude.text.contains("Too long for a button"))
-        let codex = try await dispatcher.reply(ParsedCommand("/new_session_codex"), ack: { _ in })
+        let codex = try await dispatcher.reply(ParsedCommand("/new_session --agent codex"), ack: { _ in })
         XCTAssertTrue(codex.buttons.isEmpty)
         XCTAssertTrue(codex.text.contains("No folders in ~/git are trusted for Codex"))
         // Telegram shows a bare `/git` as a command, and tapping it fails.
@@ -542,14 +553,14 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertTrue(runner.calls.isEmpty)
     }
     func testNewSessionRequiresAKnownAgent() throws {
-        let bare = try Application.newSession(["--agent", "claude"])
-        XCTAssertEqual([bare.agent, bare.directory, bare.name], ["claude", nil, nil])
-        let full = try Application.newSession(["~/my project", "--agent", "codex", "fix"])
-        XCTAssertEqual([full.agent, full.directory, full.name], ["codex", "~/my project", "fix"])
-        for refused in [[], ["/tmp"], ["--agent"], ["--agent", "other", "/tmp"], ["--agent", "claude", "/tmp", "a", "b"], ["--agent", "claude", "--force"]] {
-            XCTAssertThrowsError(try Application.newSession(refused)) { XCTAssertTrue(String(describing: $0).contains("--agent claude|codex")) }
+        let command = try XCTUnwrap(Command.all.first { $0.name == "new session" })
+        XCTAssertEqual(try command.parse(["--agent", "claude"]).operands, [])
+        let full = try command.parse(["~/my project", "--agent", "codex", "--name", "fix"])
+        XCTAssertEqual([full["--agent"], full.operands.first, full["--name"]], ["codex", "~/my project", "fix"])
+        for refused in [[], ["/tmp"], ["--agent"], ["--agent", "other", "/tmp"], ["--agent", "claude", "/tmp", "a"], ["--agent", "claude", "--force"]] {
+            XCTAssertThrowsError(try command.parse(refused)) { XCTAssertTrue(String(describing: $0).contains("--agent claude|codex")) }
         }
-        for agent in Sessions.agents { XCTAssertTrue(BotCommand.all.contains { $0.name == "new_session_\(agent)" }) }
+        XCTAssertEqual(command.options[0].choices, Sessions.agents)
     }
     func testTerminalAcceptsAnyDirectory() throws {
         let sessions = try sessions()
@@ -599,44 +610,122 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertFalse(runner.calls.contains { ["kill-session", "send-keys"].contains($0.arguments.first) })
     }
     func testHelpAlignsEveryDescription() {
-        let lines = Application.help { text, _ in text }.components(separatedBy: "\n")
+        let plain: Application.Paint = { text, _ in text }
+        let lines = Application.help(plain).components(separatedBy: "\n")
         XCTAssertEqual(lines[0], Application.version)
         XCTAssertEqual(lines[1], "Usage: herd <command> [options]")
-        for command in Application.commands {
-            XCTAssertTrue(lines.contains { $0.hasPrefix("  " + command.name) }, command.name)
-            for text in command.text.components(separatedBy: "\n") {
-                XCTAssertTrue(lines.contains { $0.dropFirst(33) == text }, "Not in column 33: \(text)")
-            }
+        for command in Command.all {
+            XCTAssertTrue(lines.contains { $0.hasPrefix("  " + command.verb) }, command.verb)
+            XCTAssertTrue(command.noun.isEmpty || lines.joined().contains(command.noun), command.noun)
+            let own = Application.help(for: [command], plain).components(separatedBy: "\n")
+            XCTAssertTrue(own.contains { $0.dropFirst(33).hasPrefix(command.text.components(separatedBy: " ")[0]) }, "Not in column 33: \(command.text)")
+            for line in own { XCTAssertLessThanOrEqual(line.count, 80, line) }
         }
         for line in lines { XCTAssertLessThanOrEqual(line.count, 80, line) }
     }
     func testHelpColorsCommandsOptionsAndArguments() {
-        let help = Application.help { "{\($1):\($0)}" }
-        for expected in ["{36:status} | {36:vitals} | {36:history} [{32:N}]", "{36:connect} [{32:user@}]{32:host}",
-                         "{36:new-session} {33:--agent} {32:claude}|{32:codex} [{32:directory}]"] {
+        let help = Application.help(for: Command.all) { "{\($1):\($0)}" }
+        for expected in ["{36:read} {36:history} [{32:N}]", "{36:connect} [{36:machine}] [{32:user@}]{32:host}",
+                         "{36:new} {36:session} {33:--agent} {32:claude}|{32:codex} [{33:--name} {32:name}]"] {
             XCTAssertTrue(help.contains(expected), expected)
         }
     }
-    func testCommandNamesMatchBetweenTelegramAndTheCLI() {
-        let help = Application.help { text, _ in text }
+    func testCommandsAreFoundByVerbAndNoun() throws {
+        func name(_ line: String) -> String? {
+            guard case .command(let command, let rest) = Command.match(line.components(separatedBy: " ")) else { return nil }
+            return ([command.name] + rest).joined(separator: " ")
+        }
+        for command in Command.all {
+            XCTAssertEqual(name(command.name), command.name)
+            XCTAssertEqual(name(command.telegramName), command.name)
+            for noun in command.nounSpellings where !noun.isEmpty { XCTAssertEqual(name("\(command.verb) \(noun)"), command.name) }
+        }
+        for (typed, expected) in ["list s": "list sessions", "list-sessions": "list sessions", "kill s claude/x": "kill session claude/x", "list dir": "list directories",
+                                  "connect admin@mini": "connect machine admin@mini", "connect s work": "connect session work", "reboot mini": "reboot machine mini"] {
+            XCTAssertEqual(name(typed), expected, typed)
+        }
+        for verb in ["read", "list", "new", "reboot", "connect"] {
+            guard case .verb(let commands) = Command.match([verb]) else { XCTFail(verb); continue }
+            XCTAssertTrue(commands.allSatisfy { $0.verb == verb })
+        }
+        for typed in ["--uninstall", "-install", "__uninstall", "uninstall-", "-", "", "list-", "-list-sessions"] { XCTAssertNil(name(typed), typed) }
+        // The names from before the verbs do not run, and point to the new ones.
+        for (old, new) in ["status": "read status", "update-log": "read update-log", "attach-session": "connect session", "permissions": "check permissions",
+                           "credentials": "check credentials", "config": "repair config", "command": "run command", "list everything": "list sessions",
+                           "reboot setup admin@mini": "add machine", "reboot setup": "add machine"] {
+            guard case .unknown(_, let suggestions) = Command.match(old.components(separatedBy: " ")) else { XCTFail(old); continue }
+            XCTAssertTrue(suggestions.contains { $0.name == new }, old)
+        }
+    }
+    func testApplicationRefusesIncompleteCommandsAndShowsTheirHelp() async throws {
+        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["connect", "machine"], "Missing [user@]host"), (["status"], "read status"),
+                                      (["run", "update", "--force"], "Unknown option: --force"), (["repair", "config", "now"], "Unexpected argument: now")] {
+            do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
+            catch { XCTAssertTrue(error is UsageError && String(describing: error).contains(expected), "\(error)") }
+        }
+        for arguments in [[], ["help"], ["help", "list"], ["read"], ["reboot"], ["new", "session", "--help"], ["version"]] {
+            let status = try await Application.run(arguments: arguments, executableName: "herd")
+            XCTAssertEqual(status, 0, "\(arguments)")
+        }
+    }
+    /// Telegram and the CLI have the same commands and options, apart from the ones listed here.
+    func testTelegramAndTheCLIHaveTheSameCommands() throws {
+        let terminalOnly: Set = [
+            "read temps",                                               // JSON for scripts
+            "check config", "check credentials", "check permissions", "repair config", "install", "uninstall", // Setup, and the bot needs it to work
+            "run healthcheck", "run tempwatch", "run compact", "run bot", // Jobs that launchd runs
+            "run command",                                              // Runs these commands in a terminal
+            "connect machine", "connect session",                       // Open a window or a terminal
+            "add machine", "reboot machine",                            // Never in Telegram: a restarted Mac can stop at FileVault
+            "version",                                                  // /read_vitals shows it
+        ]
+        let terminalOnlyOptions = ["--machine", "--dry-run", "--no-notify", "--app"]
+        XCTAssertEqual(Set(Command.all.map(\.telegramName)).subtracting(BotCommand.all.map(\.name)), Set(Command.all.filter { terminalOnly.contains($0.name) }.map(\.telegramName)))
+        XCTAssertEqual(Set(BotCommand.all.map(\.name)).subtracting(Command.all.map(\.telegramName)), [])
         for command in BotCommand.all {
             XCTAssertNotNil(command.name.range(of: "^[a-z0-9_]{1,32}$", options: .regularExpression), command.name)
-            let name = command.name.hasPrefix("new_session_") ? "new_session" : command.name
-            XCTAssertTrue(help.contains(name.replacingOccurrences(of: "_", with: "-")), command.name)
+            let same = try XCTUnwrap(ParsedCommand(command.name).inTerminal, command.name)
+            for option in same.options where !terminalOnlyOptions.contains(option.name) { XCTAssertTrue(command.arguments.contains(option.name), "\(command.name) \(option.name)") }
+            XCTAssertEqual(command.arguments.isEmpty, same.operands.isEmpty || command.name == "help" || command.name == "remove_machine", command.name)
         }
-        let reply = BotReply(text: "Pick", buttons: [[.init(text: "x", data: "/new_session_claude Owner/my_repo")]])
-        XCTAssertEqual(reply.plain, "Pick\n  herd command new_session_claude Owner/my_repo  # x")
+        let help = Application.help(for: Command.all) { text, _ in text }
+        for command in Command.all { XCTAssertTrue(help.contains(command.name) || command.nounIsOptional, command.name) }
+    }
+    func testNamesWithoutAVerbOfferTheFullCommands() async throws {
+        let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
+        for (typed, expected) in ["/status": ["/read_status"], "/update": ["/run_update"], "/new_session_claude": ["/new_session"],
+                                  "/list": ["/list_outdated", "/list_sessions", "/list_directories", "/list_machines"], "/session": ["/new_session", "/kill_session"]] {
+            let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
+            XCTAssertEqual(reply.buttons.map { $0[0].data }, expected, typed)
+        }
+        // A button would drop the words after the command, and run an update for a dry run.
+        for (typed, expected) in ["/update --dry-run": "/run_update", "/new_session_claude Owner/A": "/new_session", "/history 3": "/read_history"] {
+            let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
+            XCTAssertTrue(reply.text.contains(expected) && reply.buttons.isEmpty, "\(typed): \(reply)")
+        }
+        for typed in ["/reboot mini", "/connect s", "/install", "/run_command run_update"] {
+            let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
+            XCTAssertTrue(reply.text.contains("only in a terminal") && reply.buttons.isEmpty, "\(typed): \(reply.text)")
+        }
+    }
+    func testButtonsPrintAsCommandsInTheTerminal() {
+        let reply = BotReply(text: "Pick", buttons: [[.init(text: "x", data: "/new_s --agent claude Owner/my_repo")], [.init(text: "Next", data: "/kill_session --page 2")]])
+        XCTAssertEqual(reply.plain, "Pick\n  herd run command new_session --agent claude Owner/my_repo  # x\n  herd run command kill_session --page 2  # Next")
         let named = BotReply(text: "Remove which Mac?", buttons: [[.init(text: "laptop", data: "/remove_machine nABC123CNTRL")], [.init(text: "Claude: fix", data: "/kill_session claude/fix")]])
-        XCTAssertEqual(named.plain, "Remove which Mac?\n  herd remove-machine nABC123CNTRL  # laptop\n  herd kill-session claude/fix")
+        XCTAssertEqual(named.plain, "Remove which Mac?\n  herd remove machine nABC123CNTRL  # laptop\n  herd kill session claude/fix")
     }
     func testFolderPickerPaginates() async throws {
         try trust("claude", try (0..<10).map { try project("Owner/Repo\($0)") })
         let settings = try Settings.parse("remote_control: {projects_dir: '\(directory.path)/projects'}")
         let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: RecordingRunner())
-        let first = try await dispatcher.reply(ParsedCommand("/new_session_claude"), ack: { _ in })
+        let first = try await dispatcher.reply(ParsedCommand("/new_session --agent claude"), ack: { _ in })
         XCTAssertEqual(first.buttons.count, 9)
         let next = try await dispatcher.reply(ParsedCommand(first.buttons.last!.first!.data), ack: { _ in })
         XCTAssertTrue(next.text.contains("Page 2 of 2"))
+        let name = String(repeating: "n", count: 40)
+        let long = try await dispatcher.reply(ParsedCommand("/new_session --agent claude --name \(name)"), ack: { _ in })
+        XCTAssertTrue(long.buttons.joined().allSatisfy { $0.data.utf8.count <= BotReply.maxButtonData }, "\(long.buttons)")
+        XCTAssertTrue(long.text.contains("Next: type /new_session --agent claude --name \(name) --page 2"), long.text)
         XCTAssertEqual(next.buttons.count, 3)
     }
     func testCodexRequiresAnExistingAppServer() async throws {
@@ -651,7 +740,7 @@ final class SessionAndInstallTests: TemporaryTest {
                 return ProcessResult(status: invocation.arguments.first == "has-session" ? 1 : 0, output: "")
             }
             let dispatcher = CommandDispatcher(paths: paths, settings: try sessions().settings, runner: runner)
-            do { _ = try await dispatcher.reply(ParsedCommand("/new_session_codex Owner/Repo test"), ack: { _ in }); XCTFail() }
+            do { _ = try await dispatcher.reply(ParsedCommand("/new_session --agent codex Owner/Repo --name test"), ack: { _ in }); XCTFail() }
             catch { XCTAssertTrue(String(describing: error).contains("app-server"), "\(error)") }
             let codex = runner.calls.filter { $0.executable == dispatcher.sessions.binary("codex") }
             XCTAssertEqual(codex.map(\.arguments), [["app-server", "daemon", "version"]])
@@ -732,7 +821,7 @@ final class SessionAndInstallTests: TemporaryTest {
         let settings = try Settings.parse("remote_control: {enabled: false}")
         let runner = RecordingRunner()
         let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
-        for command in ["/new_session_claude", "/new_session_claude Owner/Repo", "/new_session_codex", "/new_session_codex Owner/Repo"] {
+        for command in ["/new_session", "/new_session --agent claude", "/new_session --agent claude Owner/Repo", "/new_session --agent codex", "/new_session --agent codex Owner/Repo"] {
             do { _ = try await dispatcher.reply(ParsedCommand(command), ack: { _ in XCTFail() }); XCTFail(command) }
             catch { XCTAssertTrue(String(describing: error).contains("disabled"), "\(command): \(error)") }
         }

@@ -5,20 +5,20 @@ struct BotCommand {
     let group: String, name: String, arguments: String, description: String
     var menu: String { "\(name) - \(arguments.isEmpty ? "" : arguments + " — ")\(description)" }
     static let healthNames = Set(all.filter { $0.group == "Health" }.map(\.name))
+    /// The same names as `herd`'s, with `_` for a space. A test lists what only one side has.
     static let all: [BotCommand] = """
-    Health|status||Health now, what is wrong or unusual, and sign-ins
-    Health|vitals||Sensor readings, power use and network addresses
-    Health|history|[N]|Last N checks and how now compares (default 5, max 20)
-    Health|cpu||CPU and load trends over 24 hours
-    Health|load||Load now and its trend over 24 hours
-    Health|memory||Memory and swap trends over 24 hours
-    Health|swap||Swap usage in GiB over 24 hours
-    Health|thermals||Every named temperature sensor, and 24-hour trends
-    Updates|update||Update software now and report the result when done
-    Updates|update_log||Progress or result of the last update
-    Updates|outdated||List available updates without installing them
-    Agent sessions|new_session_claude|[<owner>/<repo>] [name]|Start Claude Code in a trusted folder
-    Agent sessions|new_session_codex|[<owner>/<repo>] [name]|Start Codex in a trusted folder
+    Health|read_status||Health now, what is wrong or unusual, and sign-ins
+    Health|read_vitals||Sensor readings, power use and network addresses
+    Health|read_history|[N]|Last N checks and how now compares (default 5, max 20)
+    Health|read_cpu||CPU and load trends over 24 hours
+    Health|read_load||Load now and its trend over 24 hours
+    Health|read_memory||Memory and swap trends over 24 hours
+    Health|read_swap||Swap usage in GiB over 24 hours
+    Health|read_thermals||Every named temperature sensor, and 24-hour trends
+    Updates|run_update||Update software now and report the result when done
+    Updates|read_update_log||Progress or result of the last update
+    Updates|list_outdated||List available updates without installing them
+    Agent sessions|new_session|[--agent <agent>] [--name <name>] [<owner>/<repo>]|Start Claude or Codex in a trusted folder
     Agent sessions|list_sessions||List running Claude and Codex sessions
     Agent sessions|kill_session|[name]|End a Claude or Codex session; with no name, pick one
     Agent sessions|list_directories||Trusted folders in ~/git you can start a session in
@@ -29,18 +29,30 @@ struct BotCommand {
         let fields = $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         return BotCommand(group: fields[0], name: fields[1], arguments: fields[2], description: fields[3])
     }
+    static let newSession = Command("new", "session", [.init(name: "--agent", value: Sessions.agents.joined(separator: "|")), .init(name: "--name", value: "name")],
+                                    operands: ["[<owner>/<repo>]"], text: "")
 }
 
 struct ParsedCommand: Equatable {
     let name: String
     let arguments: [String]
+    /// Reads `/list_sessions`, and also `/list sessions`, `/list-sessions` and `/list s`.
     init(_ text: String) {
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        // iPhones turn `--` into a dash.
+        var words = text.split(whereSeparator: \.isWhitespace).map { $0.hasPrefix("—") ? "--" + $0.dropFirst() : String($0) }
         let command = (words.first ?? "").split(separator: "@", maxSplits: 1).first.map(String.init) ?? ""
-        let normalized = command.lowercased().replacingOccurrences(of: "-", with: "_")
-        name = normalized.hasPrefix("/") ? String(normalized.dropFirst()) : normalized
-        arguments = Array(words.dropFirst())
+        words = [command.hasPrefix("/") ? String(command.dropFirst()) : command] + words.dropFirst()
+        if case .command(let found, let rest) = Command.match(words) { self.init(command: found.name, rest); return }
+        self.init(command: words[0], Array(words.dropFirst()))
     }
+    init(command: String, _ arguments: [String]) {
+        name = command.lowercased().replacingOccurrences(of: "[ -]", with: "_", options: .regularExpression)
+        self.arguments = arguments
+    }
+    var inTerminal: Command? { Command.all.first { $0.telegramName == name } }
+    /// `herd run update` does the work itself, where the bot's command starts the update job.
+    /// `herd new session` takes any directory, where the bot's command takes trusted projects.
+    var isSameInTerminal: Bool { BotCommand.all.contains { $0.name == name } && !["run_update", "new_session"].contains(name) }
     func validateArity(_ range: ClosedRange<Int>) throws {
         guard range.contains(arguments.count) else { throw VitalsError("Wrong arguments for /\(name); see /help") }
     }
@@ -58,9 +70,10 @@ struct BotReply: Equatable {
     /// Plain-text form for the CLI, with each button as the command to type.
     var plain: String {
         ([text] + buttons.flatMap { $0 }.map { button in
-            var words = button.data.dropFirst().components(separatedBy: " ")
-            words[0] = words[0].hasPrefix("new_session_") ? "command " + words[0] : words[0].replacingOccurrences(of: "_", with: "-")
-            let line = "  herd " + words.joined(separator: " ")
+            let command = ParsedCommand(button.data)
+            // Only the bot has pages.
+            let name = command.isSameInTerminal && !command.arguments.contains("--page") ? command.inTerminal?.name : nil
+            let line = "  herd " + ([name ?? "run command \(command.name)"] + command.arguments).joined(separator: " ")
             // A command that holds only an ID, such as a Mac's, does not say what it is for.
             let named = button.text.split(separator: " ").last.map { line.lowercased().contains($0.lowercased()) } ?? true
             return named ? line : line + "  # " + button.text
@@ -83,30 +96,41 @@ struct CommandDispatcher {
     func reply(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> BotReply {
         if BotCommand.healthNames.contains(command.name) { return try healthReply(command) }
         if Machines.commands.contains(command.name) { return try machinesReply(command) }
-        guard ["new_session_claude", "new_session_codex", "kill_session"].contains(command.name),
-              command.arguments.isEmpty || command.arguments.first == "--page" else {
-            return try await dispatch(command, ack: ack)
-        }
-        var requestedPage = 1
-        if !command.arguments.isEmpty {
-            try command.validateArity(2...2)
-            guard let page = Int(command.arguments[1]), page > 0 else { throw VitalsError("Page must be a positive integer") }
+        guard ["new_session", "kill_session"].contains(command.name) else { return try await dispatch(command, ack: ack) }
+        var requestedPage = 1, words = command.arguments
+        if let flag = words.firstIndex(of: "--page") {
+            guard flag == words.count - 2, let page = Int(words[flag + 1]), page > 0 else { throw VitalsError("Page must be a positive integer") }
             requestedPage = page
+            words.removeLast(2)
         }
         let choices: [BotReply.Button]
         let title: String
         if command.name == "kill_session" {
+            guard words.isEmpty else { return try await dispatch(command, ack: ack) }
             choices = sessions.killChoices()
             guard !choices.isEmpty else { return BotReply(text: "No agent sessions running.") }
             title = "End which agent session?"
         } else {
+            let given: Command.Arguments
+            do { given = try BotCommand.newSession.parse(words) } catch let error as UsageError {
+                throw VitalsError("\(error.problem). Use /new_session \(BotCommand.all.first { $0.name == command.name }?.arguments ?? "")")
+            }
             try sessions.requireRemoteControl()
-            let agent = command.name == "new_session_claude" ? "claude" : "codex"
+            guard let agent = given["--agent"] else {
+                let buttons = Sessions.agents.map { [BotReply.Button(text: sessions.agentName($0), data: (["/new_session", "--agent", $0] + words).joined(separator: " "))] }
+                guard buttons.allSatisfy({ $0[0].data.utf8.count <= BotReply.maxButtonData }) else {
+                    throw VitalsError("This is too long for a button. Add --agent \(Sessions.agents.joined(separator: " or --agent "))")
+                }
+                return BotReply(text: "Start which agent?", buttons: buttons)
+            }
+            if let project = given.operands.first {
+                return try await sessions.start(agent: agent, project: project, requestedName: given["--name"], ack: ack)
+            }
             let projects = sessions.trustedProjects(agent)
             guard !projects.isEmpty else {
                 return Self.markingFolder("No folders in ~/git are trusted for \(sessions.agentName(agent)) yet, so a session would stop at the trust prompt. " + sessions.trustHint(agent))
             }
-            choices = projects.map { BotReply.Button(text: $0, data: "/\(command.name) \($0)") }
+            choices = projects.map { BotReply.Button(text: $0, data: (["/new_s"] + words + [$0]).joined(separator: " ")) }
             title = "Start a \(sessions.agentName(agent)) session in which folder? (trusted folders in ~/git)"
         }
         let pageSize = 8
@@ -117,11 +141,14 @@ struct CommandDispatcher {
         var buttons: [[BotReply.Button]] = []
         for choice in choices[start..<min(start + pageSize, choices.count)] {
             if choice.data.utf8.count <= BotReply.maxButtonData { buttons.append([choice]) }
-            else { text += "\nToo long for a button; type \(choice.data)" }
+            else { text += "\nToo long for a button; type \(choice.data.replacingOccurrences(of: "/new_s ", with: "/new_session "))" }
         }
+        let typed = (["/" + command.name] + words).joined(separator: " ")
         var navigation: [BotReply.Button] = []
-        if page > 1 { navigation.append(.init(text: "Previous", data: "/\(command.name) --page \(page - 1)")) }
-        if page < pageCount { navigation.append(.init(text: "Next", data: "/\(command.name) --page \(page + 1)")) }
+        for (title, number) in [("Previous", page - 1), ("Next", page + 1)] where (1...pageCount).contains(number) {
+            let data = "\(typed) --page \(number)"
+            if data.utf8.count <= BotReply.maxButtonData { navigation.append(.init(text: title, data: data)) } else { text += "\n\(title): type \(data)" }
+        }
         if !navigation.isEmpty { buttons.append(navigation) }
         return Self.markingFolder(text, buttons: buttons)
     }
@@ -133,26 +160,35 @@ struct CommandDispatcher {
         switch command.name {
         case "help", "start":
             return Self.markingFolder(BotCommand.all.map { "/\($0.name) \($0.arguments) — \($0.description)" }.joined(separator: "\n"))
-        case "new_session_claude", "new_session_codex":
-            try command.validateArity(1...2)
-            return try await sessions.start(agent: command.name == "new_session_claude" ? "claude" : "codex", project: command.arguments[0], requestedName: command.arguments.dropFirst().first, ack: ack)
         case "kill_session":
             try command.validateArity(1...1); return BotReply(text: try sessions.kill(command.arguments[0]))
         case "list_sessions": try command.validateArity(0...0); return sessions.list()
         case "list_directories": try command.validateArity(0...0); return try sessions.directories()
-        default: return BotReply(text: try await run(command, ack: ack))
+        case "run_update", "list_outdated", "read_update_log": return BotReply(text: try await run(command, ack: ack))
+        default: return incomplete(command)
         }
+    }
+    /// Offers what fits `/list`, or a name without its verb such as `/status`. A button cannot repeat the words
+    /// after the command, so with any it would do something else.
+    private func incomplete(_ command: ParsedCommand) -> BotReply {
+        if let terminal = command.inTerminal { return BotReply(text: "This works only in a terminal on the Mac: herd \(terminal.name)") }
+        let matches = BotCommand.all.filter {
+            $0.name.hasPrefix(command.name + "_") || $0.name.hasSuffix("_" + command.name) || command.name.hasPrefix($0.name + "_")
+        }
+        guard !matches.isEmpty else { return BotReply(text: "Unknown command. Send /help for available commands.") }
+        return BotReply(text: "/\(command.name) is not a full command. These are:\n" + matches.map { "/\($0.name) — \($0.description)" }.joined(separator: "\n"),
+                        buttons: !command.arguments.isEmpty ? [] : matches.map { [.init(text: $0.name.replacingOccurrences(of: "_", with: " "), data: "/" + $0.name)] })
     }
     private func run(_ command: ParsedCommand, ack: (String) async throws -> Void) async throws -> String {
         switch command.name {
-        case "update":
+        case "run_update":
             try command.validateArity(0...0)
-            if Updater.running(paths) { return "An update is already running. /update_log shows progress." }
+            if Updater.running(paths) { return "An update is already running. /read_update_log shows progress." }
             _ = try runner.output("launchctl", ["kickstart", "gui/\(getuid())/\(Paths.label).update"])
-            return "Update requested. See /update_log for progress."
-        case "outdated":
+            return "Update requested. See /read_update_log for progress."
+        case "list_outdated":
             try command.validateArity(0...0)
-            if Updater.running(paths) { return "An update is running. Use /update_log." }
+            if Updater.running(paths) { return "An update is running. Use /read_update_log." }
             try await ack("Checking for available updates…")
             _ = try? runner.output("brew", ["update", "--quiet"], timeout: 120)
             var result = ["Available updates"]
@@ -167,9 +203,8 @@ struct CommandDispatcher {
                     result.append("\(title): \(body.isEmpty ? "up to date" : body)")
                 } catch { result.append("\(title): check unavailable") }
             }
-            return result.joined(separator: "\n") + "\n/update installs the configured tools. Install macOS updates manually."
-        case "update_log": try command.validateArity(0...0); return try updateLog()
-        default: return "Unknown command. Send /help for available commands."
+            return result.joined(separator: "\n") + "\n/run_update installs the configured tools. Install macOS updates manually."
+        default: try command.validateArity(0...0); return try updateLog()
         }
     }
     func network() -> ReportBlock {
@@ -200,7 +235,7 @@ struct CommandDispatcher {
         }
         return Self.updateHeader(row, status: status) + "\n\(body)"
     }
-    /// Header of /update_log: status (marking dry runs), start time and step
+    /// Header of /read_update_log: status (marking dry runs), start time and step
     /// counts. Failed steps are listed only when there are any.
     static func updateHeader(_ row: [String: SQLValue], status: String) -> String {
         let dryRun = row["dry_run"]?.double == 1 ? " (dry run)" : ""

@@ -2,7 +2,7 @@
 
 tap "dotsecenv/tap"
 
-# Unattended updates (`herd update` runs topgrade)
+# Unattended updates (`herd run update` runs topgrade)
 brew "topgrade"
 
 # Telegram credentials are read through dotsecenv from a GnuPG keyring

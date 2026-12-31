@@ -84,19 +84,19 @@ restart cannot terminate an upgrade in progress.
 
 | CLI invocation | Behavior |
 |---|---|
-| `herd temps` | Print sorted-key JSON containing die average, maximum, and individual sensors on Apple Silicon |
-| `herd healthcheck [--no-notify]` | Collect and persist one health check, print its report, and optionally notify |
-| `herd status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals` | Print the corresponding Telegram report as plain text |
-| `herd compact` | Summarize whole days older than seven days in SQLite |
-| `herd tempwatch [--no-notify]` | Collect one temperature sample, persist spike/alert state, and optionally notify |
-| `herd update [--dry-run] [--no-notify]` | Run configured topgrade steps, persist/log the outcome, and apply eligible restart/self-update actions |
-| `herd bot` | Run the authorized Telegram command loop |
-| `herd credentials check` | Read/validate dotsecenv Telegram credentials without printing them or contacting Telegram |
-| `herd bot --print-commands` | Print the BotFather menu without credentials or network access |
-| `herd new-session --agent claude\|codex [directory] [name]` | Start a session in any directory, or pick one of the folders that agent trusts |
-| `herd outdated`, `update-log`, `list-sessions`, `kill-session`, `list-directories` | Run the matching bot command locally |
-| `herd command <name> [arguments]` | Execute any bot command locally using the same dispatcher |
-| `herd connect [user@]host` | Open Screen Sharing to a host, with the account saved by `herd reboot setup` unless one is given |
+| `herd read temps` | Print sorted-key JSON containing die average, maximum, and individual sensors on Apple Silicon |
+| `herd run healthcheck [--no-notify]` | Collect and persist one health check, print its report, and optionally notify |
+| `herd read status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Print the corresponding Telegram report as plain text |
+| `herd run compact` | Summarize whole days older than seven days in SQLite |
+| `herd run tempwatch [--no-notify]` | Collect one temperature sample, persist spike/alert state, and optionally notify |
+| `herd run update [--dry-run] [--no-notify]` | Run configured topgrade steps, persist/log the outcome, and apply eligible restart/self-update actions |
+| `herd run bot` | Run the authorized Telegram command loop |
+| `herd check credentials` | Read/validate dotsecenv Telegram credentials without printing them or contacting Telegram |
+| `herd run bot --print-commands` | Print the BotFather menu without credentials or network access |
+| `herd new session --agent claude\|codex [--name name] [directory]` | Start a session in any directory, or pick one of the folders that agent trusts |
+| `herd list outdated`, `list sessions`, `list directories`, `kill session` | Run the matching bot command locally |
+| `herd run command <name> [arguments]` | Execute any bot command locally using the same dispatcher |
+| `herd connect [machine] [user@]host` | Open Screen Sharing to a host, with the account saved by `herd add machine --rebootable` unless one is given |
 | `herd install [--dry-run] [--from-update]` | Install or refresh local integration, or print the plan |
 | `herd version`, `--version` | Print the release, or `git describe` for a build from a checkout |
 | `herd help`, `--help`, `-h` | Print CLI help. Subcommands also accept `--help` |
@@ -238,7 +238,7 @@ created, migrated, nor deleted. Users transfer values with dotsecenv's stdin-bas
 `secret store`, validate them, and remove old copies themselves. See
 [Telegram setup](../../README.md#setup) for the full operational sequence.
 
-`herd credentials check` / `make credentials-check` validates both lookups
+`herd check credentials` / `make credentials-check` validates both lookups
 without printing values or contacting Telegram. Installation runs the same check
 before any mutation; dry runs skip it. No vault is needed for help/menu, tests,
 local commands, or `--no-notify`. Missing dotsecenv/config/secret, denied access,
@@ -334,7 +334,7 @@ outside the open interval 0–150°C. Sensor names containing `tdie` supply the 
 average and maximum. Values are rounded to two decimals; absence of die samples
 is an error instead of a zero-temperature success. The reader's output is Codable
 JSON with `cpu_die_avg`, `cpu_die_max`, `sensors`, `smc` and `parts`.
-`herd temps` and the health check read the SMC temperatures, which takes 0.7 seconds; the app and the temperature job do not.
+`herd read temps` and the health check read the SMC temperatures, which takes 0.7 seconds; the app and the temperature job do not.
 
 Every scheduled temperature check performs these transitions:
 
@@ -372,10 +372,12 @@ shutdown. It checks for up to two seconds, independently of a pending poll.
 Otherwise it announces a pause, or a stop if Telegram is turned off in the
 configuration. Updates not yet processed stay unacknowledged for the next start.
 
-Telegram and the CLI share one command registry. The CLI spells names with
-hyphens (`herd list-sessions`), Telegram with underscores. `herd new-session`
-requires `--agent`, where Telegram has one command per agent. `herd update` does
-the work directly; use `herd command update` to start the update job as Telegram
+Telegram and the CLI have the same commands: a verb and a noun, with a space in
+the CLI (`herd list sessions`) and an underscore in Telegram (`/list_sessions`),
+whose command names allow nothing else. A test compares both tables and lists the
+commands that only one has. `herd new session` requires `--agent`, where Telegram
+asks with buttons. `herd run update` does the work directly; use
+`herd run command run_update` to start the update job as Telegram
 does. Restarting other Macs is available only in the terminal.
 
 | Command | Implemented behavior |
@@ -473,7 +475,7 @@ Startup observes the pane once per second for up to the configured window,
 returning early for an agent failure, trust/login prompt, a Claude session URL,
 or a live Codex pane after at least three seconds. A failed new session is killed
 and its diagnostic tail reported. So is one that Telegram started and a prompt
-blocks. `herd new-session` keeps a blocked session and prints the `tmux attach`
+blocks. `herd new session` keeps a blocked session and prints the `tmux attach`
 command, so the user can answer the agent. Successful sessions disable
 `remain-on-exit` and return connection instructions. Ending a session
 does not delete its agent-managed worktree or resumable conversation.
@@ -556,7 +558,7 @@ A topgrade `--dry-run` does not restart jobs or self-update; it still executes
 configured version checks and records a run/log. `--no-notify` is separate.
 Results include duration, step outcome, upgrades, restart results, and self-update
 information. Non-OK completed runs attach the full log. The newest 20 update logs
-are retained after successful reporting. `/update_log` only reads paths resolved
+are retained after successful reporting. `/read_update_log` only reads paths resolved
 under this installation's update-log directory; it does not read arbitrary
 paths supplied in a database row.
 

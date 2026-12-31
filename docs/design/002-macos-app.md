@@ -93,11 +93,11 @@ license.
 
 ## Part 2: permissions
 
-- `herd permissions` checks App Management by writing and deleting a small file
+- `herd check permissions` checks App Management by writing and deleting a small file
   inside an installed app, as Homebrew does. If access is missing it opens the
   right page in System Settings. `herd install` runs the check in a terminal;
   `--dry-run` and `--from-update` skip it.
-- Each update records the result. `/status` shows it as a row, without making the
+- Each update records the result. `/read_status` shows it as a row, without making the
   Mac's health degraded.
 - The bot and the CLI start tmux with `responsibility_spawnattrs_setdisclaim`, so
   macOS treats the `claude` or `codex` program as responsible for itself. If macOS
@@ -123,7 +123,7 @@ license.
 - The app samples every 3 seconds on mains power, and every 30 seconds on battery or
   in Low Power Mode. It switches when the power source or mode changes.
 - It writes one row a minute, with the mean and peak of each metric, to a new
-  `metric_minutes` table. `herd compact` deletes rows older than 7 days.
+  `metric_minutes` table. `herd run compact` deletes rows older than 7 days.
 - Every hour, and when the window opens, it reads the latest GitHub release. "Update and restart" runs
   `brew upgrade --cask herdofmacs`, reopens the app and restarts the jobs. It waits
   for a running update to finish first.

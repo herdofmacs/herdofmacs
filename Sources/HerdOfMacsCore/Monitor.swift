@@ -58,7 +58,7 @@ package final class Monitor: @unchecked Sendable {
         switch state {
         case .ok: (title, detail) = ("All good", checked)
         case .update: (title, detail) = ("All good, update ready", checked)
-        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd status in Terminal for the reasons" : problems.joined(separator: "\n"))
+        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd read status in Terminal for the reasons" : problems.joined(separator: "\n"))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
         return Dashboard(state: state, critical: check?["overall_status"]?.string == "CRITICAL", title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,

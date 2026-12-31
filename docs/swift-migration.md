@@ -102,7 +102,7 @@ launchd or sensor readings. Before using the new jobs on the always-on Mac:
 4. Run `make healthcheck ARGS=--no-notify` and
    `make update ARGS="--dry-run --no-notify"`. Check the database/logs;
    the update dry run must not restart jobs or pull commits.
-5. Exercise /status, /history, /outdated and a stub-agent session on an
+5. Exercise /read_status, /read_history, /list_outdated and a stub-agent session on an
    isolated tmux server; then validate authorized Telegram delivery and
    normal scheduling. Do not infer successful alerts from a running PID.
 

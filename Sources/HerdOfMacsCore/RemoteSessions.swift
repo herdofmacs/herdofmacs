@@ -58,12 +58,13 @@ struct RemoteSessions {
         Self.ordered(try ask(host, ["tmux", "list-sessions", "-F", "'herd:#{session_name}|#{@rc_agent}'"]).output)
     }
 
-    /// What the host's own `herd list-sessions` prints. Without herd there, its tmux sessions.
+    /// What the host's own `herd list sessions` prints. Without herd there, its tmux sessions.
     func list(host: String) throws -> String {
         let host = try Self.checked(host)
         if try ask(host, ["command", "-v", "herd"]).succeeded {
+            // Versions before the verbs know only this spelling.
             let own = try ask(host, ["herd", "list-sessions"])
-            guard own.succeeded else { throw VitalsError("herd list-sessions failed on \(host): \(own.output.suffix(500))") }
+            guard own.succeeded else { throw VitalsError("herd list sessions failed on \(host): \(own.output.suffix(500))") }
             return own.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let found = try sessions(host)
@@ -71,18 +72,19 @@ struct RemoteSessions {
             + found.map { "\($0.session)|\($0.agent)" }.joined(separator: "\n")
     }
 
-    func attach(host: String, name: String?) throws -> Int32 {
-        let host = try Self.checked(host)
+    /// Without a host, the session is on this machine and nothing needs to reconnect.
+    func attach(host: String?, name: String?) throws -> Int32 {
+        guard let host = try host.map(Self.checked) else { return try attachHere(name) }
         let session: String
         if let name {
             guard try ask(host, ["tmux", "has-session", "-t", Self.word("=" + name)]).succeeded else {
-                throw VitalsError("No tmux session named \(name) on \(host). Run herd attach-session --machine \(host) to choose one.")
+                throw VitalsError("No tmux session named \(name) on \(host). Run herd connect session --machine \(host) to choose one.")
             }
             session = name
         } else {
             let found = try sessions(host)
             guard !found.isEmpty else { throw VitalsError("No tmux sessions on \(host).") }
-            session = found[try choose(found.map(\.session), found.map { $0.agent.isEmpty ? "" : "  (\($0.agent))" }, "Which session on \(host)?")].session
+            session = try choose(found, "Which session on \(host)?")
         }
         // The host answered above, so from here a failed connection is a lost one and is tried again.
         let arguments = ["-t"] + Self.options + ["--", host, Self.remote(["tmux", "attach-session", "-t", try Self.word("=" + session)])]
@@ -102,6 +104,18 @@ struct RemoteSessions {
         }
     }
 
+    private func choose(_ found: [(session: String, agent: String)], _ question: String) throws -> String {
+        found[try choose(found.map(\.session), found.map { $0.agent.isEmpty ? "" : "  (\($0.agent))" }, question)].session
+    }
+    private func attachHere(_ name: String?) throws -> Int32 {
+        // tmux fails when no server runs, which means no sessions.
+        let found = Self.ordered(try runner.run(Invocation(executable: "tmux", arguments: ["list-sessions", "-F", "herd:#{session_name}|#{@rc_agent}"])).output)
+        guard !found.isEmpty else { throw VitalsError("No tmux sessions on this machine.") }
+        let session = try name ?? choose(found, "Which session?")
+        guard found.contains(where: { $0.session == session }) else { throw VitalsError("No tmux session named \(session) on this machine. Run herd connect session to choose one.") }
+        return try runner.run(Invocation(executable: "tmux", arguments: ["attach-session", "-t", "=" + session], timeout: 0, interactive: true)).status
+    }
+
     /// Starts an agent on the host and returns its tmux session.
     func start(host: String, agent: String, directory: String?, name: String?) throws -> String {
         let host = try Self.checked(host)
@@ -110,18 +124,18 @@ struct RemoteSessions {
         guard try ask(host, ["command", "-v", "herd"]).succeeded else { return try startPlain(host: host, agent: agent, directory: directory, name: name) }
         let before = name == nil ? try sessions(host).map(\.session) : []
         // The host's herd keeps its own rules: trusted folders, the session limit and worktrees. It may ask which folder.
-        let words = try ["herd", "new-session", "--agent", agent] + [directory, name].compactMap { $0 }.map(Self.word)
+        let words = try ["herd", "new-session", "--agent", agent] + (name.map { ["--name", $0] } ?? []) + (directory.map { [try Self.word($0)] } ?? [])
         let status = try runner.run(Invocation(executable: "ssh", arguments: ["-t"] + Self.options + ["--", host, Self.remote(words)], timeout: 0, interactive: true)).status
-        guard status == 0 else { throw VitalsError("herd new-session failed on \(host) (status \(status)).") }
+        guard status == 0 else { throw VitalsError("herd new session failed on \(host) (status \(status))." + (name == nil ? "" : " A name needs the same version of herd there.")) }
         if let name { return "\(name)-\(agent)" }
         let new = try sessions(host).map(\.session).filter { !before.contains($0) && $0.hasSuffix("-" + agent) }
-        guard new.count == 1 else { throw VitalsError("The session started, but herd cannot tell which one it is. Run herd attach-session --machine \(host) to choose it.") }
+        guard new.count == 1 else { throw VitalsError("The session started, but herd cannot tell which one it is. Run herd connect session --machine \(host) to choose it.") }
         return new[0]
     }
     /// Without herd on the host there is no trust check, session limit, worktree or folder picker.
     private func startPlain(host: String, agent: String, directory: String?, name: String?) throws -> String {
         guard let directory else {
-            throw VitalsError("herd is not installed on \(host), so it cannot ask which folder. Pass one: herd new-session --machine \(host) --agent \(agent) <directory> [name]")
+            throw VitalsError("herd is not installed on \(host), so it cannot ask which folder. Pass one: herd new session --machine \(host) --agent \(agent) <directory>")
         }
         let folder = URL(fileURLWithPath: directory).lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression).prefix(26)
         let name = name ?? String(folder), session = "\(name)-\(agent)"

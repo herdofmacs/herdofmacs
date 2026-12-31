@@ -18,7 +18,7 @@ make ci
 make app VERSION=0.0.0
 ln -s "$root/dist/HerdOfMacs.app/Contents/Helpers/herd" "$temp/herdofmacs"
 [[ "$(cd "$temp" && ./herdofmacs version)" == "herd 0.0.0" ]]
-(cd "$temp" && env -u HERDOFMACS_DIR HOME="$temp/home" ./herdofmacs config repair)
+(cd "$temp" && env -u HERDOFMACS_DIR HOME="$temp/home" ./herdofmacs repair config)
 [[ -z "$(git status --porcelain)" ]] || { echo "The build changed the checkout." >&2; exit 1; }
 
 # Read again after the tests: a push in between needs its own run.

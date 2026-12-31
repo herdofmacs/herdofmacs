@@ -55,7 +55,7 @@ final class AuthRestartSetupTests: TemporaryTest {
         XCTAssertTrue(message.contains(reference))
         XCTAssertTrue(message.contains("\n  Host:    \(host)\n"))
         XCTAssertTrue(message.contains("\n  Secret:  \(reference)\n"))
-        XCTAssertTrue(message.hasSuffix("\n  herd reboot --machine \(host)\n"))
+        XCTAssertTrue(message.hasSuffix("\n  herd reboot machine \(host)\n"))
         XCTAssertEqual(readText(directory.appendingPathComponent("store-arguments")).split(separator: "\n").map(String.init),
                        ["--config", directory.path + "/.config/dotsecenv/config", "--vault",
                         paths.config.appendingPathComponent("vault").path, "secret", "store", "--", reference])
@@ -119,7 +119,7 @@ final class AuthRestartSetupTests: TemporaryTest {
     func testCLISetupWithoutPasswordReferenceCanDryRun() throws {
         let runner = ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path])
         let result = try runner.run(Invocation(executable: repository.appendingPathComponent(".build/debug/herd").path,
-            arguments: ["reboot", "setup", "admin@macmini.local", "--dry-run"]))
+            arguments: ["add", "machine", "admin@macmini.local", "--rebootable", "--dry-run"]))
         XCTAssertEqual(result.status, 0, result.output)
         XCTAssertTrue(result.output.contains("[dry-run]"))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
@@ -131,7 +131,7 @@ final class AuthRestartSetupTests: TemporaryTest {
                             ("my-mac-mini.other.test", "MY_MAC_MINI.OTHER.TEST"),
                             ("macmini.local.", "MACMINI.LOCAL"), ("a", "A")] {
             let result = try runner.run(Invocation(executable: repository.appendingPathComponent(".build/debug/herd").path,
-                arguments: ["reboot", "setup", "admin@" + host, "--password-secret", "--dry-run"]))
+                arguments: ["add", "machine", "admin@" + host, "--rebootable", "--password-secret", "--dry-run"]))
             XCTAssertEqual(result.status, 0, result.output)
             XCTAssertTrue(result.output.contains("authrestart::" + key), result.output)
         }

@@ -44,9 +44,9 @@ final class AuthRestartTests: TemporaryTest {
         try restart.remember(.init(host: "macmini.local", user: "admin", passwordSecret: nil))
         let before = readText(restart.hostsFile)
         let runner = ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path])
-        for arguments in [["setup", "admin@macmini.local"], ["--machine", "macmini.local"]] {
+        for arguments in [["add", "machine", "admin@macmini.local", "--rebootable"], ["reboot", "macmini.local"]] {
             let result = try runner.run(Invocation(executable: repository.appendingPathComponent(".build/debug/herd").path,
-                arguments: ["reboot"] + arguments + ["--password-secret", "other::ACCOUNT", "--dry-run"]))
+                arguments: arguments + ["--password-secret", "other::ACCOUNT", "--dry-run"]))
             XCTAssertEqual(result.status, 0, result.output)
             XCTAssertTrue(result.output.contains("other::ACCOUNT"), result.output)
         }
@@ -92,7 +92,7 @@ final class AuthRestartTests: TemporaryTest {
         defer { close(master); close(terminal) }
         let process = Process(), errors = Pipe()
         process.executableURL = repository.appendingPathComponent(".build/debug/herd")
-        process.arguments = ["reboot"]
+        process.arguments = ["reboot", "machine"]
         process.environment = ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]
         process.standardInput = FileHandle(fileDescriptor: terminal, closeOnDealloc: false)
         process.standardError = errors
@@ -181,7 +181,7 @@ final class AuthRestartTests: TemporaryTest {
         try restart.remember(.init(host: "macmini.local", user: "admin", passwordSecret: nil))
         let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
             Invocation(executable: repository.appendingPathComponent(".build/debug/herd").path,
-                       arguments: ["reboot", "--machine", "macmini.local"], timeout: 5))
+                       arguments: ["reboot", "machine", "macmini.local"], timeout: 5))
         XCTAssertEqual(result.status, 1, result.output)
         XCTAssertFalse(result.timedOut)
         XCTAssertTrue(result.output.contains("terminal is required"))
@@ -333,18 +333,29 @@ final class AuthRestartTests: TemporaryTest {
             if let expected { XCTAssertEqual(try promptForMachine(targets, input: terminal), expected) }
             else { XCTAssertThrowsError(try promptForMachine(targets, input: terminal), answer) }
         }
-        XCTAssertThrowsError(try promptForMachine([])) { XCTAssertTrue(String(describing: $0).contains("herd reboot setup")) }
+        XCTAssertThrowsError(try promptForMachine([])) { XCTAssertTrue(String(describing: $0).contains("herd add machine user@host --rebootable")) }
         let pipe = Pipe()
         XCTAssertThrowsError(try promptForMachine(targets, input: pipe.fileHandleForReading.fileDescriptor)) {
-            XCTAssertTrue(String(describing: $0).contains("--machine name. Configured: a.local, b.local"))
+            XCTAssertTrue(String(describing: $0).contains("Name the machine. Configured: a.local, b.local"))
         }
     }
 
-    func testRebootOptionsRequireNamedValues() throws {
-        XCTAssertEqual(try Application.rebootOptions([]), [:])
-        XCTAssertEqual(try Application.rebootOptions(["--password-secret", "a::B", "--machine", "mini.local"]), ["--machine": "mini.local", "--password-secret": "a::B"])
-        for refused in [["mini.local"], ["--machine"], ["--machine", "--password-secret", "a::B"], ["--machine", "a", "--machine", "b"], ["--force", "x"]] {
-            XCTAssertThrowsError(try Application.rebootOptions(refused))
+    func testRebootAndAddTakeTheMachineAndNamedOptions() throws {
+        func parse(_ line: String) throws -> (String, Command.Arguments) {
+            guard case .command(let command, let rest) = Command.match(line.components(separatedBy: " ")) else { throw VitalsError(line) }
+            return (command.name, try command.parse(rest))
+        }
+        let (reboot, given) = try parse("reboot mini.local --password-secret a::B")
+        XCTAssertEqual(reboot, "reboot machine")
+        XCTAssertEqual(given.operands, ["mini.local"])
+        XCTAssertEqual(given["--password-secret"], "a::B")
+        XCTAssertEqual(try parse("reboot machine").1.operands, [])
+        XCTAssertEqual(try parse("add machine admin@mini --rebootable --password-secret --dry-run").1["--password-secret"], "")
+        XCTAssertEqual(try parse("add admin@mini --password-secret a::B --rebootable").1["--password-secret"], "a::B")
+        // The form before the verbs must not reach SSH as something else.
+        for refused in ["reboot setup admin@mini", "reboot --machine mini", "reboot a b", "reboot mini --password-secret", "reboot mini --force",
+                        "add machine admin@mini", "add machine --rebootable", "add a@b --rebootable --rebootable"] {
+            XCTAssertThrowsError(try parse(refused), refused)
         }
     }
 

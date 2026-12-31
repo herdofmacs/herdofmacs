@@ -1,0 +1,222 @@
+import Foundation
+
+/// One command of `herd`: a verb and, for most, what it acts on. The help and the argument check read
+/// this table. Telegram has the same names, joined with `_`; see `BotCommand.all`.
+struct Command {
+    struct Option {
+        let name: String
+        /// What follows the flag, or empty for a switch. `a|b` lists every accepted value.
+        var value = ""
+        var required = false
+        var valueIsOptional = false
+        var choices: [String] { value.contains("|") ? value.components(separatedBy: "|") : [] }
+        var usage: String {
+            let text = value.isEmpty ? name : "\(name) \(valueIsOptional ? "[\(value)]" : value)"
+            return required ? text : "[\(text)]"
+        }
+    }
+    struct Arguments {
+        /// A switch, and an optional value that was not given, hold an empty text.
+        var options: [String: String] = [:]
+        var operands: [String] = []
+        subscript(option: String) -> String? { options[option] }
+        func has(_ option: String) -> Bool { options[option] != nil }
+    }
+    let verb, noun: String
+    let options: [Option]
+    /// Optional ones are in brackets. `[arguments]` takes every word that is left.
+    let operands: [String]
+    /// The first sentence stands alone in `herd help`.
+    let text: String
+    init(_ verb: String, _ noun: String = "", _ options: [Option] = [], operands: [String] = [], text: String) {
+        self.verb = verb; self.noun = noun; self.options = options; self.operands = operands; self.text = text
+    }
+
+    private static let dryRun = Option(name: "--dry-run"), noNotify = Option(name: "--no-notify")
+    private static let machine = Option(name: "--machine", value: "host")
+    static let all: [Command] = [
+        Command("read", "status", text: "Show health now, what is wrong or unusual, and sign-ins"),
+        Command("read", "vitals", text: "Show sensor readings, power use, network addresses and the version"),
+        Command("read", "history", operands: ["[N]"], text: "Show the last N checks and how now compares (default 5, max 20)"),
+        Command("read", "cpu", text: "Show CPU and load trends over 24 hours"),
+        Command("read", "load", text: "Show load now and its trend over 24 hours"),
+        Command("read", "memory", text: "Show memory and swap trends over 24 hours"),
+        Command("read", "swap", text: "Show swap usage over 24 hours"),
+        Command("read", "thermals", text: "Show every named temperature sensor, and 24-hour trends"),
+        Command("read", "temps", text: "Print every temperature sensor as JSON"),
+        Command("read", "update-log", text: "Show progress or result of the last update"),
+        Command("check", "config", text: "Validate the settings and report excluded marketplace steps"),
+        Command("check", "credentials", text: "Verify dotsecenv access without printing values"),
+        Command("check", "permissions", text: "Check whether macOS lets herd update other apps"),
+        Command("repair", "config", text: "Back up the settings and enable missing marketplace steps. Creates the settings file if there is none"),
+        Command("run", "update", [dryRun, noNotify, Option(name: "--app")],
+                text: "Run topgrade, track results and restart jobs. With --app alone, upgrade only HerdOfMacs.app with Homebrew and restart it"),
+        Command("run", "healthcheck", [noNotify], text: "Collect metrics, store a check, send alerts"),
+        Command("run", "tempwatch", [noNotify], text: "Sample temperatures and advance alert state"),
+        Command("run", "compact", text: "Summarize whole days older than a week"),
+        Command("run", "bot", [Option(name: "--print-commands")], text: "Run the authorized Telegram command loop, or print its command menu"),
+        Command("run", "command", operands: ["<name>", "[arguments]"], text: "Run a command as Telegram does, e.g. run command run_update"),
+        Command("new", "session", [Option(name: "--agent", value: "claude|codex", required: true), Option(name: "--name", value: "name"), machine], operands: ["[directory]"],
+                text: "Start an agent session to control from its mobile app. Asks which trusted folder if no directory is given. With --machine, starts it on that Mac over SSH and attaches to it"),
+        Command("list", "sessions", [machine], text: "List running Claude and Codex sessions, here or on another Mac over SSH"),
+        Command("list", "machines", text: "On the gateway: list your Macs and when each was last connected"),
+        Command("list", "directories", text: "List the trusted folders Telegram can start a session in"),
+        Command("list", "outdated", text: "List available updates without installing them"),
+        Command("connect", "machine", operands: ["[user@]host"], text: "Open Screen Sharing to another Mac"),
+        Command("connect", "session", [machine], operands: ["[name]"],
+                text: "Open a running tmux session in this terminal. Asks which if no name is given. With --machine, opens one on another Mac over SSH and reconnects after sleep or network loss"),
+        Command("kill", "session", operands: ["[name]"], text: "End an agent session"),
+        Command("add", "machine", [Option(name: "--rebootable", required: true), Option(name: "--password-secret", value: "reference", valueIsOptional: true), dryRun], operands: ["user@host"],
+                text: "Let this machine restart another Mac past FileVault. Deploys a restricted restart key over normal SSH, and asks for an optional password to store, or reads stdin"),
+        Command("reboot", "machine", [Option(name: "--password-secret", value: "reference"), dryRun], operands: ["[host]"],
+                text: "Restart another Mac past FileVault once. `herd reboot machine` without a host asks which"),
+        Command("remove", "machine", operands: ["[host]"], text: "On the gateway: remove a Mac from the chat, by its Tailscale name"),
+        Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
+        Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
+        Command("version", text: "Show the version"),
+        Command("help", operands: ["[arguments]"], text: "Show this help, or the help of one command"),
+    ]
+    /// What a verb with several commands is for.
+    static let summaries = ["read": "Print a report or a reading", "check": "Test a part of the setup", "run": "Run a job in this terminal",
+                            "list": "List what you have", "connect": "Open another Mac's screen, or a session"]
+    private static let spellings = [["session", "sessions", "s"], ["machine", "machines", "m"], ["directories", "directory", "dir", "d"], ["outdated", "o"]]
+
+    var name: String { noun.isEmpty ? verb : "\(verb) \(noun)" }
+    var telegramName: String { Self.normalized(name.replacingOccurrences(of: " ", with: "-")).replacingOccurrences(of: "-", with: "_") }
+    var nounSpellings: [String] { Self.spellings.first { $0.contains(noun) } ?? [noun] }
+    /// `herd reboot mini` is `herd reboot machine mini`.
+    var nounIsOptional: Bool { ["add", "connect", "reboot"].contains(verb) && noun == "machine" }
+    static func isRequired(_ operand: String) -> Bool { !(operand.hasPrefix("[") && operand.hasSuffix("]")) }
+    private static func normalized(_ word: String) -> String { word.lowercased().replacingOccurrences(of: "_", with: "-") }
+
+    enum Match {
+        case command(Command, rest: [String])
+        /// A verb alone.
+        case verb([Command])
+        case unknown(String, suggestions: [Command])
+    }
+    /// Finds `list sessions`, also when it is spelled `list s`, `list-sessions` or, as in Telegram, `list_sessions`.
+    static func match(_ words: [String]) -> Match {
+        // Keeps an empty first part, so that `--uninstall` is no verb.
+        let parts = normalized(words.first ?? "").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map(String.init), rest = Array(words.dropFirst())
+        let commands = all.filter { $0.verb == parts.first }
+        guard let first = commands.first else {
+            // `status` was a command before the verbs, and `attach-session` too.
+            let word = normalized(words.first ?? ""), last = word.components(separatedBy: "-").last ?? ""
+            let named = [word, last].lazy.map { noun in all.filter { !$0.noun.isEmpty && $0.nounSpellings.contains(noun) } }.first { !$0.isEmpty }
+            return .unknown("Unknown command: \(words.first ?? "")", suggestions: named ?? [])
+        }
+        if first.noun.isEmpty { return parts.count == 1 ? .command(first, rest: rest) : .unknown("Unknown command: \(words[0])", suggestions: [first]) }
+        if parts.count == 1 && rest.isEmpty { return .verb(commands) }
+        let noun = parts.count == 2 ? parts[1] : normalized(rest[0])
+        if let command = commands.first(where: { $0.nounSpellings.contains(noun) }) { return .command(command, rest: parts.count == 2 ? rest : Array(rest.dropFirst())) }
+        // Before the verbs, `reboot setup` did this. A Mac with that name needs `reboot machine setup`.
+        if first.verb == "reboot", noun == "setup" { return .unknown("Unknown command: reboot setup", suggestions: all.filter { $0.name == "add machine" }) }
+        if parts.count == 1, let command = commands.first(where: \.nounIsOptional) { return .command(command, rest: rest) }
+        return .unknown("herd \(first.verb) cannot take: \(noun)", suggestions: commands)
+    }
+
+    func parse(_ words: [String]) throws -> Arguments {
+        var found = Arguments(), rest = words[...]
+        func fail(_ problem: String) -> UsageError { UsageError(problem: problem, commands: [self]) }
+        let takesRest = operands.last == "[arguments]"
+        while let word = rest.popFirst() {
+            guard word.hasPrefix("-"), !takesRest || found.operands.isEmpty else { found.operands.append(word); continue }
+            guard let option = options.first(where: { $0.name == word }) else { throw fail("Unknown option: \(word)") }
+            guard !found.has(word) else { throw fail("\(word) is given twice") }
+            var value = ""
+            if !option.value.isEmpty, let next = rest.first, !next.hasPrefix("-") { value = next; rest.removeFirst() }
+            guard !value.isEmpty || option.value.isEmpty || option.valueIsOptional else { throw fail("\(word) needs a value") }
+            guard option.choices.isEmpty || option.choices.contains(value) else { throw fail("\(word) must be \(option.choices.joined(separator: " or "))") }
+            found.options[word] = value
+        }
+        if let missing = options.first(where: { $0.required && !found.has($0.name) }) { throw fail("Missing \(missing.usage)") }
+        let required = operands.filter(Self.isRequired)
+        guard found.operands.count >= required.count else { throw fail("Missing \(required[found.operands.count])") }
+        guard takesRest || found.operands.count <= operands.count else { throw fail("Unexpected argument: \(found.operands[operands.count])") }
+        return found
+    }
+}
+
+/// A command that is unknown or incomplete. The terminal shows the help of the commands that fit.
+struct UsageError: Error, CustomStringConvertible {
+    let problem: String, commands: [Command]
+    var description: String { problem + "\n\n" + help { text, _ in text } }
+    func help(_ paint: Application.Paint) -> String { commands.isEmpty ? "Run herd help for the list of commands." : Application.help(for: commands, paint) }
+}
+
+extension Application {
+    typealias Paint = (_ text: String, _ code: Int) -> String
+    private static let bold = 1, green = 32, yellow = 33, cyan = 36
+    private static let column = 33, lineWidth = 80
+    /// Options are yellow, other words take `color`, and brackets and pipes stay plain.
+    private static func syntax(_ text: String, _ color: Int, _ paint: Paint) -> String {
+        var result = "", rest = text[...]
+        while let first = rest.first {
+            let isWord = !"[]<>| ".contains(first)
+            let part = rest.prefix { !"[]<>| ".contains($0) == isWord }
+            result += isWord ? paint(String(part), part.hasPrefix("-") ? yellow : color) : String(part)
+            rest = rest.dropFirst(part.count)
+        }
+        return result
+    }
+    /// Lines of at most `width` characters, each with whole items.
+    private static func wrap(_ items: [String], _ width: Int) -> [[String]] {
+        var lines: [[String]] = [[]]
+        for item in items {
+            if !lines[lines.count - 1].isEmpty, (lines[lines.count - 1] + [item]).joined(separator: " ").count > width { lines.append([]) }
+            lines[lines.count - 1].append(item)
+        }
+        return lines
+    }
+    private static func row(_ name: String, _ arguments: [String], _ text: String, _ paint: Paint) -> String {
+        let indent = String(repeating: " ", count: column), length = 2 + ([name] + arguments).joined(separator: " ").count
+        let usage = wrap([name] + arguments, lineWidth - 6).enumerated().map { line, items in
+            (line == 0 ? "  " : "      ") + items.enumerated().map { syntax($1, line == 0 && $0 == 0 ? cyan : green, paint) }.joined(separator: " ")
+        }.joined(separator: "\n")
+        let lines = text.components(separatedBy: "\n").flatMap { wrap($0.components(separatedBy: " "), lineWidth - column).map { $0.joined(separator: " ") } }
+        return usage + (length > column - 2 ? "\n" + indent : String(repeating: " ", count: column - length)) + lines.joined(separator: "\n" + indent)
+    }
+    /// The verbs, with what each can act on.
+    static func help(_ paint: Paint = { terminalColor($0, $1) }) -> String {
+        var verbs: [String] = []
+        for command in Command.all where !verbs.contains(command.verb) { verbs.append(command.verb) }
+        let rows = verbs.map { verb -> String in
+            let commands = Command.all.filter { $0.verb == verb }
+            guard commands.count > 1 else { return row(commands[0].name, [], commands[0].text.components(separatedBy: ". ")[0], paint) }
+            return row(verb, [], "\(Command.summaries[verb] ?? ""):\n" + commands.map(\.noun).joined(separator: ", "), paint)
+        }
+        return """
+        \(paint(version, bold))
+        \(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint)) \(syntax("[options]", yellow, paint))
+
+        \(rows.joined(separator: "\n"))
+
+        A verb alone, such as `herd list`, explains its commands. Telegram has the same
+        names with underscores, such as /list_sessions.
+
+        \(paint("Configuration:", bold)) ~/.config/herdofmacs/config.yaml; Telegram secrets in dotsecenv
+        \(paint("Data:", bold))          ~/.local/share/herdofmacs/herdofmacs.db
+        \(paint("Overrides:", bold))     HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR, HERDOFMACS_DATA_DIR
+                       SKIP_TELEGRAM=1 prints notifications and stops ntfy pushes;
+                       it does not disable bot polling.
+        """
+    }
+    static func help(for commands: [Command], _ paint: Paint = { terminalColor($0, $1) }) -> String {
+        let rows = commands.map { command -> String in
+            let required = command.operands.filter(Command.isRequired), options = command.options.map(\.usage)
+            let name = command.nounIsOptional ? "\(command.verb) [\(command.noun)]" : command.name
+            return row(name, required + options + command.operands.filter { !Command.isRequired($0) }, command.text, paint)
+        }
+        let spellings = commands.filter { $0.nounSpellings.count > 1 }.map { command in
+            "\(command.noun) can also be written \(command.nounSpellings.filter { $0 != command.noun }.joined(separator: " or "))."
+        }
+        return "\(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint))\n\n" + rows.joined(separator: "\n")
+            + (spellings.isEmpty ? "" : "\n\n" + spellings.joined(separator: "\n"))
+    }
+    public static func errorText(_ error: Error) -> String {
+        let paint: Paint = { terminalColor($0, $1, fd: STDERR_FILENO) }
+        guard let usage = error as? UsageError else { return paint("herd: \(error)", 31) + "\n" }
+        return paint("herd: \(usage.problem)", 31) + "\n\n" + usage.help(paint) + "\n"
+    }
+}

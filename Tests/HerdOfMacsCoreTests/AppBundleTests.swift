@@ -39,7 +39,7 @@ final class AppBundleTests: TemporaryTest {
         try fm.removeItem(at: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
         try atomicWrite("machine_name: From the app\n", to: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
         let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
-            Invocation(executable: brewBin.appendingPathComponent("herdofmacs").path, arguments: ["config", "repair"], directory: directory, timeout: 5))
+            Invocation(executable: brewBin.appendingPathComponent("herdofmacs").path, arguments: ["repair", "config"], directory: directory, timeout: 5))
         XCTAssertTrue(result.succeeded, result.output)
         XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the app\n")
     }
@@ -118,7 +118,7 @@ final class AppBundleTests: TemporaryTest {
             XCTAssertEqual(message.contains("Update skipped"), skipped)
             guard skipped else { continue }
             XCTAssertEqual(status, 1)
-            XCTAssertTrue(message.contains("herd permissions") && message.contains("SSH"))
+            XCTAssertTrue(message.contains("herd check permissions") && message.contains("SSH"))
             let row = try XCTUnwrap(try Database(paths.database).query("SELECT status, finished_at, log_path FROM update_runs ORDER BY id DESC LIMIT 1").first)
             XCTAssertEqual(row["status"]?.string, "SKIPPED")
             XCTAssertNotNil(row["finished_at"]?.string)

@@ -14,7 +14,8 @@ struct Installer {
     var sudoers = URL(fileURLWithPath: "/etc/sudoers.d")
     var attended = isatty(STDIN_FILENO) == 1
     var homebrewBin = URL(fileURLWithPath: "/opt/homebrew/bin")
-    let jobs = ["healthcheck", "compact", "tempwatch", "bot", "update"]
+    static let jobs = ["healthcheck", "compact", "tempwatch", "bot", "update"]
+    var jobs: [String] { Self.jobs }
     var domain: String { "gui/\(getuid())" }
     func action(_ description: String, _ body: () throws -> Void) throws {
         print("\(dryRun ? "[dry-run] " : "")\(description)")
@@ -43,7 +44,7 @@ struct Installer {
                     throw VitalsError("\(error)"
                         + (renaming ? "\nThe default secret names changed to herdofmacs::TELEGRAM_TOKEN and herdofmacs::TELEGRAM_CHAT_ID." : "")
                         + "\nTo run without Telegram, set telegram.enabled to false in \(config)"
-                        + (fm.fileExists(atPath: config) ? "" : " (herd config repair creates it)")
+                        + (fm.fileExists(atPath: config) ? "" : " (herd repair config creates it)")
                         + ".\nNothing was changed. Run herd install again after either fix.")
                 }
             }

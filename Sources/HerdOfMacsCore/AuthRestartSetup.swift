@@ -74,7 +74,7 @@ struct AuthRestartSetup {
         return "\n" + terminalColor("Restart access configured", 32)
             + "\n  Host:    \(host)"
             + (target.passwordSecret.map { "\n  Secret:  \($0)" } ?? "")
-            + "\n\n" + terminalColor("Reboot command", 36) + "\n  herd reboot --machine \(host)\n"
+            + "\n\n" + terminalColor("Reboot command", 36) + "\n  herd reboot machine \(host)\n"
     }
 
     private static func hostSecretReference(_ host: String) throws -> String {
