@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+if [ -f "$HOME/fail-sudo" ]; then
+    failure=$(cat "$HOME/fail-sudo")
+    case " $* " in *" $failure "*) exit 1 ;; esac
+fi
+printf '%s\n' "$*" >> "$HOME/sudo.log"
+if [ "$1" = -S ]; then
+  [ "$2" = -p ] && [ -z "$3" ] && [ "$4" = -v ] || exit 1
+  if [ ! -e "$HOME/no-password-needed" ]; then
+    IFS= read -r password
+    [ "$password" = 'synthetic account password' ] || exit 1
+  fi
+  touch "$HOME/authenticated"
+  exit 0
+fi
+if [ "$1" = -n ]; then
+  [ -e "$HOME/authenticated" ] && [ -z "$(cat)" ] || exit 1
+  shift
+fi
+case "$*" in
+  '/usr/sbin/visudo -cf '*) /bin/cp "$3" "$HOME/checked-rule";;
+  '/usr/bin/install -S -m 0440 -o root -g wheel '*) /bin/cp "$9" "$HOME/installed-rule";;
+  '/usr/sbin/visudo -c'|'/bin/rm -f /etc/sudoers.d/macvitals-authrestart-501') ;;
+  *) exit 1;;
+esac

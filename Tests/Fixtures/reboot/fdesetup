@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+case $1 in isactive|supportsauthrestart) ;; *) exit 1 ;; esac
+if [ -f "$HOME/$1" ]; then echo false; else echo true; fi
+if [ -f "$HOME/probe-error" ]; then exit 1; fi

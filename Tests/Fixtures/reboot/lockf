@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+[ "$1 $2 $3" = '-k -t 0' ] || exit 1
+shift 3
+lock=$1
+shift
+exec flock -n "$lock" "$@"

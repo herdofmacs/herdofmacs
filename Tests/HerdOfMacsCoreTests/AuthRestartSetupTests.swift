@@ -182,46 +182,13 @@ final class AuthRestartInstallerTests: TemporaryTest {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try FileManager.default.createDirectory(at: remoteHome, withIntermediateDirectories: true)
-        try stub("uname", "printf 'Darwin\\n'")
-        try stub("id", "case $1 in -un) echo admin;; -u) echo 501;; *) exit 1;; esac")
-        try stub("fdesetup", "case $1 in isactive|supportsauthrestart) echo true;; *) exit 1;; esac")
-        try stub("sudo", #"""
-        printf '%s\n' "$*" >> "$HOME/sudo.log"
-        if [ "$1" = -S ]; then
-          [ "$2" = -p ] && [ -z "$3" ] && [ "$4" = -v ] || exit 1
-          if [ ! -e "$HOME/no-password-needed" ]; then
-            IFS= read -r password
-            [ "$password" = 'synthetic account password' ] || exit 1
-          fi
-          touch "$HOME/authenticated"
-          exit 0
-        fi
-        if [ "$1" = -n ]; then
-          [ -e "$HOME/authenticated" ] && [ -z "$(cat)" ] || exit 1
-          shift
-        fi
-        case "$*" in
-          '/usr/sbin/visudo -cf '*) /bin/cp "$3" "$HOME/checked-rule";;
-          '/usr/bin/install -S -m 0440 -o root -g wheel '*) /bin/cp "$9" "$HOME/installed-rule";;
-          '/usr/sbin/visudo -c'|'/bin/rm -f /etc/sudoers.d/macvitals-authrestart-501') ;;
-          *) exit 1;;
-        esac
-        """#)
-        #if !os(macOS)
-        try stub("lockf", #"""
-        [ "$1 $2 $3" = '-k -t 0' ] || exit 1
-        shift 3
-        lock=$1
-        shift
-        exec flock -n "$lock" "$@"
-        """#)
-        #endif
-    }
-
-    func stub(_ name: String, _ script: String) throws {
-        let file = directory.appendingPathComponent(name)
-        try atomicWrite("#!/bin/sh\nset -eu\n" + script + "\n", to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+        // Share the executables. Each simulated Mac keeps its inputs and logs in its own HOME.
+        let tools = repository.appendingPathComponent("Tests/Fixtures/reboot")
+        try FileManager.default.createSymbolicLink(at: directory.appendingPathComponent("tools"), withDestinationURL: tools)
+        let bin = directory.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("dotsecenv"),
+                                                   withDestinationURL: tools.appendingPathComponent("dotsecenv"))
     }
 
     func deploy(shell: String = "/bin/sh", blob: String = publicBlob, password: String? = nil) throws -> ProcessResult {
@@ -235,11 +202,11 @@ final class AuthRestartInstallerTests: TemporaryTest {
         func remoteCommand(_ arguments: [String]) throws -> String {
             var command = try XCTUnwrap(arguments.last)
             for name in ["uname", "id", "fdesetup"] {
-                command = command.replacingOccurrences(of: "$(/usr/bin/" + name, with: "$(" + self.directory.appendingPathComponent(name).path)
+                command = command.replacingOccurrences(of: "$(/usr/bin/" + name, with: #"$("$HOME/../tools/\#(name)""#)
             }
-            command = command.replacingOccurrences(of: "/usr/bin/sudo ", with: self.directory.appendingPathComponent("sudo").path + " ")
+            command = command.replacingOccurrences(of: "/usr/bin/sudo ", with: #""$HOME/../tools/sudo" "#)
             #if !os(macOS)
-            command = command.replacingOccurrences(of: "/usr/bin/lockf", with: self.directory.appendingPathComponent("lockf").path)
+            command = command.replacingOccurrences(of: "/usr/bin/lockf", with: #""$HOME/../tools/lockf""#)
             #endif
             return command
         }
@@ -250,9 +217,6 @@ final class AuthRestartInstallerTests: TemporaryTest {
                 Invocation(executable: shell, arguments: ["-c", command]))
             return try XCTUnwrap(result)
         }
-        let binary = directory.appendingPathComponent(".local/bin/dotsecenv")
-        try atomicWrite("#!/bin/sh\ncat >/dev/null\n", to: binary)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
         do {
             _ = try AuthRestartSetup(paths: paths, settings: settings, runner: runner, readPassword: { password },
                 send: { arguments, input, _ in
@@ -325,7 +289,7 @@ final class AuthRestartInstallerTests: TemporaryTest {
     }
 
     func testFailedFileVaultProbeCannotAuthorizeTheKey() throws {
-        try stub("fdesetup", "echo true; exit 1")
+        try atomicWrite("", to: remoteHome.appendingPathComponent("probe-error"))
         XCTAssertNotEqual(try deploy().status, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: authorized.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: sudoLog.path))
@@ -364,7 +328,7 @@ final class AuthRestartInstallerTests: TemporaryTest {
 
     func testSudoFailuresDoNotAuthorizeTheKey() throws {
         for failure in ["-cf", "/usr/bin/install", "-c"] {
-            try stub("sudo", "case \" $* \" in *' \(failure) '*) exit 1;; esac")
+            try atomicWrite(failure, to: remoteHome.appendingPathComponent("fail-sudo"))
             let result = try deploy()
             XCTAssertNotEqual(result.status, 0)
             XCTAssertFalse(FileManager.default.fileExists(atPath: authorized.path))
@@ -374,8 +338,10 @@ final class AuthRestartInstallerTests: TemporaryTest {
 
     func testUnsupportedTargetsDoNotAuthorizeTheKey() throws {
         for check in ["isactive", "supportsauthrestart"] {
-            try stub("fdesetup", "if [ \"$1\" = \(check) ]; then echo false; else echo true; fi")
+            let unsupported = remoteHome.appendingPathComponent(check)
+            try atomicWrite("", to: unsupported)
             XCTAssertNotEqual(try deploy().status, 0)
+            try FileManager.default.removeItem(at: unsupported)
             XCTAssertFalse(FileManager.default.fileExists(atPath: authorized.path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: sudoLog.path))
         }
@@ -383,7 +349,7 @@ final class AuthRestartInstallerTests: TemporaryTest {
 
     func testInvalidRemoteUserDoesNotWriteSudoers() throws {
         for user in ["root", "admin ALL", "1admin"] {
-            try stub("id", "case $1 in -un) echo '\(user)';; -u) echo 501;; esac")
+            try atomicWrite(user, to: remoteHome.appendingPathComponent("user"))
             XCTAssertNotEqual(try deploy().status, 0)
             XCTAssertFalse(FileManager.default.fileExists(atPath: sudoLog.path))
         }
