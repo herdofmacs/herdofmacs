@@ -210,7 +210,9 @@ and the Telegram bot. Quit stops only this display: the background jobs keep run
 It takes a reading every 3 seconds, or every 30 seconds on battery and in Low Power
 Mode, and stores the mean and peak of each minute for 7 days. It asks GitHub for the
 latest release every hour and each time you open the window. "Update and restart" runs `herd update --app`, which waits for a
-running update, then upgrades with Homebrew.
+running update, then upgrades with Homebrew. It first reads the Telegram secrets, because the new
+version cannot be set up without them. If it cannot read them, it changes nothing and says why. The
+button is off while the window shows that problem.
 
 `make app VERSION=x.y.z` builds an unsigned `dist/HerdOfMacs.app`.
 
@@ -309,6 +311,7 @@ something prints its help and runs nothing.
 | `herd read temps` | Prints every temperature sensor as JSON |
 | `herd check config`, `credentials`, `permissions` | Tests the settings, the vault access or the [App Management permission](#app-management-permission) |
 | `herd repair config` | Creates or repairs `config.yaml` |
+| `herd unlock credentials` | Unlocks the GPG key that reads the [Telegram secrets](#gpg-availability-and-rotation) |
 | `herd run update [--dry-run] [--no-notify]` | Runs the update in this terminal |
 | `herd run healthcheck`, `tempwatch`, `compact`, `bot` | Runs one background job once, or the bot |
 | `herd run command <name> [arguments]` | Runs a command as Telegram does, such as `herd run command run_update` |
@@ -339,6 +342,7 @@ These commands work only in a terminal:
 |---|---|
 | `read temps` | Its JSON is for scripts. `/read_thermals` shows the same sensors |
 | `check config`, `credentials`, `permissions`, `repair config`, `install`, `uninstall` | They set `herd` up, and the bot answers only after that |
+| `unlock credentials` | GPG asks for the passphrase on the Mac |
 | `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
 | `run command` | It is the way to run Telegram's commands in a terminal |
 | `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
@@ -859,12 +863,15 @@ plaintext fallback.
 For a passphrase-protected key, unlock it in your terminal before starting jobs:
 
 ```bash
-dotsecenv secret get herdofmacs::TELEGRAM_TOKEN >/dev/null
-dotsecenv secret get herdofmacs::TELEGRAM_CHAT_ID >/dev/null
-make credentials-check
+herd unlock credentials
 ```
 
-Use the same config and keyring as `herd`. GPG cache expiry or a reboot can make
+It prints the secrets, vault, config, key and keyring that the jobs use, and lets GPG ask for the
+passphrase. Then it checks that the jobs can read both secrets without a prompt. It does the same from
+every folder. `dotsecenv secret get` does not: when `~/.config/dotsecenv/config` lists a vault with a
+relative path, the current folder decides which vault it reads and which key it unlocks.
+
+GPG cache expiry or a reboot can make
 later scheduled jobs fail until the key is available again. Choose an unattended
 key-access policy appropriate for this Mac. `herd` leaves passphrases and GPG
 cache settings alone. See dotsecenv's
@@ -873,8 +880,9 @@ its loaded credentials in memory. The health job saves readings before it
 loads credentials for a notification. Compaction requires no credentials.
 
 With Telegram on, the health job reads both secrets every minute. If it cannot, for example because
-the key is locked, the second failed check turns on the red dot in the menu bar. The window and
-`herd read status` give the reason and the command that unlocks the key. The check uses the key, so
+the key is locked, the second failed check turns on the orange dot in the menu bar. The window gives the
+reason and a button that copies `herd unlock credentials`. `herd read status` shows both too. After you
+unlock the key, the next check clears the warning, within about a minute. The check uses the key, so
 `default-cache-ttl` never runs out and the key stays unlocked until `max-cache-ttl`.
 
 To rotate a token, revoke it with BotFather and store the new token for the

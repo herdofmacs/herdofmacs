@@ -126,7 +126,8 @@ license.
   `metric_minutes` table. `herd run compact` deletes rows older than 7 days.
 - Every hour, and when the window opens, it reads the latest GitHub release. "Update and restart" runs
   `brew upgrade --cask herdofmacs`, reopens the app and restarts the jobs. It waits
-  for a running update to finish first.
+  for a running update to finish first. It changes nothing while the Telegram secrets are
+  unreadable, because the new version's `herd install` would fail after Homebrew replaced the app.
 
 ## Tests
 

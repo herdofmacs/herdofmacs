@@ -12,7 +12,11 @@ package struct Dashboard: Sendable {
     package let critical: Bool
     package let title: String
     package let detail: String
+    /// Fixes the problem in `detail` when pasted in a terminal.
+    package let command: String?
     package let newVersion: String?
+    /// Why `newVersion` cannot be installed now.
+    package let updateBlock: String?
     /// Why the last update went back to this version, until a newer one is out.
     package let updateFailure: String?
     package let minutes: [MetricMinute]
@@ -30,6 +34,8 @@ package final class Monitor: @unchecked Sendable {
     package convenience init() throws { self.init(paths: try Paths(), runner: ProcessRunner()) }
     init(paths: Paths, runner: Running) { self.paths = paths; self.runner = runner }
 
+    /// `herd update --app` exits with this when it changed nothing and its output says what to do first.
+    package static let updateRefused: Int32 = 75
     package var program: URL { paths.program }
     package var version: String? { paths.installedAppVersion }
 
@@ -58,10 +64,14 @@ package final class Monitor: @unchecked Sendable {
         switch state {
         case .ok: (title, detail) = ("All good", checked)
         case .update: (title, detail) = ("All good, update ready", checked)
-        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd read status in Terminal for the reasons" : problems.joined(separator: "\n"))
+        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd read status in Terminal for the reasons" : problems.joined(separator: "\n").replacingOccurrences(of: Credentials.unlockHint, with: ""))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
-        return Dashboard(state: state, critical: check?["overall_status"]?.string == "CRITICAL", title: title, detail: detail, newVersion: newVersion, updateFailure: newVersion == nil ? failed?.text : nil,
+        func isShown(_ text: String) -> Bool { state == .alert && problems.contains { $0.contains(text) } }
+        let updateBlock = newVersion.flatMap { isShown("\(HealthCollector.secrets) · unavailable") ? "Version \($0) is ready. It can be installed once the Telegram secrets are readable." : nil }
+        return Dashboard(state: state, critical: check?["overall_status"]?.string == "CRITICAL", title: title, detail: detail,
+                         command: isShown(Credentials.unlockHint) ? Credentials.unlockCommand : nil,
+                         newVersion: newVersion, updateBlock: updateBlock, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
                          rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now))
     }

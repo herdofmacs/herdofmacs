@@ -108,12 +108,33 @@ final class CredentialTests: TemporaryTest {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
             return Credentials.problem(paths, settings: try Settings.parse(yaml), process: SecretProcess(executable: script.path))
         }
-        XCTAssertEqual(try problem(4), "GPG key is locked or missing · unlock: dotsecenv secret get herdofmacs::TELEGRAM_TOKEN >/dev/null")
-        XCTAssertEqual(try problem(4, "telegram: {token_secret: 'mine::BOT'}"), "GPG key is locked or missing · unlock: dotsecenv secret get mine::BOT >/dev/null")
+        XCTAssertEqual(try problem(4), "GPG key is locked or missing · unlock: herd unlock credentials")
         XCTAssertEqual(try problem(3), "dotsecenv: vault or secret unavailable")
         XCTAssertEqual(try problem(0), "dotsecenv returned an invalid Telegram token or numeric chat ID; check the configured secret references")
         let process = FakeSecrets(); process.values = ["123:fake", "42"]
         XCTAssertNil(Credentials.problem(paths, settings: try Settings.parse("{}"), process: process))
+    }
+
+    /// The folder, config, vault and keyring decide which key GPG asks for, so they must be the ones the jobs use.
+    func testUnlockReadsWhatTheJobsReadAndOnlyAllowsThePassphrasePrompt() throws {
+        let script = directory.appendingPathComponent("dotsecenv"), calls = directory.appendingPathComponent("calls")
+        try atomicWrite("""
+        #!/bin/sh
+        echo "$PWD|$GNUPGHOME|$*" >> '\(calls.path)'
+        case "$*" in *BOT) echo 123:fake ;; *) echo 42 ;; esac
+        """, to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let settings = try Settings.parse("telegram: {token_secret: a::BOT, chat_id_secret: a::CHAT, dotsecenv_config: ~/cfg, dotsecenv_vault: /the/vault, gpg_home: ~/keys}")
+        let process = SecretProcess(executable: script.path)
+        try Credentials.unlock(paths, settings: settings, process: process)
+        let unlock = readText(calls)
+        try FileManager.default.removeItem(at: calls)
+        _ = try Credentials.load(paths, settings: settings, process: process)
+        let job = readText(calls)
+        XCTAssertEqual(job.components(separatedBy: "--no-pinentry ").count, 3)
+        XCTAssertEqual(unlock, job.replacingOccurrences(of: "--no-pinentry ", with: ""))
+        let sources = Credentials.sources(paths, settings: settings)
+        for text in ["a::BOT", "a::CHAT", "/the/vault", directory.path + "/cfg", directory.path + "/keys"] { XCTAssertTrue(sources.contains(text), sources) }
     }
 
     func testMissingVaultDoesNotFallBackToLegacyFileOrExports() throws {
@@ -283,15 +304,21 @@ final class DotsecenvIntegrationTests: TemporaryTest {
         try atomicWrite("pinentry-program \(pinentry.path)\n", to: gpgHome.appendingPathComponent("gpg-agent.conf"))
         _ = try runner.output("gpgconf", ["--kill", "gpg-agent"])
         XCTAssertThrowsError(try Credentials.load(paths, settings: settings, process: process)) { error in
-            XCTAssertTrue(String(describing: error).contains("GPG operation failed"))
+            XCTAssertTrue(String(describing: error).contains("herd unlock credentials"))
             XCTAssertFalse(String(describing: error).contains("rotated_TEST"))
         }
-        XCTAssertTrue(try XCTUnwrap(Credentials.problem(paths, settings: settings, process: process)).hasPrefix("GPG key is locked or missing · unlock: dotsecenv secret get "))
+        XCTAssertEqual(Credentials.problem(paths, settings: settings, process: process), "GPG key is locked or missing · unlock: herd unlock credentials")
         XCTAssertFalse(FileManager.default.fileExists(atPath: pinentryUsed.path))
         try store("authrestart::MACMINI.LOCAL", "synthetic unlocked password")
         XCTAssertTrue(FileManager.default.fileExists(atPath: pinentryUsed.path))
         XCTAssertEqual(try readSecret("authrestart::MACMINI.LOCAL", home: directory, config: config,
                                       vault: vault, gpgHome: gpgHome.path, process: process), "synthetic unlocked password")
+        try FileManager.default.removeItem(at: pinentryUsed)
+        _ = try runner.output("gpgconf", ["--kill", "gpg-agent"])
+        XCTAssertNotNil(Credentials.problem(paths, settings: settings, process: process))
+        try Credentials.unlock(paths, settings: settings, process: process)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pinentryUsed.path))
+        XCTAssertNil(Credentials.problem(paths, settings: settings, process: process))
     }
 }
 

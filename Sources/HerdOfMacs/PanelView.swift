@@ -19,6 +19,7 @@ struct PanelView: View {
                     Text(dashboard.detail).font(.callout).foregroundStyle(.secondary)
                 }
             }
+            if let command = dashboard.command { CommandRow(command: command) }
             if dashboard.newVersion != nil || dashboard.updateFailure != nil || model.upgrading || model.upgradeMessage != nil { updateRow }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], spacing: 14) {
                 MetricChart(name: "CPU", metric: .cpu, unit: "%", top: 100, model: model)
@@ -46,12 +47,39 @@ struct PanelView: View {
     private var updateRow: some View {
         HStack {
             Text(model.upgrading ? "Updating. This can wait for a running update."
-                : model.dashboard.updateFailure ?? model.upgradeMessage ?? "Version \(model.dashboard.newVersion ?? "") is ready")
+                : model.dashboard.updateBlock ?? model.dashboard.updateFailure ?? model.upgradeMessage ?? "Version \(model.dashboard.newVersion ?? "") is ready")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             Spacer()
             if model.upgrading { ProgressView().controlSize(.small) }
-            else if model.dashboard.newVersion != nil { Button("Update and restart") { model.upgrade() }.buttonStyle(.borderedProminent) }
+            else if model.dashboard.newVersion != nil {
+                Button("Update and restart") { model.upgrade() }.buttonStyle(.borderedProminent).disabled(model.dashboard.updateBlock != nil)
+            }
+        }
+        .padding(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+    }
+}
+
+/// A command to paste in Terminal. This app never runs it, because GPG may need the terminal.
+private struct CommandRow: View {
+    let command: String
+    @State private var copied = false
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Run in Terminal").font(.caption).foregroundStyle(.secondary)
+                Text(command).font(.callout.monospaced()).textSelection(.enabled)
+            }
+            Spacer()
+            Button(copied ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents()
+                copied = NSPasteboard.general.setString(command, forType: .string)
+                Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+            }
+            .accessibilityLabel(copied ? "Copied" : "Copy the command")
         }
         .padding(8)
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))

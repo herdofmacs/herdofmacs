@@ -92,6 +92,7 @@ restart cannot terminate an upgrade in progress.
 | `herd run update [--dry-run] [--no-notify]` | Run configured topgrade steps, persist/log the outcome, and apply eligible restart/self-update actions |
 | `herd run bot` | Run the authorized Telegram command loop |
 | `herd check credentials` | Read/validate dotsecenv Telegram credentials without printing them or contacting Telegram |
+| `herd unlock credentials` | Do the same lookups with pinentry allowed, then check them without it |
 | `herd run bot --print-commands` | Print the BotFather menu without credentials or network access |
 | `herd new session --agent claude\|codex [--name name] [directory]` | Start a session in any directory, or pick one of the folders that agent trusts |
 | `herd list outdated`, `list sessions`, `list directories`, `kill session` | Run the matching bot command locally |
@@ -246,8 +247,11 @@ local commands, or `--no-notify`. Missing dotsecenv/config/secret, denied access
 invalid vault data or locked GPG keys fail closed; there is no weaker fallback.
 
 `--no-pinentry` prevents unattended jobs from opening a dialog or hanging for a
-passphrase. Operators unlock required keys outside herdofmacs, using the same
-config/keyring. GPG cache expiry or reboot can prevent subsequent scheduled
+passphrase. `herd unlock credentials` runs the jobs' own lookups without that option,
+from the home folder and with the same config, vault and keyring, so GPG asks for the
+key that the jobs need. A printed `dotsecenv` command cannot promise that: dotsecenv
+resolves a relative vault path from the current folder.
+GPG cache expiry or reboot can prevent subsequent scheduled
 notifications/jobs until access is restored. herdofmacs does not handle key
 passphrases, create unprotected identities, extend cache lifetimes or change
 keychain policy. An always-on installation needs an explicit unattended key-access

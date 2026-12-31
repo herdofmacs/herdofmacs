@@ -26,6 +26,7 @@ struct HealthCollector {
     var map = SensorMap.current
     /// Home directory for the Telegram key expiry check; nil skips it.
     var home: URL? = nil
+    static let secrets = "Telegram secrets"
     /// Why the Telegram secrets cannot be read, or nil when they can. Only the health job sets it.
     var telegramProblem: () -> String? = { nil }
     /// Free disk space in GiB. Swap files share it.
@@ -228,7 +229,7 @@ struct HealthCollector {
         if let home, let warning = CredentialKey(home: home, settings: settings, runner: runner, now: now).warning() {
             report.warnings.append(warning)
         }
-        if let problem = telegramProblem() { unavailable("Telegram secrets", problem) }
+        if let problem = telegramProblem() { unavailable(Self.secrets, problem) }
         let recent = (previous?["epoch"]?.double).map { now.timeIntervalSince1970 - $0 <= 300 } ?? false
         for (name, reason) in missing {
             let issue = "\(name) · unavailable" + (reason.map { " · \($0)" } ?? "")

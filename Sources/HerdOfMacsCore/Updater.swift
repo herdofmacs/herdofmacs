@@ -65,6 +65,8 @@ struct UpdateSummary {
 }
 
 struct Updater {
+    /// The update did not start, so nothing changed. The text says what to do first.
+    struct Refusal: Error, CustomStringConvertible { let description: String }
     let paths: Paths
     let settings: Settings
     let runner: Running
@@ -72,6 +74,8 @@ struct Updater {
     var desktopApps: () -> [DesktopApp] = { [] }
     /// Throws when this version cannot read its token or reach Telegram.
     var telegramWorks: () async throws -> Void = {}
+    /// Why the Telegram secrets cannot be read, or nil when they can or Telegram is off.
+    var telegramProblem: () -> String? = { nil }
     /// Seconds a new version must work without a break, longer than launchd's 10-second restart delay.
     var settle = 12.0
     /// Seconds a new version gets to start working.
@@ -244,6 +248,8 @@ struct Updater {
         }
         let lock = try JobLock(file)
         defer { withExtendedLifetime(lock) {} }
+        // The new version's installer reads them too, but only after Homebrew has replaced the app.
+        if let problem = telegramProblem() { throw Refusal(description: "HerdOfMacs was not updated, because it cannot read the Telegram secrets: \(problem)") }
         let menu = menuApp(), before = paths.installedAppVersion
         _ = try runner.output("brew", ["update"], timeout: 600)
         try saveApp()

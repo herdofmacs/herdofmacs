@@ -86,6 +86,13 @@ final class MonitorTests: TemporaryTest {
             XCTAssertEqual(dashboard.state, state)
             XCTAssertEqual(dashboard.detail, detail)
         }
+        collector.telegramProblem = { "GPG key is locked or missing · unlock: herd unlock credentials" }
+        let time = now.addingTimeInterval(180)
+        try database.insertHealth(collector.collect(now: time, previous: try database.lastDay(now: time).first).values)
+        let locked = Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: time)
+        XCTAssertEqual(locked.detail, "🟠 Telegram secrets · unavailable · GPG key is locked or missing")
+        XCTAssertEqual(locked.command, "herd unlock credentials")
+        XCTAssertNil(degraded.command)
         XCTAssertEqual(Monitor(paths: try Paths(environment: ["HOME": directory.path + "/none"], repository: repository), runner: runner)
             .dashboard(latestRelease: nil).state, .stopped)
     }
