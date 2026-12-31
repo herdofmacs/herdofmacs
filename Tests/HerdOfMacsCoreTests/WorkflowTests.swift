@@ -612,7 +612,7 @@ final class SessionAndInstallTests: TemporaryTest {
     }
     func testHelpColorsCommandsOptionsAndArguments() {
         let help = Application.help { "{\($1):\($0)}" }
-        for expected in ["{36:status} | {36:detail} | {36:history} [{32:N}]", "{36:connect} [{32:user@}]{32:host}",
+        for expected in ["{36:status} | {36:vitals} | {36:history} [{32:N}]", "{36:connect} [{32:user@}]{32:host}",
                          "{36:new-session} {33:--agent} {32:claude}|{32:codex} [{32:directory}]"] {
             XCTAssertTrue(help.contains(expected), expected)
         }
