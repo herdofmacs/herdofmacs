@@ -22,7 +22,7 @@ struct BotCommand {
     Agent sessions|list_sessions||List running Claude and Codex sessions
     Agent sessions|kill_session|[name]|End a Claude or Codex session; with no name, pick one
     Agent sessions|list_directories||Trusted folders in ~/git you can start a session in
-    Machines|list_machines||Your Macs and when each was last connected
+    Machines|list_machines||Your Macs, their versions and when each was last connected
     Machines|remove_machine||Pick a Mac to remove from this chat
     Help|help||List all commands
     """.split(separator: "\n").map {

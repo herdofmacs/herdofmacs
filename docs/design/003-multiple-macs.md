@@ -191,7 +191,7 @@ One TCP connection stays open, never SSH. Inside the encryption, each line is a 
 
 | From | Message | Meaning |
 |---|---|---|
-| Mac | `hello` | Protocol version, name, last command ID it finished |
+| Mac | `hello` | Protocol version, name, `herd` version, last command ID it finished |
 | Gateway | `welcome` | Its topic, or `waiting` until it is allowed |
 | Gateway | `command` | ID, time received, text |
 | Mac | `done` | ID. The gateway removes the command |

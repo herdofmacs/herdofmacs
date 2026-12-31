@@ -32,6 +32,8 @@ final class Machines {
     struct Machine: Equatable {
         let id: String, name: String, state: State, topic: Int64?
         let lastSeen: Double, connectedSince: Double, announced: String
+        /// nil for a Mac from before clients sent it.
+        let version: String?
     }
     struct Command: Equatable { let id: Int64, machine: String, text: String, received: Double, mainChat: Bool }
     static let commands: Set<String> = ["list_machines", "remove_machine", "allow_machine", "refuse_machine"]
@@ -49,17 +51,17 @@ final class Machines {
         try database.query("SELECT * FROM machines ORDER BY name, id").compactMap { row in
             guard let id = row["id"]?.string, let name = row["name"]?.string, let state = row["state"].flatMap({ State(rawValue: $0.string) }) else { return nil }
             return Machine(id: id, name: name, state: state, topic: row["topic"]?.double.map { Int64($0) }, lastSeen: row["last_seen"]?.double ?? 0,
-                           connectedSince: row["connected_since"]?.double ?? 0, announced: row["announced"]?.string ?? "")
+                           connectedSince: row["connected_since"]?.double ?? 0, announced: row["announced"]?.string ?? "", version: row["version"].flatMap { if case .text(let version) = $0 { return version }; return nil })
         }
     }
     func machine(_ id: String) throws -> Machine? { try all().first { $0.id == id } }
     /// Records contact, and adds an unknown Mac that then asks to join.
-    func contact(_ id: String, name: String, now: Double) throws {
+    func contact(_ id: String, name: String, version: String? = nil, now: Double) throws {
         try database.query("""
-            INSERT INTO machines (id, name, state, first_seen, last_seen, connected_since, announced) VALUES (?,?,'asking',?,?,?,'')
-            ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+            INSERT INTO machines (id, name, state, first_seen, last_seen, connected_since, announced, version) VALUES (?,?,'asking',?,?,?,'',?)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, version = excluded.version,
             connected_since = CASE WHEN excluded.last_seen - last_seen > ? THEN excluded.last_seen ELSE connected_since END, last_seen = excluded.last_seen
-            """, [.text(id), .text(name), .number(now), .number(now), .number(now), .number(Self.contactLimit)])
+            """, [.text(id), .text(name), .number(now), .number(now), .number(now), version.map { .text($0) } ?? .null, .number(Self.contactLimit)])
     }
     func set(_ id: String, state: State) throws { try database.query("UPDATE machines SET state = ? WHERE id = ?", [.text(state.rawValue), .text(id)]) }
     func set(_ id: String, topic: Int64?) throws {
@@ -140,17 +142,21 @@ final class Machines {
         let offline = macs.filter(isOffline).map { "💤 \($0.name) is offline, last seen \(stamp(Date(timeIntervalSince1970: $0.lastSeen)).prefix(16))" }
         return Routing(text: text, place: .mainChat(name), reply: offline.isEmpty ? nil : BotReply(text: offline.joined(separator: "\n")))
     }
-    func list(gateway: String, now: Double) throws -> ReportBlock {
-        let rows = [("🟢", gateway, "gateway")] + (try all()).map { machine in
-            switch machine.state {
-            case .asking, .waiting: return ("❔", machine.name, "waiting for you to allow it")
-            case .refused: return ("⛔️", machine.name, "refused")
-            case .allowed:
-                let age = now - machine.lastSeen
-                if age <= Self.contactLimit { return ("🟢", machine.name, "connected") }
-                let seen = "last seen \(String(stamp(Date(timeIntervalSince1970: machine.lastSeen)).prefix(16)))"
-                return age <= Self.idleAfter ? ("🟡", machine.name, seen) : ("💤", machine.name, "idle, \(seen)")
-            }
+    private func status(_ machine: Machine, now: Double) -> (icon: String, text: String) {
+        switch machine.state {
+        case .asking, .waiting: return ("❔", "waiting for you to allow it")
+        case .refused: return ("⛔️", "refused")
+        case .allowed:
+            let age = now - machine.lastSeen
+            if age <= Self.contactLimit { return ("🟢", "connected") }
+            let seen = "last seen \(String(stamp(Date(timeIntervalSince1970: machine.lastSeen)).prefix(16)))"
+            return age <= Self.idleAfter ? ("🟡", seen) : ("💤", "idle, \(seen)")
+        }
+    }
+    func list(gateway: String, version: String, now: Double) throws -> ReportBlock {
+        let rows = [("🟢", gateway, "\(version) · gateway")] + (try all()).map { machine in
+            let (icon, state) = status(machine, now: now)
+            return (icon, machine.name, "\(machine.version ?? "version unknown") · \(state)")
         }
         return .formatted(rows.enumerated().flatMap { index, row -> [ReportBlock.Span] in
             [.text((index == 0 ? "" : "\n") + row.0 + " "), .bold(row.1), .text(" · " + row.2)]
@@ -170,7 +176,7 @@ extension CommandDispatcher {
         let machines = Machines(try Database(paths.database, readOnly: reads))
         if command.name == "list_machines" {
             try command.validateArity(0...0)
-            return BotReply(blocks: [try machines.list(gateway: settings.machineName, now: now.timeIntervalSince1970)])
+            return BotReply(blocks: [try machines.list(gateway: settings.machineName, version: Application.release, now: now.timeIntervalSince1970)])
         }
         if command.name == "remove_machine" && command.arguments.isEmpty {
             let all = try machines.all(), hosts = Tailnet(runner: runner).hosts()

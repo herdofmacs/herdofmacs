@@ -5,6 +5,9 @@ import FoundationNetworking
 
 package enum MacState: String, CaseIterable { case ok, update, alert, stopped }
 
+/// A part's hottest sensor in °C now, and its means over 5 and 15 minutes.
+package struct Temperature: Sendable { package let name: String, now: Double, five, fifteen: Double? }
+
 /// What the menu bar window shows, apart from the live readings.
 package struct Dashboard: Sendable {
     package let state: MacState
@@ -20,7 +23,11 @@ package struct Dashboard: Sendable {
     /// Why the last update went back to this version, until a newer one is out.
     package let updateFailure: String?
     package let minutes: [MetricMinute]
-    package let rows: [(name: String, value: String)]
+    /// `good` is nil for a value that is neither good nor bad.
+    package let rows: [(name: String, value: String, good: Bool?)]
+    package let temperatures: [Temperature]
+    /// The version of the app that shows this, and of the bot, the one job that keeps running. Without a bot, `jobs` is the installed version.
+    package let ui, jobs: String
     /// Whether herd turns Tailscale back on. nil on a Mac that does not need Tailscale.
     package let tailscale: Bool?
 }
@@ -45,7 +52,7 @@ package final class Monitor: @unchecked Sendable {
         return "The update failed. \(Updater.reason(log) ?? "To see why, run this in a terminal on this Mac: herd run update --app")\nLog: \(path)"
     }
 
-    package var version: String? { paths.installedAppVersion }
+    private var version: String? { paths.installedAppVersion }
 
     /// Takes one reading, stores each finished minute and says when to read again.
     package func sample(now: Date = Date()) -> (sample: MetricSample, next: TimeInterval) {
@@ -81,7 +88,8 @@ package final class Monitor: @unchecked Sendable {
                          command: isShown(Credentials.unlockHint) ? Credentials.unlockCommand : nil,
                          newVersion: newVersion, updateBlock: updateBlock, updateFailure: newVersion == nil ? failed?.text : nil,
                          minutes: (try? database?.minutes(since: now.addingTimeInterval(-3600))) ?? [],
-                         rows: [("Disk free", disk()), ("Last software update", lastUpdate(database)), ("Telegram bot", bot())] + temperatures(database, now: now), tailscale: tailscale())
+                         rows: [("Disk free", disk(), nil), lastUpdate(database), bot()], temperatures: temperatures(database, now: now),
+                         ui: Application.release, jobs: paths.botVersion(runner) ?? version ?? Application.release, tailscale: tailscale())
     }
 
     /// Health checks run every minute, so 10 minutes without one means that the jobs stopped.
@@ -113,11 +121,12 @@ package final class Monitor: @unchecked Sendable {
         return String(tag.dropFirst())
     }
 
-    private func temperatures(_ database: Database?, now: Date) -> [(name: String, value: String)] {
-        guard let sensors = try? database?.sensorHistory(now: now), sensors.isFresh(at: now, within: 600) else { return [] }
-        return sensors.levels.prefix(5).map { level in
-            let means = [("5m", level.five), ("15m", level.fifteen)].compactMap { name, value in value.map { "\(name) \(whole($0))" } }
-            return (level.part.rawValue, "\(whole(level.now)) °C" + (means.isEmpty ? "" : " (\(means.joined(separator: ", ")))"))
+    /// The same parts in the same order on every Mac.
+    func temperatures(_ database: Database?, now: Date, map: SensorMap = .current) -> [Temperature] {
+        guard let sensors = try? database?.sensorHistory(now: now, map: map), sensors.isFresh(at: now, within: 600) else { return [] }
+        let levels = sensors.levels
+        return [SensorPart.cpu, .gpu, .memory, .insideCase, .chip].compactMap { part in
+            levels.first { $0.part == part }.map { Temperature(name: part.rawValue, now: $0.now, five: $0.five, fifteen: $0.fifteen) }
         }
     }
     private func disk() -> String {
@@ -125,22 +134,22 @@ package final class Monitor: @unchecked Sendable {
               let free = (values[.systemFreeSize] as? NSNumber)?.doubleValue, let size = (values[.systemSize] as? NSNumber)?.doubleValue else { return "Unknown" }
         return "\(Int(free / 1e9)) GB of \(Int(size / 1e9)) GB"
     }
-    private func lastUpdate(_ database: Database?) -> String {
+    private func lastUpdate(_ database: Database?) -> (String, String, Bool?) {
+        let name = "Last software update"
         guard let row = try? database?.query("SELECT started_at, status FROM update_runs WHERE dry_run IS NOT 1 ORDER BY id DESC LIMIT 1").first,
-              let started = row["started_at"]?.string, let status = row["status"]?.string else { return "Never" }
-        return "\(started.prefix(16)), \(status == "OK" ? "OK" : status.lowercased())"
+              let started = row["started_at"]?.string, let status = row["status"]?.string else { return (name, "Never", nil) }
+        return (name, "\(started.prefix(16)), \(status == "OK" ? "OK" : status.lowercased())", status == "RUNNING" ? nil : status == "OK")
     }
     private func tailscale() -> Bool? {
         guard let settings = try? Settings.load(paths), settings.telegramEnabled, [.gateway, .client].contains(settings.telegramRole) else { return nil }
         return settings.tailscaleAutoRestart
     }
     package func setTailscale(_ on: Bool) throws { try Settings.setTailscaleAutoRestart(on, paths) }
-    private func bot() -> String {
-        guard (try? Settings.load(paths).telegramEnabled) != false else { return "Off" }
-        guard (try? Settings.load(paths).runsBot) != false else { return "Alerts only" }
+    private func bot() -> (String, String, Bool?) {
+        let name = "Telegram bot"
+        guard (try? Settings.load(paths).telegramEnabled) != false else { return (name, "Off", nil) }
+        guard (try? Settings.load(paths).runsBot) != false else { return (name, "Alerts only", nil) }
         let state = (try? runner.output("launchctl", ["print", "gui/\(getuid())/\(Paths.label).bot"], timeout: 5)) ?? ""
-        guard state.contains("state = running") else { return "Stopped" }
-        // The app itself can be the old one, so this compares with what is installed.
-        return paths.botVersion(runner).flatMap { $0 == version ? nil : "Running \($0)" } ?? "Running"
+        return state.contains("state = running") ? (name, "Running", true) : (name, "Stopped", false)
     }
 }

@@ -11,6 +11,8 @@ struct LinkMessage: Codable, Equatable {
     static let version = 1
     var kind: Kind
     var version: Int? = nil, name: String? = nil
+    /// The herd version of a client. `version` is only the protocol's.
+    var release: String? = nil
     /// The last finished command.
     var last: Int64? = nil
     var topic: Int64? = nil, lostTopic: Int64? = nil
@@ -191,15 +193,16 @@ final class LinkServer {
             return
         }
         let name = String((hello.name ?? "Mac").filter { !$0.isNewline }.prefix(64))
+        let release = hello.release.map { String($0.filter { !$0.isNewline }.prefix(64)) }
         var sent = hello.last ?? 0, told: LinkMessage?, triedTopic = Date.distantPast, alive = Date.distantPast
         do {
-            try machines.contact(id, name: name, now: Date().timeIntervalSince1970)
+            try machines.contact(id, name: name, version: release, now: Date().timeIntervalSince1970)
             // A Mac with a replaced token may be a lost one.
             while link.isOpen && !Task.isCancelled && current.credentials.token == token && Date().timeIntervalSince(link.lastHeard) < Machines.contactLimit {
                 let now = Date().timeIntervalSince1970
                 for message in link.take() {
                     if message.kind == .done, let last = message.last { try machines.finished(id, upTo: last) }
-                    try machines.contact(id, name: name, now: now)
+                    try machines.contact(id, name: name, version: release, now: now)
                     if let lost = message.lostTopic, try machines.machine(id)?.topic == lost { try machines.set(id, topic: nil) }
                 }
                 if Date().timeIntervalSince(alive) >= 30 { alive = Date(); link.send(LinkMessage(kind: .alive)) }
@@ -321,7 +324,7 @@ final class LinkClient {
             for node in nodes {
                 group.addTask { [machine, port] in
                     let link = LinkConnection(host: node.address, port: port, token: token)
-                    link.send(LinkMessage(kind: .hello, version: LinkMessage.version, name: machine, last: last))
+                    link.send(LinkMessage(kind: .hello, version: LinkMessage.version, name: machine, release: Application.release, last: last))
                     return (node, link, await link.first(within: 10))
                 }
             }

@@ -347,7 +347,7 @@ final class UpdateWatchTests: TemporaryTest {
         try setVersion("1.1.0")
         XCTAssertEqual(Application.botNote(paths, runner, installed: "herd 1.1.0"), "The bot still runs 1.0.0. To restart it on this version, run: herd install")
         XCTAssertEqual(Application.botNote(paths, runner, installed: "herd 1.0.0"), "The bot runs this version too.")
-        XCTAssertTrue(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil).rows.contains { $0.value == "Running 1.0.0" })
+        XCTAssertEqual(Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil).jobs, "1.0.0")
         pid += 1 // the file is from a bot that ended
         XCTAssertNil(Application.botNote(paths, runner))
     }

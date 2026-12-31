@@ -233,8 +233,7 @@ that added it. If the app is not running, run `herd install` yourself.
 An update cannot replace the weekly update job, because that job may be the one that runs it. The
 menu bar app renews the job afterwards, within about a minute after every update has finished.
 
-In a terminal, `herd version` also says which version the bot runs. The window shows that version
-while it differs from the installed one.
+In a terminal, `herd version` also says which version the bot runs. The window always shows it.
 
 Nothing checks the new version if the Mac restarts or the updater stops during the check. To go
 back by hand:
@@ -251,6 +250,14 @@ The app shows an apple in the menu bar and no Dock icon. `herd install` opens it
 it then opens at login. Click the apple for CPU, memory, temperature, and network
 traffic received (↓) and sent (↑) over the last hour, free disk space, the last update
 and the Telegram bot. Quit stops only this display: the background jobs keep running.
+
+A table shows the hottest sensor of the CPU cores, GPU, memory, inside of the case and chip: now, and
+its mean over 5 and 15 minutes. Green is below 50 °C, yellow from 50, amber from 80 and red from 90. The
+colors only say how hot a part is. Some Macs run at 100 °C under load, and the top of the window says
+when something needs your attention. Click an error to copy it.
+
+The last line shows the version of this window (UI) and of the bot (Jobs), or the installed version on a
+Mac without a bot. It turns amber when they differ, for example during an update.
 
 | Apple | Meaning |
 |---|---|
@@ -891,7 +898,7 @@ joins, becomes idle or returns. The gateway gets its topic when the first client
 Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later versions ignore.
 [Replace them](.releasetools/mind-the-diff/) before you update.
 
-- **Idle Macs:** `/list_machines` shows when each Mac was last connected. After 10 minutes
+- **Idle Macs:** `/list_machines` shows the `herd` version of each Mac and when it was last connected. After 10 minutes
   without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
   Clients still announce a boot or shutdown, but a restart of their bot only when its version changed.
 - **Offline Macs:** the gateway keeps a command for 1 hour, then drops it and says so.
@@ -911,7 +918,8 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
   stop it from asking, set `role: notifier` on it and run `herd install`.
 - **Add a refused Mac:** use `/remove_machine` for it, then tap **Allow** when it asks again.
 - **Different versions:** a client with version 0.7.0 or earlier answers commands from the main
-  chat in its own topic. Update all your Macs together.
+  chat in its own topic, and one with version 0.11.0 or earlier shows as `version unknown` in
+  `/list_machines`. Update all your Macs together.
 - **Lost Mac:** remove it from Tailscale and with `/remove_machine`, then
   [replace the token](#gpg-availability-and-rotation) on every Mac.
 
@@ -1035,7 +1043,7 @@ new_session - [--agent <agent>] [--name <name>] [<owner>/<repo>] — Start Claud
 list_sessions - List running Claude and Codex sessions
 kill_session - [name] — End a Claude or Codex session; with no name, pick one
 list_directories - Trusted folders in ~/git you can start a session in
-list_machines - Your Macs and when each was last connected
+list_machines - Your Macs, their versions and when each was last connected
 remove_machine - Pick a Mac to remove from this chat
 help - List all commands
 ```
@@ -1065,7 +1073,7 @@ case. A verb alone, such as `/list`, answers with a button for each command that
 | `/list_sessions` | Lists running Claude and Codex sessions |
 | `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
-| `/list_machines` | On the [gateway](#several-macs-in-one-chat): your Macs, and when each was last connected |
+| `/list_machines` | On the [gateway](#several-macs-in-one-chat): your Macs, their `herd` versions, and when each was last connected |
 | `/remove_machine` | On the gateway: shows a button for each Mac and removes the one you tap |
 | `/help` | Lists all commands |
 

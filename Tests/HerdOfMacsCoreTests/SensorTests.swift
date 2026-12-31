@@ -19,12 +19,19 @@ final class SensorTests: TemporaryTest {
         XCTAssertNil(part("Tg05", "M4"))
         XCTAssertNil(part("TCMz", "M1"))
         for chip in ["M1", "M4", "M99", nil] {
-            XCTAssertEqual(part("TaLP", chip), .airflow)
+            XCTAssertEqual(part("TaLP", chip), .insideCase)
             XCTAssertEqual(part("TB1T", chip), .battery)
         }
         XCTAssertNil(part("Tp01", "M99"))
         XCTAssertEqual(m1.part(Sensor(source: .hid, key: "PMU tdie3")), .chip)
         XCTAssertNil(m1.part(Sensor(source: .hid, key: "Tp01")))
+    }
+
+    func testTheAirAroundTheChipHasOneNameOnEveryMac() {
+        for key in ["TaLP", "TaRF", "Ta0p"] { XCTAssertEqual(SensorMap(chip: "M4").part(Sensor(source: .smc, key: key))?.rawValue, "Inside case") }
+    }
+    func testHeatBands() {
+        XCTAssertEqual([20, 49.9, 50, 79.9, 80, 89.9, 90, 105].map(Heat.init), [.cool, .cool, .warm, .warm, .hot, .hot, .severe, .severe])
     }
 
     func testStoresEverySensorAndReadsBackTheNamedOnes() throws {
@@ -35,10 +42,10 @@ final class SensorTests: TemporaryTest {
         XCTAssertEqual(try database.query("SELECT * FROM sensor_readings").count, 16)
         let history = try database.sensorHistory(now: now, map: m1)
         XCTAssertEqual(history.unnamed, 2)
-        XCTAssertEqual(history.levels.map(\.part), [.cpu, .chip, .airflow, .battery])
+        XCTAssertEqual(history.levels.map(\.part), [.cpu, .chip, .insideCase, .battery])
         XCTAssertEqual(history.levels.first?.now, 60)
         XCTAssertEqual(history.changes(.cpu).map(\.key), ["Tp01", "Tp09"])
-        XCTAssertEqual(try database.sensorHistory(now: now, map: SensorMap(chip: nil)).levels.map(\.part), [.chip, .airflow, .battery])
+        XCTAssertEqual(try database.sensorHistory(now: now, map: SensorMap(chip: nil)).levels.map(\.part), [.chip, .insideCase, .battery])
     }
 
     func testStatusShowsHowLongAPartHasBeenHotAndThermalListsTheChanges() throws {
@@ -53,7 +60,7 @@ final class SensorTests: TemporaryTest {
         let status = tables(try dispatcher.healthReply(ParsedCommand("/read_status"), now: now, map: m1))
         // 5m: 4 readings of 80 and 1 of 50. 15m: 4 of 80 and 11 of 50.
         XCTAssertTrue(status.contains([["Hottest °C", "1m", "5m", "15m"], ["CPU cores", "80", "74", "58"], ["Chip", "42", "42", "42"],
-                                       ["Airflow", "40", "40", "40"], ["Battery", "32", "32", "32"]]), "\(status)")
+                                       ["Inside case", "40", "40", "40"], ["Battery", "32", "32", "32"]]), "\(status)")
         let thermal = try dispatcher.healthReply(ParsedCommand("/read_thermals"), now: now, map: m1)
         XCTAssertTrue(tables(thermal).contains([["CPU cores", "Now", "15m", "1h"], ["Tp01", "80", "+30", "+30"], ["Tp09", "75", "+30", "+30"]]), thermal.plain)
         XCTAssertTrue(tables(thermal).contains([["Battery", "Now", "15m", "1h"], ["TB1T", "32", "0", "+2"]]), thermal.plain)
@@ -107,7 +114,7 @@ final class SensorTests: TemporaryTest {
 
     func testTempsJSONGroupsNamedSensorsAndKeepsTheRest() throws {
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(sample().json(m1).utf8)) as? [String: Any])
-        XCTAssertEqual((object["parts"] as? [String: [String: Double]])?["Airflow"], ["TaLP": 40, "TaRF": 39])
+        XCTAssertEqual((object["parts"] as? [String: [String: Double]])?["Inside case"], ["TaLP": 40, "TaRF": 39])
         XCTAssertEqual((object["smc"] as? [String: Double])?["Ta05"], 8.49)
         XCTAssertEqual(object["cpu_die_max"] as? Double, 42)
     }

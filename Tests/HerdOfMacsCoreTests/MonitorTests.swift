@@ -69,6 +69,7 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(dashboard.state, .ok)
         XCTAssertEqual(dashboard.detail, "Last health check 1 minute ago")
         XCTAssertEqual(dashboard.rows.dropFirst().map(\.value), ["2026-12-27 04:00, OK", "Running"])
+        XCTAssertEqual(dashboard.rows.map(\.good), [nil, true, true])
         let reason = "🟠 Swap · 18.00 GiB · normal: below 16, critical from 32"
         try database.insertHealth(["timestamp": .text(stamp(now)), "overall_status": .text("DEGRADED"), "issues": .text(reason)])
         let degraded = Monitor(paths: paths, runner: runner).dashboard(latestRelease: nil, now: now)
@@ -95,6 +96,23 @@ final class MonitorTests: TemporaryTest {
         XCTAssertNil(degraded.command)
         XCTAssertEqual(Monitor(paths: try Paths(environment: ["HOME": directory.path + "/none"], repository: repository), runner: runner)
             .dashboard(latestRelease: nil).state, .stopped)
+    }
+    func testTheWindowListsPartsInAFixedOrder() throws {
+        let database = try Database(paths.database)
+        try database.insert(TemperatureSample(sensors: ["tdie": 88], smc: ["Tp01": 70, "Tg0G": 99, "Tm0p": 52, "Ta0p": 58, "TW0P": 100, "TB1T": 101]), at: now)
+        let levels = Monitor(paths: paths, runner: RecordingRunner()).temperatures(database, now: now, map: SensorMap(chip: "M4"))
+        XCTAssertEqual(levels.map(\.name), ["CPU cores", "GPU", "Memory", "Inside case", "Chip"])
+        XCTAssertEqual(levels.map(\.now), [70, 99, 52, 58, 88])
+        XCTAssertNil(levels[0].five)
+        XCTAssertTrue(Monitor(paths: paths, runner: RecordingRunner()).temperatures(database, now: now.addingTimeInterval(601), map: SensorMap(chip: "M4")).isEmpty)
+    }
+    func testTheWindowShowsTheVersionOfTheJobs() throws {
+        let runner = RecordingRunner(), monitor = Monitor(paths: paths, runner: runner)
+        runner.respond = { _ in ProcessResult(status: 0, output: "\tstate = running\n\tpid = 12\n") }
+        XCTAssertEqual(monitor.dashboard(latestRelease: nil).ui, Application.release)
+        XCTAssertEqual(monitor.dashboard(latestRelease: nil).jobs, Application.release, "nothing says otherwise")
+        try atomicWrite("12 herd 0.8.0\n", to: paths.data.appendingPathComponent("bot_ready"))
+        XCTAssertEqual(monitor.dashboard(latestRelease: nil).jobs, "0.8.0")
     }
     func testTheTailscaleButtonChangesOnlyItsLine() throws {
         XCTAssertFalse(try Settings.parse("{}").tailscaleAutoRestart)

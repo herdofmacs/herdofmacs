@@ -21,7 +21,6 @@ final class AppModel: ObservableObject {
         follower = try UpdateFollower()
         dashboard = monitor.dashboard(latestRelease: nil)
     }
-    var version: String { monitor.version ?? "" }
 
     func start() {
         measure()
