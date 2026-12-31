@@ -131,7 +131,8 @@ struct Installer {
             let changed = (try? Data(contentsOf: destination)) != data
             let loaded = (try? runner.output("launchctl", ["print", "\(domain)/\(label)"])) != nil
             if job == "update" && (fromUpdate || Updater.running(paths)) {
-                print("Preserve running update job; re-run install after it finishes if its plist changed")
+                print(fromUpdate && paths.app != nil ? "Leave the update job alone; the menu bar app renews it when no update runs"
+                      : "Preserve running update job; re-run install after it finishes if its plist changed")
                 continue
             }
             if job == "bot" && !settings.runsBot {
@@ -140,16 +141,7 @@ struct Installer {
                 continue
             }
             if changed || !loaded {
-                try action("Install and bootstrap \(label)") {
-                    if loaded { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) }
-                    try data.write(to: destination, options: .atomic)
-                    var lastError: Error?
-                    for attempt in 0..<4 {
-                        do { _ = try runner.output("launchctl", ["bootstrap", domain, destination.path]); lastError = nil; break }
-                        catch { lastError = error; if attempt < 3 { Thread.sleep(forTimeInterval: Double(attempt + 1)) } }
-                    }
-                    if let lastError { throw lastError }
-                }
+                try action("Install and bootstrap \(label)") { try bootstrap(label, data, to: destination, loaded: loaded) }
             } else if job == "bot" {
                 try action("Restart \(label)") { _ = try runner.output("launchctl", ["kickstart", "-k", "\(domain)/\(label)"]) }
             }
@@ -164,6 +156,34 @@ struct Installer {
             }
         }
         print("\(dryRun ? "Plan complete" : "Installed"). Logs: /tmp/herdofmacs-*.log; data: \(paths.data.path)")
+    }
+    private func bootstrap(_ label: String, _ data: Data, to destination: URL, loaded: Bool) throws {
+        if loaded { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) }
+        try data.write(to: destination, options: .atomic)
+        var lastError: Error?
+        for attempt in 0..<4 {
+            do { _ = try runner.output("launchctl", ["bootstrap", domain, destination.path]); lastError = nil; break }
+            catch { lastError = error; if attempt < 3 { Thread.sleep(forTimeInterval: Double(attempt + 1)) } }
+        }
+        if let lastError { throw lastError }
+    }
+    /// Brings the update job up to date, which `install --from-update` cannot do. The caller holds `update.lock`.
+    /// Returns false while launchd still runs the job, because replacing it would stop it.
+    func renewUpdateJob() throws -> Bool {
+        let label = "\(Paths.label).update", file = paths.home.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+        guard let old = try? Data(contentsOf: file),
+              let program = (try? PropertyListSerialization.propertyList(from: old, format: nil) as? [String: Any])?["ProgramArguments"] as? [String],
+              program.first == jobProgram else { return true } // Removed, or another installation's.
+        let data = try plist("update")
+        guard data != old else { return true }
+        // A job that someone turned off stays off.
+        guard let state = try? runner.output("launchctl", ["print", "\(domain)/\(label)"]) else {
+            try data.write(to: file, options: .atomic)
+            return true
+        }
+        guard capture(#"^\s*pid = (\d+)"#, in: state) == nil else { return false }
+        try bootstrap(label, data, to: file, loaded: true)
+        return true
     }
     /// Undoes `run` for this installation only: a checkout leaves the app's jobs alone, and the reverse.
     func uninstall() throws {

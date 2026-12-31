@@ -3,12 +3,13 @@ import Foundation
 
 /// Runs in the menu bar app, which stays on the old version after a manual `brew upgrade`. It moves the
 /// jobs to the installed version with the updater's checks, so the bot never has to restart itself.
+/// It also renews the update job, which no update can replace while it runs.
 /// Call `follow` once a minute, and never twice at the same time.
 package final class UpdateFollower: @unchecked Sendable {
     package enum Result: Equatable, Sendable { case nothing, reopen, failed(String) }
     let paths: Paths, runner: Running, running: String
     let updater: () throws -> Updater
-    private var seen: String?, tried: String?
+    private var seen: String?, tried: String?, renewed = false
 
     init(paths: Paths, runner: Running, running: String, updater: @escaping () throws -> Updater) {
         self.paths = paths; self.runner = runner; self.running = running; self.updater = updater
@@ -30,10 +31,23 @@ package final class UpdateFollower: @unchecked Sendable {
         let lockFile = paths.data.appendingPathComponent("update.lock")
         if installed == running {
             seen = nil
-            guard Paths.appVersion(copy) != running, let lock = try? JobLock(lockFile) else { return .nothing }
+            let copied = Paths.appVersion(copy) == running
+            // While an update runs, both wait for the next call.
+            guard !copied || !renewed, let lock = try? JobLock(lockFile) else { return .nothing }
             defer { withExtendedLifetime(lock) {} }
-            do { try updater().saveApp(to: copy) } catch { log("Cannot keep a copy of HerdOfMacs \(running): \(error)") }
-            return .nothing
+            if !copied { do { try updater().saveApp(to: copy) } catch { log("Cannot keep a copy of HerdOfMacs \(running): \(error)") } }
+            // Once in each start of the app: every update restarts it, and a failure would repeat.
+            guard !renewed else { return .nothing }
+            do {
+                let updater = try updater()
+                renewed = try Installer(paths: paths, settings: updater.settings, runner: runner).renewUpdateJob()
+                return .nothing
+            } catch {
+                renewed = true
+                let text = "The weekly update job was not renewed: \(error)\nTo renew it, run this in a terminal on this Mac: herd install"
+                log(text)
+                return .failed(text)
+            }
         }
         // Homebrew may still be copying, so the new version must be there for two calls.
         guard seen == installed else { seen = installed; return .nothing }
