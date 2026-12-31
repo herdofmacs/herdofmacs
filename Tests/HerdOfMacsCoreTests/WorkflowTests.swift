@@ -871,7 +871,7 @@ final class SessionAndInstallTests: TemporaryTest {
         _ = try await sessions(runner: runner).start(agent: "codex", project: "Owner/Repo", requestedName: "remote-test", ack: { _ in })
         let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
         XCTAssertTrue(launch.disclaim, "Agents must not get the app's macOS permissions")
-        XCTAssertEqual(runner.calls.filter { $0.executable.hasSuffix("/codex") }.map(\.arguments), [["app-server", "daemon", "version"]])
+        XCTAssertEqual(runner.calls.filter { $0.executable == (try? self.sessions().binary("codex")) }.map(\.arguments), [["app-server", "daemon", "version"]])
         let remote = try XCTUnwrap(launch.arguments.firstIndex(of: "--remote"))
         XCTAssertEqual(Array(launch.arguments[remote...].prefix(4)), ["--remote", "unix:///tmp/test codex.sock", "-C", folder.path])
         XCTAssertFalse(launch.arguments.contains("--worktree"))
@@ -951,7 +951,7 @@ final class SessionAndInstallTests: TemporaryTest {
             _ = try await sessions.start(agent: "codex", project: "Owner/Repo", requestedName: "worktree-test", ack: { _ in })
             XCTAssertTrue(runner.calls.contains { $0.arguments == ["app-server", "daemon", "version"] }, "The server check must stay")
             let launch = try XCTUnwrap(runner.calls.first { $0.arguments.first == "new-session" })
-            let codex = try XCTUnwrap(launch.arguments.firstIndex { $0.hasSuffix("/codex") })
+            let codex = try XCTUnwrap(launch.arguments.firstIndex(of: sessions.binary("codex")))
             XCTAssertEqual(Array(launch.arguments[codex...].dropFirst().prefix(4)), ["-C", folder.path, "--worktree", ";"], mode)
         }
     }
@@ -1081,6 +1081,28 @@ final class SessionAndInstallTests: TemporaryTest {
         try atomicWrite("binary HERDOFMACS_CONFIG_DIR", to: bin.appendingPathComponent("herd"))
         try installer.uninstall()
         XCTAssertFalse(fm.fileExists(atPath: bin.path + "/herd"))
+
+        // The Linux archive goes with the files it brought, and nothing else.
+        let local = directory.appendingPathComponent(".local"), functions = local.appendingPathComponent("share/zsh/site-functions")
+        let archive = Installer(paths: try Paths(environment: ["HOME": directory.path], repository: local.appendingPathComponent("lib/herdofmacs")),
+                                settings: installer.settings, runner: runner, dryRun: false)
+        try atomicWrite("binary HERDOFMACS_CONFIG_DIR", to: bin.appendingPathComponent("herd"))
+        try atomicWrite("", to: local.appendingPathComponent("lib/herdofmacs/config.example.yaml"))
+        try atomicWrite(Completions.script("zsh"), to: functions.appendingPathComponent("_herd"))
+        try atomicWrite("", to: functions.appendingPathComponent("_other"))
+        try archive.uninstall()
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: functions.path), ["_other"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: local.path + "/lib"), [])
+        XCTAssertFalse(fm.fileExists(atPath: bin.path + "/herd"))
+
+        // A checkout in the same folder, and another tool's files under the same names, stay.
+        for (file, text) in ["lib/herdofmacs/config.example.yaml": "", "lib/herdofmacs/Package.swift": "", "bin/herd": "other tool",
+                             "share/zsh/site-functions/_herd": "#compdef herd\nother tool"] {
+            try atomicWrite(text, to: local.appendingPathComponent(file))
+        }
+        let others = try fm.subpathsOfDirectory(atPath: local.path).sorted()
+        try archive.uninstall()
+        XCTAssertEqual(try fm.subpathsOfDirectory(atPath: local.path).sorted(), others)
     }
     func testInstallerWithoutTelegramNeedsNoSecretsAndRemovesTheBot() throws {
         let runner = RecordingRunner()

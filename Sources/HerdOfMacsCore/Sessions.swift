@@ -76,8 +76,12 @@ struct Sessions {
     }
     func binary(_ agent: String) -> String { Self.binary(agent, home: paths.home, environment: environment) }
     static func binary(_ agent: String, home: URL, environment: [String: String]) -> String {
-        environment[agent == "claude" ? "HERDOFMACS_CLAUDE_BIN" : "HERDOFMACS_CODEX_BIN"] ??
-            (agent == "claude" ? home.path + "/.local/bin/claude" : "/opt/homebrew/bin/codex")
+        if let binary = environment[agent == "claude" ? "HERDOFMACS_CLAUDE_BIN" : "HERDOFMACS_CODEX_BIN"] { return binary }
+        #if os(macOS)
+        return agent == "claude" ? home.path + "/.local/bin/claude" : "/opt/homebrew/bin/codex"
+        #else
+        return agent // Found on PATH.
+        #endif
     }
     func requireRemoteControl() throws {
         guard settings.remoteControlEnabled else { throw VitalsError("Remote Control is disabled in config.yaml.") }

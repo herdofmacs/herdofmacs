@@ -114,7 +114,8 @@ subcommand. `make build` links `bin/apple-temps` to `herd`. Existing
 `install.sh` runs `make build` and then `herd install`.
 
 Help, the command menu, builds, tests, installer plans, and queries against an
-existing database are supported on Linux. Collection, real installation, the
+existing database are supported on Linux, and so are Claude sessions and the SSH
+commands for other Macs. Collection, real installation, the
 live bot and macOS administration require macOS. tmux listing and project
 listing remain dependent on local tools/directories even when callable on Linux.
 

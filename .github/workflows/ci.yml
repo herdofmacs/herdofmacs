@@ -16,6 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci-passed-locally'
+    uses: ./.github/workflows/linux.yml
+
   swift:
     if: github.event.action != 'labeled' || github.event.label.name == 'ci-passed-locally'
     name: Swift (${{ matrix.os }})

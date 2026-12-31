@@ -43,6 +43,16 @@ final class AppBundleTests: TemporaryTest {
         XCTAssertTrue(result.succeeded, result.output)
         XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the app\n")
     }
+    func testAnUnpackedArchiveUsesItsOwnFiles() throws {
+        let root = directory.appendingPathComponent("local")
+        for folder in ["bin", "lib/herdofmacs"] { try fm.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true) }
+        try fm.copyItem(at: repository.appendingPathComponent(".build/debug/herd"), to: root.appendingPathComponent("bin/herd"))
+        try atomicWrite("machine_name: From the archive\n", to: root.appendingPathComponent("lib/herdofmacs/config.example.yaml"))
+        let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
+            Invocation(executable: root.appendingPathComponent("bin/herd").path, arguments: ["repair", "config"], directory: directory, timeout: 5))
+        XCTAssertTrue(result.succeeded, result.output)
+        XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the archive\n")
+    }
     func testJobsRunTheProgramInsideTheAppAndHomebrewOwnsTheCommand() throws {
         try link(brewBin.appendingPathComponent("herd"), to: program)
         try link(localBin.appendingPathComponent("herd"), to: repository.appendingPathComponent("bin/herd"))

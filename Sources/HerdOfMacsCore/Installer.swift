@@ -183,6 +183,17 @@ struct Installer {
             }
             try action("Remove \(file.path)") { try fm.removeItem(at: file) }
         }
+        // What scripts/build-linux.sh packs beside the program. A checkout in the same folder holds more than the one file.
+        let local = paths.home.appendingPathComponent(".local"), files = local.appendingPathComponent("lib/herdofmacs")
+        if paths.repository.resolvingSymlinksInPath().path == files.resolvingSymlinksInPath().path,
+           try fm.contentsOfDirectory(atPath: files.path) == ["config.example.yaml"] {
+            for name in ["bash-completion/completions/herd", "fish/vendor_completions.d/herd.fish", "zsh/site-functions/_herd"] {
+                let file = local.appendingPathComponent("share/" + name)
+                guard readText(file).contains("made by `herd print completions") else { continue }
+                try action("Remove \(file.path)") { try fm.removeItem(at: file) }
+            }
+            try action("Remove \(files.path)") { try fm.removeItem(at: files) }
+        }
         var built = Set<String>()
         for name in commandNames {
             let link = paths.home.appendingPathComponent(".local/bin/\(name)")

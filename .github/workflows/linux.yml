@@ -1,0 +1,54 @@
+# Builds the Linux archive and runs it on plain Debian. CI and the release both call this.
+name: Linux
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Debian 12 has the oldest glibc that the archive supports.
+    container: swift:6.4.2-bookworm@sha256:ba9cf5581a1e3995eea88826033863114e2dbca8c0e7f6af1988d7cbb3fdce40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev pkg-config
+      - run: swift package --force-resolved-versions resolve
+      - run: scripts/build-linux.sh "${TAG#v}"
+        shell: bash
+      - run: ldd dist/herd-linux-x86_64/bin/herd
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/herd-linux-x86_64.tar.gz
+          retention-days: 1
+
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12-slim', 'debian:13-slim']
+    name: Run on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+      # The packages that the README names, and nothing else.
+      - run: apt-get update && apt-get install -y --no-install-recommends curl tmux openssh-client
+      - run: scripts/check-linux.sh herd-linux-x86_64.tar.gz "${TAG#v}"
+        shell: bash

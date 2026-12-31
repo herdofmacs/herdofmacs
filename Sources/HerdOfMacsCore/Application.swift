@@ -93,7 +93,10 @@ public enum Application {
         }
         if command == "new session" {
             let agent = given["--agent"]!
-            try platformCheck()
+            #if !os(macOS)
+            // shortcut: herd talks to Codex's app-server with macOS's Network framework only; port that to start Codex here.
+            guard agent != "codex" else { throw VitalsError("On Linux, herd starts only Claude. Start Codex on a Mac: herd new session --machine <host> --agent codex") }
+            #endif
             let sessions = Sessions(paths: paths, settings: settings, runner: runner)
             try sessions.requireRemoteControl()
             let directory = try sessions.directory(given.operands.first ?? sessions.chooseDirectory(agent))
@@ -112,7 +115,7 @@ public enum Application {
         let asTelegram = command == "run command" ? ParsedCommand(given.operands.joined(separator: " ")) : ParsedCommand(command: command, args)
         if command == "run command" || asTelegram.isSameInTerminal {
             if !["help", "read_history", "read_cpu", "read_load", "read_memory", "read_swap", "read_thermals", "read_update_log",
-                 "list_directories", "list_sessions", "list_machines", "remove_machine"].contains(asTelegram.name) { try platformCheck() }
+                 "list_directories", "list_sessions", "kill_session", "list_machines", "remove_machine"].contains(asTelegram.name) { try platformCheck() }
             let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
             print(try await dispatcher.reply(asTelegram, ack: { log($0) }).plain); return 0
         }
