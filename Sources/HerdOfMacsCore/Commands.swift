@@ -110,6 +110,8 @@ struct Command {
         if parts.count == 1 && rest.isEmpty { return .verb(commands) }
         let noun = parts.count == 2 ? parts[1] : normalized(rest[0])
         if let command = commands.first(where: { $0.nounSpellings.contains(noun) }) { return .command(command, rest: parts.count == 2 ? rest : Array(rest.dropFirst())) }
+        // Before the verbs, `reboot setup` did this. A Mac with that name needs `reboot machine setup`.
+        if first.verb == "reboot", noun == "setup" { return .unknown("Unknown command: reboot setup", suggestions: all.filter { $0.name == "add machine" }) }
         if parts.count == 1, let command = commands.first(where: \.nounIsOptional) { return .command(command, rest: rest) }
         return .unknown("herd \(first.verb) cannot take: \(noun)", suggestions: commands)
     }

@@ -651,7 +651,8 @@ final class SessionAndInstallTests: TemporaryTest {
         for typed in ["--uninstall", "-install", "__uninstall", "uninstall-", "-", "", "list-", "-list-sessions"] { XCTAssertNil(name(typed), typed) }
         // The names from before the verbs do not run, and point to the new ones.
         for (old, new) in ["status": "read status", "update-log": "read update-log", "attach-session": "connect session", "permissions": "check permissions",
-                           "credentials": "check credentials", "config": "repair config", "command": "run command", "list everything": "list sessions"] {
+                           "credentials": "check credentials", "config": "repair config", "command": "run command", "list everything": "list sessions",
+                           "reboot setup admin@mini": "add machine", "reboot setup": "add machine"] {
             guard case .unknown(_, let suggestions) = Command.match(old.components(separatedBy: " ")) else { XCTFail(old); continue }
             XCTAssertTrue(suggestions.contains { $0.name == new }, old)
         }

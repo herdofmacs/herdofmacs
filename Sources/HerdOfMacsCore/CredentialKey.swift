@@ -2,7 +2,7 @@ import Foundation
 
 /// Expiry of the GPG key dotsecenv logs in with to read the Telegram
 /// secrets (telegram.dotsecenv_config / telegram.gpg_home). Once it
-/// expires, unattended jobs can no longer send alerts, so /status reports
+/// expires, unattended jobs can no longer send alerts, so /read_status reports
 /// it and the health check warns ahead of time.
 struct CredentialKey {
     let home: URL
@@ -85,7 +85,7 @@ struct CredentialKey {
     }
 
     /// Health check warning when the key expires within warnDays, or nil.
-    /// Unknown expiry isn't a warning here: /status shows it.
+    /// Unknown expiry isn't a warning here: /read_status shows it.
     func warning() -> String? {
         guard let expiry = expiry(), let date = expiry.date else { return nil }
         let left = days(until: date)
