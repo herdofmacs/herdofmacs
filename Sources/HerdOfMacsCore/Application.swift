@@ -49,6 +49,12 @@ public enum Application {
         if command == "read temps" {
             print(try TemperatureSample.read(everything: true).json()); return 0
         }
+        if command == "get logs" {
+            guard let limit = Int(given.operands.first ?? "50"), limit > 0 else { throw UsageError(problem: "N must be a whole number above 0", commands: Command.all.filter { $0.name == command }) }
+            let lines = try LogReader().lines(level: given["--level"].flatMap(LogLevel.init), limit: limit, pretty: given.has("--pretty"))
+            if lines.isEmpty { log("No log lines\(given["--level"].map { " of level \($0) or worse" } ?? "") in \(JobLog.file)") } else { print(lines.joined(separator: "\n")) }
+            return 0
+        }
         let paths = try Paths()
         if command == "uninstall" {
             // A broken config.yaml must not block this, so it uses the default settings.
