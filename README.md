@@ -354,7 +354,7 @@ These commands work only in a terminal:
 | `add machine`, `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
 | `print completions` | They are for a shell. Telegram has its own menu |
 | `version` | `/read_vitals` shows it |
-| `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
+| `--all`, `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
 
 The background jobs still start as `herd healthcheck`, `compact`, `tempwatch`, `bot` and `update`,
 without `run`, so that an update can go back to the previous version.
@@ -1192,6 +1192,8 @@ comes back by itself after the laptop sleeps or changes network.
 
 ```bash
 herd list sessions --machine studio                  # what runs on studio
+herd list sessions --all                             # what runs here and on your other machines
+herd connect session                                 # choose a machine, then a session
 herd connect session --machine studio                 # choose a session on studio
 herd connect session --machine admin@studio work-claude
 herd new session --machine studio --agent claude --name fix-login ~/git/my-project
@@ -1200,15 +1202,21 @@ herd new session --machine studio --agent claude --name fix-login ~/git/my-proje
 `--machine` takes what `ssh` takes: `host`, `user@host` or an alias from
 `~/.ssh/config`. There is no Telegram command for this.
 
-**List** prints what `herd list sessions` prints on the other Mac. `herd` keeps no record
-of the sessions it started elsewhere, so plain `herd list sessions` shows only this Mac's.
-Without `herd` there, it lists that machine's tmux sessions.
+**List** prints what `herd list sessions` prints on the other Mac. Without `herd` there, it
+lists that machine's tmux sessions. Plain `herd list sessions` shows only this Mac's.
+
+`herd` remembers each machine that answered a `--machine` command, as you typed it, in
+`~/.local/share/herdofmacs/session_hosts`. `herd list sessions --all` lists the sessions on
+this Mac and on all of those, and says which one did not answer. `herd connect session`
+offers the same machines. To forget one, delete its line.
 
 **Connect** needs only SSH and tmux on the other machine, so it also works with a Mac
 or a Linux host that does not have `herd`.
 
 - The name is the tmux session name. For a session that `herd` started, that is the
   name plus the agent: `work-claude`.
+- Without `--machine` and a name, `herd` first asks which machine, once it knows another.
+  With only a name, it opens that session on this Mac.
 - Without a name, `herd` lists the sessions there and asks for one. Sessions that
   `herd` started come first, then all other tmux sessions, each group by name.
 - A session that does not exist is an error. `connect session` never creates one.

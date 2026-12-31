@@ -698,7 +698,7 @@ final class SessionAndInstallTests: TemporaryTest {
             "print completions",                                        // For a shell; Telegram has its menu
             "version",                                                  // /read_vitals shows it
         ]
-        let terminalOnlyOptions = ["--machine", "--dry-run", "--no-notify", "--app"]
+        let terminalOnlyOptions = ["--all", "--machine", "--dry-run", "--no-notify", "--app"]
         XCTAssertEqual(Set(Command.all.map(\.telegramName)).subtracting(BotCommand.all.map(\.name)), Set(Command.all.filter { terminalOnly.contains($0.name) }.map(\.telegramName)))
         XCTAssertEqual(Set(BotCommand.all.map(\.name)).subtracting(Command.all.map(\.telegramName)), [])
         for command in BotCommand.all {

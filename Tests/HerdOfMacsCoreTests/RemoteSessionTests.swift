@@ -19,6 +19,18 @@ final class RemoteSessionTests: XCTestCase {
         return RemoteSessions(runner: runner, cancelled: cancelled, wait: { [self] in waits += 1 }, say: { [self] in said.append($0) },
                               choose: { _, _, _ in pick })
     }
+    /// `remote`, with a file for the known machines.
+    func known(_ hosts: String = "", pick: @escaping (String) -> Int = { _ in 0 }) throws -> RemoteSessions {
+        var sessions = remote()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("session_hosts")
+        if !hosts.isEmpty { try hosts.write(to: file, atomically: true, encoding: .utf8) }
+        sessions.hostsFile = file
+        sessions.choose = { _, _, question in pick(question) }
+        return sessions
+    }
     var attachCalls: [Invocation] { runner.calls.filter { $0.arguments.last!.contains("attach-session") } }
 
     func testReconnectsUntilTheSessionEndsCleanly() throws {
@@ -128,5 +140,44 @@ final class RemoteSessionTests: XCTestCase {
         XCTAssertTrue(call.interactive && call.timeout == 0)
         XCTAssertThrowsError(try sessions.attach(host: nil, name: "api")) { XCTAssertTrue(String(describing: $0).contains("No tmux session named api on this machine")) }
         XCTAssertFalse(runner.calls.contains { $0.executable == "ssh" })
+    }
+    func testRemembersMachinesThatAnsweredWithTheirUser() throws {
+        let sessions = try known()
+        _ = try sessions.list(host: "studio")
+        _ = try sessions.list(host: "me@Studio")
+        _ = try sessions.list(host: "attic")
+        XCTAssertEqual(sessions.hosts, ["me@Studio", "attic"])
+        answers = ["command -v herd": ProcessResult(status: 255, output: "ssh: Could not resolve hostname typo")]
+        XCTAssertThrowsError(try sessions.list(host: "typo"))
+        XCTAssertEqual(sessions.hosts, ["me@Studio", "attic"])
+    }
+    func testListsEveryMachineAndNamesOneThatDoesNotAnswer() throws {
+        let sessions = try known("me@studio\nattic\n")
+        runner.respond = { call in
+            call.arguments.contains("attic") ? ProcessResult(status: 255, output: "ssh: connect to host attic port 22: Operation timed out")
+                : ProcessResult(status: 0, output: "No agent sessions running.\n")
+        }
+        let text = sessions.listAll(here: "api-claude|1")
+        XCTAssertEqual(text, "This machine\napi-claude|1\n\nme@studio\nNo agent sessions running.\n\nattic\nNot reachable: ssh: connect to host attic port 22: Operation timed out")
+        XCTAssertEqual(try known().listAll(here: "none"), "This machine\nnone\n\nherd knows no other machine yet. Name one once: herd list sessions --machine <host>")
+    }
+    func testConnectAsksForTheMachineAndThenTheSession() throws {
+        answers = ["list-sessions": ProcessResult(status: 0, output: "herd:api-claude|claude\nherd:work|\n")]
+        attaches = [0]
+        var questions: [String] = []
+        let sessions = try known("me@studio\n") { questions.append($0); return 1 }
+        XCTAssertEqual(try sessions.attach(host: nil, name: nil), 0)
+        XCTAssertEqual(questions, ["Which machine?", "Which session on me@studio?"])
+        XCTAssertEqual(Array(attachCalls[0].arguments.suffix(2)), ["me@studio", RemoteSessions.remote(["tmux", "attach-session", "-t", "'=work'"])])
+    }
+    func testConnectWithANameStaysOnThisMachine() throws {
+        let sessions = try known("me@studio\n") { _ in XCTFail("asked"); return 0 }
+        runner.respond = { $0.arguments.first == "list-sessions" ? ProcessResult(status: 0, output: "herd:work|\n") : ProcessResult(status: 0, output: "") }
+        XCTAssertEqual(try sessions.attach(host: nil, name: "work"), 0)
+        XCTAssertFalse(runner.calls.contains { $0.executable == "ssh" })
+    }
+    func testAllAndMachineExcludeEachOther() async {
+        do { _ = try await Application.run(arguments: ["list", "sessions", "--all", "--machine", "studio"], executableName: "herd"); XCTFail("accepted") }
+        catch { XCTAssertTrue("\(error)".contains("--all or --machine"), "\(error)") }
     }
 }

@@ -10,6 +10,8 @@ struct RemoteSessions {
     var wait: () -> Void = { for _ in 0..<20 where mv_cancelled() == 0 { Thread.sleep(forTimeInterval: 0.1) } }
     var say: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
     var choose: ([String], [String], String) throws -> Int = { try promptForChoice($0, notes: $1, question: $2) }
+    /// The machines that answered a `--machine` before, one per line and as typed: SSH may need that user.
+    var hostsFile: URL?
 
     /// A dead link is found in about 10 seconds. BatchMode stops a retry from asking for a password.
     static let options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
@@ -41,7 +43,17 @@ struct RemoteSessions {
         guard result.status != 255 else {
             throw VitalsError("Cannot connect to \(host) without a prompt. Check that `ssh \(host)` works with a key.\n\(result.output.suffix(500))")
         }
+        remember(host)
         return result
+    }
+    var hosts: [String] { hostsFile.map { readText($0).split(separator: "\n").map(String.init) } ?? [] }
+    private func remember(_ host: String) {
+        func machine(_ host: String) -> String { host.components(separatedBy: "@").last!.lowercased() }
+        guard let hostsFile, !hosts.contains(host) else { return }
+        var saved = hosts
+        // `studio` and `me@studio` are one machine.
+        if let same = saved.firstIndex(where: { machine($0) == machine(host) }) { saved[same] = host } else { saved.append(host) }
+        do { try atomicWrite(saved.joined(separator: "\n") + "\n", to: hostsFile) } catch { log("Cannot remember \(host): \(error)") }
     }
     /// herd's sessions first, then the others, each by name.
     static func ordered(_ listing: String) -> [(session: String, agent: String)] {
@@ -58,6 +70,21 @@ struct RemoteSessions {
         Self.ordered(try ask(host, ["tmux", "list-sessions", "-F", "'herd:#{session_name}|#{@rc_agent}'"]).output)
     }
 
+    /// This machine's list, then one for each known machine. One that does not answer gets a line instead.
+    func listAll(here: String) -> String {
+        let hosts = hosts, lock = NSLock()
+        guard !hosts.isEmpty else { return "This machine\n\(here)\n\nherd knows no other machine yet. Name one once: herd list sessions --machine <host>" }
+        var lists = Array(repeating: "", count: hosts.count)
+        DispatchQueue.concurrentPerform(iterations: hosts.count) { index in
+            let text: String
+            do { text = try list(host: hosts[index]) } catch {
+                text = "Not reachable: " + ("\(error)".split(separator: "\n").last.map(String.init) ?? "")
+            }
+            lock.lock(); lists[index] = text; lock.unlock()
+        }
+        return (["This machine\n\(here)"] + zip(hosts, lists).map { "\($0)\n\($1)" }).joined(separator: "\n\n")
+    }
+
     /// What the host's own `herd list sessions` prints. Without herd there, its tmux sessions.
     func list(host: String) throws -> String {
         let host = try Self.checked(host)
@@ -72,8 +99,13 @@ struct RemoteSessions {
             + found.map { "\($0.session)|\($0.agent)" }.joined(separator: "\n")
     }
 
-    /// Without a host, the session is on this machine and nothing needs to reconnect.
+    /// Without a host, a name means this machine. Without both, asks which machine once another is known.
     func attach(host: String?, name: String?) throws -> Int32 {
+        var host = host
+        if host == nil, name == nil, !hosts.isEmpty {
+            let hosts = hosts, picked = try choose(["This machine"] + hosts, [], "Which machine?")
+            if picked > 0 { host = hosts[picked - 1] }
+        }
         guard let host = try host.map(Self.checked) else { return try attachHere(name) }
         let session: String
         if let name {

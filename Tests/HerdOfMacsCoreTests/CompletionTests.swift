@@ -63,7 +63,7 @@ final class CompletionTests: XCTestCase {
         }
         XCTAssertEqual(Set(try offered("re")), Set(Command.all.map(\.verb)))
         check("list ", try offered("list "), ["sessions", "machines", "directories", "outdated"])
-        XCTAssertEqual(try offered("list s --m"), ["s:2", "--machine:host: "])
+        XCTAssertEqual(try offered("list s --m"), ["s:2", "--all", "--machine:host: "])
         XCTAssertEqual(try offered("new session --agent "), ["session:3", "--agent:claude|codex:(claude codex)", "--name:name: ", "--machine:host: ", ":directory:_directories"])
         XCTAssertEqual(try offered("install --d"), ["install:2", "--dry-run", "--from-update"])
         XCTAssertEqual(try offered("print completions "), ["completions:2", ":bash|zsh|fish:(bash zsh fish)"])
