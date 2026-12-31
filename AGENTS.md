@@ -25,12 +25,16 @@ shell files only bootstrap builds or forward old entry points.
   compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
 - `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
   `BotCommand.all` and `CommandDispatcher` own all bot and local commands.
-  Keep the menu, dispatcher, README and tests consistent. Telegram and the CLI
-  use the same names: underscores in Telegram, hyphens in `herd`. Starting a
-  session is the exception: `herd new-session --agent <agent>` requires the
-  agent, and Telegram has one `/new_session_<agent>` per entry in
-  `Sessions.agents`. Offer inline buttons for every value a Telegram user must
-  choose.
+  Keep the menu, dispatcher, README and tests consistent.
+- Every command is a verb and a noun, and only `version` and `help` are no verbs. `Command.all` in
+  `Commands.swift` is the CLI's table: help and argument checks come from it.
+  Telegram uses the same names and options with `_` for the space. A command that only one side
+  has goes on the exceptions list, with its reason, in
+  `testTelegramAndTheCLIHaveTheSameCommands` and in the README. Offer inline buttons for every value a
+  Telegram user must choose. Incomplete commands print help and never run.
+- The launchd jobs, the `herd-<job>` links and older menu bar apps run `herd <job>` without `run`.
+  Keep accepting that, `herd update --app` and `herd permissions --probe`: a failed self-update goes back
+  to a version that knows nothing else.
 - `Sources/CProcess` is a small C adapter for process groups, timeout cleanup, power
   events and SMC temperatures; keep application logic in Swift. Do not add shell pipelines.
 
@@ -69,7 +73,7 @@ shell files only bootstrap builds or forward old entry points.
   and key/cache policy outside herdofmacs. `make credentials-check` prints no values.
   Optional real-vault tests use HERDOFMACS_TEST_DOTSECENV and a disposable keyring;
   their synthetic fixture passphrase is never a production default.
-  `herd reboot` without a saved reference reads its password from a hidden
+  `herd reboot machine` without a saved reference reads its password from a hidden
   terminal prompt into memory; unattended calls fail before SSH.
 - Paths support HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR and HERDOFMACS_DATA_DIR.
 - Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
@@ -92,13 +96,13 @@ shell files only bootstrap builds or forward old entry points.
 - ProcessRunner passes argument arrays; never interpolate user input into
   shell command text. Only explicitly configured update.restart command
   and check strings use `/bin/bash -c`, preserving the user's existing API.
-  `herd reboot setup` sends a fixed `/bin/sh` script with a validated
+  `herd add machine --rebootable` sends a fixed `/bin/sh` script with a validated
   public-key argument. This target installer uses only stock macOS tools;
   its `lockf` lock must remain compatible with `JobLock`.
 - Child jobs run noninteractively with a timeout and isolated process group;
   timeout/cancellation must terminate descendants. Interactive installer sudo
   keeps the foreground terminal group. launchd operations use sudo -n.
-- `herd update` uses topgrade. Do not reimplement package managers.
+- `herd run update` uses topgrade. Do not reimplement package managers.
   Keep system, pip3 and tailscale (sudo without a TTY) disabled in
   topgrade.toml, and assume_yes on so manual runs pass --yes like the
   updater. Dry runs must not restart jobs or self-update. Persist failures
@@ -165,13 +169,13 @@ shell files only bootstrap builds or forward old entry points.
   new sessions. Never send Codex pairing codes to Telegram.
 - Claude and Codex show the session's plain name; its tmux session is `<name>-<agent>`.
   `@rc_agent` marks herd's tmux sessions; never list or end one without it.
-  `attach-session`'s picker is the exception: it lists every tmux session on the other
+  `connect session`'s picker is the exception: it lists every tmux session on the other
   machine, herd's first.
 - `RemoteSessions` reaches another machine with `ssh` only: `BatchMode=yes`, `--` before
   the host, and every word through `RemoteSessions.word`, because SSH joins them into shell
   text. Attaching needs only tmux there. Only exit status 255 is retried, and only after
   the host answered once. Never create a session on attach, and never pass `tmux -D`.
-  Starting uses the host's own `herd new-session`; without it, a plain tmux session with
+  Starting uses the host's own `herd new-session`, spelled so because older versions know it; without it, a plain tmux session with
   no trust check, limit or worktree. Keep the remote commands valid in zsh, bash and fish.
 - Codex lists a conversation only after a message or a goal. Set a paused goal and
   clear it. Never send a message or start a turn for the user.
@@ -184,7 +188,7 @@ shell files only bootstrap builds or forward old entry points.
   automatically. Worktree policy comes from remote_control settings.
 - Telegram starts sessions only in folders the agent already trusts (read from
   `~/.claude.json` / `~/.codex/config.toml`, exact folder match); offer and
-  list only those. `herd new-session` accepts any directory and leaves an
+  list only those. `herd new session` accepts any directory and leaves an
   untrusted one waiting at the agent's prompt, for the user to attach and answer;
   its picker offers only trusted folders. A Telegram session command without a folder replies with inline
   buttons whose data is the command line (64-byte Telegram limit); taps go
@@ -193,6 +197,6 @@ shell files only bootstrap builds or forward old entry points.
   HERDOFMACS_RC_STARTUP_WAIT. If testing real tmux mechanics, use a private
   TMUX_TMPDIR and stub agents; never touch existing sessions.
 - Use exact tmux targets: =name for sessions, =name: for pane/option commands.
-- `/status` reports agent sign-ins (`SignIns`): `claude auth status --json/--text`,
+- `/read_status` reports agent sign-ins (`SignIns`): `claude auth status --json/--text`,
   `codex login status` and dates from Codex's auth.json. Output only dates and
   the login method; never tokens, emails, account IDs or masked API keys.

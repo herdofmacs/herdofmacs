@@ -90,7 +90,7 @@ final class ConfigurationTests: TemporaryTest {
         }
         let settings = try Settings.parse("update: {tools: [brew_formula, claude_code_plugins]}")
         XCTAssertEqual(settings.missingMarketplaceSteps, ["custom_commands"])
-        XCTAssertTrue(settings.marketplaceWarning?.contains("herd config repair") == true)
+        XCTAssertTrue(settings.marketplaceWarning?.contains("herd repair config") == true)
     }
     func testRepairBacksUpSettingsAndPreservesValuesPermissionsAndSymlink() throws {
         let file = paths.config.appendingPathComponent("config.yaml")
@@ -153,7 +153,7 @@ final class ConfigurationTests: TemporaryTest {
     func testConfigCLICheckAndRepairNeedNoCredentialsOrSystemInstallation() throws {
         let runner = ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path])
         let executable = repository.appendingPathComponent(".build/debug/herd").path
-        for arguments in [["config", "check"], ["config"], ["config", "check", "repair"]] {
+        for arguments in [["check", "config"], ["config"], ["check", "config", "repair"]] {
             let result = try runner.run(Invocation(executable: executable, arguments: arguments))
             XCTAssertNotEqual(result.status, 0)
         }
@@ -161,14 +161,14 @@ final class ConfigurationTests: TemporaryTest {
         let file = paths.config.appendingPathComponent("config.yaml")
         let original = "update: {tools: [brew_formula]}\n"
         try atomicWrite(original, to: file)
-        let missing = try runner.run(Invocation(executable: executable, arguments: ["config", "check"]))
+        let missing = try runner.run(Invocation(executable: executable, arguments: ["check", "config"]))
         XCTAssertNotEqual(missing.status, 0)
         XCTAssertTrue(missing.output.contains("claude_code_plugins"), missing.output)
         XCTAssertTrue(missing.output.contains("custom_commands"), missing.output)
         XCTAssertEqual(readText(file), original)
-        let repair = try runner.run(Invocation(executable: executable, arguments: ["config", "repair"]))
+        let repair = try runner.run(Invocation(executable: executable, arguments: ["repair", "config"]))
         XCTAssertEqual(repair.status, 0, repair.output)
-        let checked = try runner.run(Invocation(executable: executable, arguments: ["config", "check"]))
+        let checked = try runner.run(Invocation(executable: executable, arguments: ["check", "config"]))
         XCTAssertEqual(checked.status, 0, checked.output)
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.data.path))
     }
@@ -276,7 +276,7 @@ final class ProcessTests: TemporaryTest {
         try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("herd"), withDestinationURL: repository.appendingPathComponent(".build/debug/herd"))
         // env passes the bare name as argv[0], as a shell does.
         let result = try ProcessRunner(environment: ["HOME": directory.path]).run(
-            Invocation(executable: "/usr/bin/env", arguments: ["PATH=\(bin.path)", "herd", "config", "check"], directory: directory, timeout: 5))
+            Invocation(executable: "/usr/bin/env", arguments: ["PATH=\(bin.path)", "herd", "check", "config"], directory: directory, timeout: 5))
         XCTAssertTrue(result.output.contains("Configuration not found"), result.output)
     }
 }

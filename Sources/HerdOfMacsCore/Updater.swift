@@ -83,7 +83,7 @@ struct Updater {
         let text = readText(paths.data.appendingPathComponent("update.pid")).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let pid = Int32(text), pid > 0,
               let command = try? ProcessRunner().output("ps", ["-p", String(pid), "-o", "command="]) else { return false }
-        return command.range(of: #"herd-update|update\.sh|herd\s+update"#, options: .regularExpression) != nil
+        return command.range(of: #"herd-update|update\.sh|herd\s+(run\s+)?update"#, options: .regularExpression) != nil
     }
 
     func run(dryRun: Bool = false) async throws -> Int32 {
@@ -110,8 +110,8 @@ struct Updater {
             if blocked {
                 let reason = """
                     Skipped the update: App Management is off, so Homebrew cannot replace apps.
-                    To turn it on, run herd permissions on this Mac and turn on HerdOfMacs in System Settings. Then send /update.
-                    Or run herd update over SSH.
+                    To turn it on, run herd check permissions on this Mac and turn on HerdOfMacs in System Settings. Then send /run_update.
+                    Or run herd run update over SSH.
                     """
                 try atomicWrite(reason + "\n", to: logFile)
                 try database.query("UPDATE update_runs SET finished_at=?,status='SKIPPED' WHERE id=?", [.text(stamp()), id])
@@ -123,7 +123,7 @@ struct Updater {
         }
         do {
             try await messenger.send(BotReply(blocks: [Self.title(dryRun ? "▶️ Dry run of the update started" : "▶️ Update started", settings.machineName),
-                                                       .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /update_log for progress.")]))
+                                                       .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /read_update_log for progress.")]))
         } catch { log("Cannot announce the update: \(error)") }
         let restarts = settings.update?.restart ?? []
         let before = restarts.map { item -> String? in
@@ -206,7 +206,7 @@ struct Updater {
     }
 
     private static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.text("\(text) · "), .bold(name)]) }
-    /// What an update did, in the style of /status: the outcome, then errors, new versions and restarts.
+    /// What an update did, in the style of /read_status: the outcome, then errors, new versions and restarts.
     static func report(name: String, status: String, dryRun: Bool, seconds: Double, summary: UpdateSummary, restarted: [String], notes: [String]) -> BotReply {
         func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
         let run = dryRun ? "Dry run" : "Update"

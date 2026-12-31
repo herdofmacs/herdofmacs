@@ -51,7 +51,7 @@ private func light(_ status: String?) -> (color: String, label: String) {
 }
 
 extension ReportBlock {
-    /// The first lines of alerts, /status and /vitals.
+    /// The first lines of alerts, /read_status and /read_vitals.
     static func health(_ name: String, _ status: String?, at time: String) -> ReportBlock {
         let (color, label) = light(status)
         return .formatted([.text("\(color) "), .bold(name), .text(" · \(label)\n"), .italic(time)])
@@ -60,7 +60,8 @@ extension ReportBlock {
 
 extension CommandDispatcher {
     func healthReply(_ command: ParsedCommand, now: Date = Date(), map: SensorMap = .current) throws -> BotReply {
-        try command.validateArity(command.name == "history" ? 0...1 : 0...0)
+        let report = command.name.replacingOccurrences(of: "read_", with: "")
+        try command.validateArity(report == "history" ? 0...1 : 0...0)
         guard let count = Int(command.arguments.first ?? "5"), count > 0 else {
             throw VitalsError("History count must be a positive integer")
         }
@@ -70,7 +71,7 @@ extension CommandDispatcher {
         // The tables are missing until the first check after an update.
         var sensors = (try? db?.sensorHistory(now: now, map: map)) ?? SensorHistory()
         var blocks: [ReportBlock]
-        switch command.name {
+        switch report {
         case "status", "vitals":
             var current = reports
             if day.first?["epoch"]?.double.map({ now.timeIntervalSince1970 - $0 <= 120 }) != true {
@@ -82,24 +83,24 @@ extension CommandDispatcher {
                 current = HealthReports(settings: settings, day: [fresh] + day, now: now)
             }
             blocks = current.summary()
-            if command.name == "vitals" {
+            if report == "vitals" {
                 blocks += current.vitals()
                 blocks += [.heading("🌐 Network"), network()]
             } else {
                 blocks.append(current.overview(Metric.summary(current.latest)))
             }
-            blocks += temperatures(sensors.levels.prefix(command.name == "vitals" ? SensorPart.allCases.count : 5))
+            blocks += temperatures(sensors.levels.prefix(report == "vitals" ? SensorPart.allCases.count : 5))
             let signIns = SignIns(paths: paths, runner: runner, now: now)
             let key = CredentialKey(home: paths.home, settings: settings, runner: runner, now: now)
             blocks.append(.heading("Sign-ins"))
             blocks.append(.table([["Service", "Status"], ["Claude", signIns.claude()],
-                                  ["Codex", signIns.codex(detail: command.name == "vitals")],
+                                  ["Codex", signIns.codex(detail: report == "vitals")],
                                   ["Telegram", key.report()]]))
             if let access = AppManagement(paths: paths, runner: runner).status() {
                 blocks.append(.heading("Permissions"))
                 blocks.append(.table([["Permission", "Status"], ["App Management", access]]))
             }
-            if command.name == "vitals" { blocks.append(.formatted([.italic(Application.version)])) }
+            if report == "vitals" { blocks.append(.formatted([.italic(Application.version)])) }
         case "history":
             let rows = try db?.query("""
                 SELECT * FROM health_checks
@@ -110,8 +111,8 @@ extension CommandDispatcher {
             if !day.isEmpty { blocks.append(reports.overview(Metric.summary(reports.latest))) }
         default:
             guard !day.isEmpty else { return BotReply(text: "No health checks in the last 24h.") }
-            blocks = reports.trends(command.name)
-            if command.name == "thermals" { blocks.insert(contentsOf: thermals(sensors, steady: (try? db?.steadySensors(now: now, map: map)) ?? 0), at: 1) }
+            blocks = reports.trends(report)
+            if report == "thermals" { blocks.insert(contentsOf: thermals(sensors, steady: (try? db?.steadySensors(now: now, map: map)) ?? 0), at: 1) }
         }
         return BotReply(blocks: blocks)
     }

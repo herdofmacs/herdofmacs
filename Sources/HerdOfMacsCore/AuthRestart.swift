@@ -86,10 +86,10 @@ struct AuthRestart {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: hostsFile.path)
     }
 
-    /// Screen Sharing address for `herd connect`; a bare host uses its saved account.
+    /// Screen Sharing address for `herd connect machine`; a bare host uses its saved account.
     func screenSharingURL(_ destination: String) throws -> String {
         let parts = destination.split(separator: "@", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count <= 2 else { throw VitalsError("Usage: herd connect [user@]host") }
+        guard parts.count <= 2 else { throw VitalsError("Usage: herd connect machine [user@]host") }
         let host = parts[parts.count - 1]
         try Self.validateHost(host)
         let user = parts.count == 2 ? parts[0] : try targets().first { $0.host.lowercased() == host.lowercased() }?.user
@@ -106,7 +106,7 @@ struct AuthRestart {
         let lock = dryRun ? nil : try JobLock(lockFile)
         defer { withExtendedLifetime(lock) {} }
         guard var target = try targets().first(where: { $0.host.lowercased() == host.lowercased() }) else {
-            throw VitalsError("Machine is not configured. Run herd reboot setup user@host [--password-secret [reference]].")
+            throw VitalsError("Machine is not configured. Run herd add machine user@host --rebootable.")
         }
         let config = settings.authrestart
         let reference = passwordSecret ?? target.passwordSecret
@@ -158,9 +158,9 @@ private func promptRestartPassword(_ destination: String) throws -> String {
 /// Asks which configured Mac to reboot. Enter alone cancels.
 func promptForMachine(_ targets: [AuthRestart.Target], input: Int32 = STDIN_FILENO) throws -> String {
     let targets = targets.sorted { $0.host < $1.host }
-    guard !targets.isEmpty else { throw VitalsError("No machines are configured. Run herd reboot setup user@host [--password-secret [reference]].") }
+    guard !targets.isEmpty else { throw VitalsError("No machines are configured. Run herd add machine user@host --rebootable.") }
     guard isatty(input) == 1 else {
-        throw VitalsError("Specify --machine name. Configured: " + targets.map(\.host).joined(separator: ", "))
+        throw VitalsError("Name the machine. Configured: " + targets.map(\.host).joined(separator: ", "))
     }
     let notes = targets.map { $0.lastRestart.map { "  (last request accepted \(stamp($0)))" } ?? "" }
     return targets[try promptForChoice(targets.map(\.host), notes: notes, question: "Reboot which machine?", input: input)].host

@@ -24,13 +24,13 @@ telegram:
 # machine_name: Mac Mini
 
 # Optional overrides for the machine that triggers remote restarts.
-# `herd reboot setup user@host [--password-secret [reference]]`
+# `herd add machine user@host --rebootable [--password-secret [reference]]`
 # saves target accounts and optional references in authrestart-hosts.json.
 # Bare --password-secret uses authrestart::<HOST>, with uppercase DNS names
 # and hyphens changed to underscores. An explicit reference overrides that name.
 # Without a saved reference, restart asks for the password on the local terminal.
 # Setup stores its prompted or piped password under the explicit reference or authrestart::<HOST>.
-# `herd reboot --password-secret reference` overrides the saved choice for one restart.
+# `herd reboot host --password-secret reference` overrides the saved choice for one restart.
 # The default vault follows HERDOFMACS_CONFIG_DIR when that override is set.
 # authrestart:
 #   dotsecenv_config: ~/.config/dotsecenv/config
@@ -66,7 +66,7 @@ swap:
   degraded_gib: 16
   critical_gib: 32  # default: twice degraded_gib
 
-# Cost of the chip's energy in /status. The currency is printed before the
+# Cost of the chip's energy in /read_status. The currency is printed before the
 # amount, so quote one that needs a space: "CHF ".
 energy:
   price_per_kwh: 0.3623
@@ -74,7 +74,7 @@ energy:
 
 update:
   # When the scheduled update runs (launchd StartCalendarInterval).
-  # /update in Telegram runs it on demand.
+  # /run_update in Telegram runs it on demand.
   schedule:
     weekday: 0   # 0 = Sunday
     hour: 4

@@ -76,12 +76,12 @@ can write there, so the sender needs no separate check. Messages that do not sta
 ### Commands expire after 1 hour
 
 A command older than 1 hour is not run, and the Mac says so once in its topic. This covers
-every command: an old `/update` is dangerous, and an old `/status` is useless. The Mac checks
+every command: an old `/run_update` is dangerous, and an old `/read_status` is useless. The Mac checks
 the age just before running, so a Mac that sleeps in between is covered too.
 
 ### `/list_machines`
 
-`herd list-machines` in a terminal, on the gateway.
+`herd list machines` in a terminal, on the gateway.
 
 ```
 🟢 mini     gateway

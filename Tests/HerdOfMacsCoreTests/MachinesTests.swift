@@ -24,15 +24,15 @@ final class MachinesTests: TemporaryTest {
             commands.append(command.name); return BotReply(text: "ran")
         }
         try await loop.process(updates("""
-        [{"update_id":1,"message":{"chat":{"id":42},"date":6399,"text":"/update"}},
-         {"update_id":2,"message":{"chat":{"id":42},"date":6400,"text":"/status"}}]
+        [{"update_id":1,"message":{"chat":{"id":42},"date":6399,"text":"/run_update"}},
+         {"update_id":2,"message":{"chat":{"id":42},"date":6400,"text":"/read_status"}}]
         """))
-        XCTAssertEqual(commands, ["status"])
+        XCTAssertEqual(commands, ["read_status"])
         XCTAssertEqual(bot.messages.count, 2)
         XCTAssertTrue(bot.messages[0].contains("Not run"))
     }
     func testTapsThatWaitedWhileTheBotWasAwayAreNotRun() async throws {
-        let tap = try updates(#"[{"update_id":1,"callback_query":{"id":"a","data":"/update","message":{"chat":{"id":42}}}}]"#)
+        let tap = try updates(#"[{"update_id":1,"callback_query":{"id":"a","data":"/run_update","message":{"chat":{"id":42}}}}]"#)
         for (away, expected) in [(hour + 1, 0), (hour - 1, 1)] {
             let folder = directory.appendingPathComponent("\(away)"); var runs = 0
             try atomicWrite("10000\n", to: folder.appendingPathComponent("last_poll"))
@@ -49,17 +49,17 @@ final class MachinesTests: TemporaryTest {
             local.append(command.name); return BotReply(text: "local")
         }
         // Not allowed yet: a topic alone gives no access.
-        try await loop.process(updates(#"[{"update_id":1,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/update"}}]"#))
+        try await loop.process(updates(#"[{"update_id":1,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/run_update"}}]"#))
         XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now), [])
         try store.set("nLAPTOP", state: .allowed)
         try await loop.process(updates("""
-        [{"update_id":2,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/status"}},
+        [{"update_id":2,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/read_status"}},
          {"update_id":3,"callback_query":{"id":"a","data":"/kill_session claude/x","message":{"chat":{"id":42},"message_thread_id":7}}},
-         {"update_id":4,"message":{"chat":{"id":42},"message_thread_id":8,"text":"/update"}},
-         {"update_id":5,"message":{"chat":{"id":42},"text":"/cpu"}}]
+         {"update_id":4,"message":{"chat":{"id":42},"message_thread_id":8,"text":"/run_update"}},
+         {"update_id":5,"message":{"chat":{"id":42},"text":"/read_cpu"}}]
         """))
-        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/status", "/kill_session claude/x", "/cpu"])
-        XCTAssertEqual(local, ["cpu"])
+        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/read_status", "/kill_session claude/x", "/read_cpu"])
+        XCTAssertEqual(local, ["read_cpu"])
         XCTAssertEqual(bot.messages.filter { $0.contains("No Mac uses this topic") }.count, 2)
     }
     func testMainChatIsForAllMacs() throws {
@@ -70,46 +70,46 @@ final class MachinesTests: TemporaryTest {
             return try store.route(text, topic: topic, own: 5, name: "mini", update: update, received: now, now: now)
         }
         func waiting(_ id: String) throws -> [Machines.Command] { try store.waiting(for: id, after: 0, now: 10_000) }
-        XCTAssertEqual(try route("/update").text, "/update", "a gateway without clients works alone")
+        XCTAssertEqual(try route("/run_update").text, "/run_update", "a gateway without clients works alone")
         for (id, seen) in [("a", 9990.0), ("b", 9990.0), ("c", 5000.0), ("d", 9990.0)] {
             try store.contact(id, name: "mac-\(id)", now: seen)
             if id != "d" { try store.set(id, state: .allowed) }
         }
         // Read commands go to every connected Mac.
-        let status = try route("/Status")
-        XCTAssertEqual(status.text, "/Status"); XCTAssertEqual(status.place, .mainChat("mini"))
+        let status = try route("/Read_Status")
+        XCTAssertEqual(status.text, "/Read_Status"); XCTAssertEqual(status.place, .mainChat("mini"))
         XCTAssertEqual(status.reply?.text.contains("mac-c is offline"), true); XCTAssertEqual(status.reply?.text.contains("mac-a"), false)
-        for id in ["a", "b"] { XCTAssertEqual(try waiting(id).map(\.text), ["/Status"]); XCTAssertEqual(try waiting(id).map(\.mainChat), [true]) }
+        for id in ["a", "b"] { XCTAssertEqual(try waiting(id).map(\.text), ["/Read_Status"]); XCTAssertEqual(try waiting(id).map(\.mainChat), [true]) }
         for id in ["c", "d"] { XCTAssertEqual(try waiting(id), []) }
-        _ = try store.route("/Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
+        _ = try store.route("/Read_Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
         XCTAssertEqual(try waiting("b").count, 1, "a repeated update is not queued twice")
-        for name in ["vitals", "history 3", "cpu", "load", "memory", "swap", "thermals", "outdated", "update_log", "list_directories"] {
+        for name in ["read_vitals", "read history 3", "read-cpu", "read_load", "read_memory", "read_swap", "read_thermals", "list_outdated", "list o", "read_update_log", "list_directories"] {
             XCTAssertEqual(try route("/" + name).place, .mainChat("mini"), name)
         }
-        for name in ["list_machines", "remove_machine", "help", "allow_machine a", "nonsense"] {
+        for name in ["list_machines", "remove_machine", "help", "allow_machine a", "nonsense", "list", "status"] {
             let once = try route("/" + name)
             XCTAssertEqual(once.text, "/" + name); XCTAssertEqual(once.place, .here); XCTAssertNil(once.reply)
         }
         // Commands for one Mac ask which one.
         let queued = try waiting("a").count
-        for name in ["update", "list_sessions", "list-sessions", "kill_session", "new_session_claude", "new_session_codex o/r"] {
+        for name in ["run_update", "list_sessions", "list-sessions", "list s", "kill_session", "new_session", "new_session --agent codex o/r"] {
             let picker = try route("/" + name)
             XCTAssertNil(picker.text)
             XCTAssertEqual(picker.reply?.buttons, [[.init(text: "mini", data: "/on here /\(name)")], [.init(text: "mac-a", data: "/on a /\(name)")],
                                                    [.init(text: "mac-b", data: "/on b /\(name)")], [.init(text: "💤 mac-c", data: "/on c /\(name)")]])
         }
         XCTAssertEqual(try waiting("a").count, queued)
-        let long = try route("/new_session_claude owner/" + String(repeating: "x", count: 60))
+        let long = try route("/new_session --agent claude owner/" + String(repeating: "x", count: 60))
         XCTAssertEqual(long.reply?.buttons, []); XCTAssertEqual(long.reply?.text.contains("topic"), true)
-        let here = try route("/on here /new_session_codex o/r")
-        XCTAssertEqual(here.text, "/new_session_codex o/r"); XCTAssertEqual(here.place, .ownTopic)
-        XCTAssertNil(try route("/on a /new_session_codex o/r").text)
-        XCTAssertEqual(try waiting("a").last?.text, "/new_session_codex o/r"); XCTAssertEqual(try waiting("a").last?.mainChat, false)
-        XCTAssertEqual(try route("/on c /update").reply?.text.contains("mac-c is offline"), true)
-        for bad in ["/on d /update", "/on a", "/on a update"] { XCTAssertThrowsError(try route(bad), bad) }
+        let here = try route("/on here /new_session --agent codex o/r")
+        XCTAssertEqual(here.text, "/new_session --agent codex o/r"); XCTAssertEqual(here.place, .ownTopic)
+        XCTAssertNil(try route("/on a /new_session --agent codex o/r").text)
+        XCTAssertEqual(try waiting("a").last?.text, "/new_session --agent codex o/r"); XCTAssertEqual(try waiting("a").last?.mainChat, false)
+        XCTAssertEqual(try route("/on c /run_update").reply?.text.contains("mac-c is offline"), true)
+        for bad in ["/on d /run_update", "/on a", "/on a update"] { XCTAssertThrowsError(try route(bad), bad) }
         // The gateway's own topic.
-        let own = try route("/update", topic: 5)
-        XCTAssertEqual(own.text, "/update"); XCTAssertEqual(own.place, .here)
+        let own = try route("/run_update", topic: 5)
+        XCTAssertEqual(own.text, "/run_update"); XCTAssertEqual(own.place, .here)
     }
     func testEveryCommandHasAPlaceInTheMainChat() {
         let names = Set(BotCommand.all.map(\.name))
@@ -120,12 +120,12 @@ final class MachinesTests: TemporaryTest {
         let store = try machines()
         try store.contact("a", name: "laptop", now: 1000); try store.set("a", topic: 7); try store.set("a", state: .allowed)
         let sent = Date(timeIntervalSince1970: 2000)
-        let reply = try store.route("/update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent).reply
+        let reply = try store.route("/run_update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent).reply
         XCTAssertTrue(try XCTUnwrap(reply).text.hasPrefix("laptop is offline"))
-        _ = try store.route("/update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent)
+        _ = try store.route("/run_update", topic: 7, own: nil, name: "mini", update: 5, received: sent, now: sent)
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2000 + hour).count, 1)
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 2001 + hour), [])
-        XCTAssertEqual(try store.expired(2001 + hour).map(\.text), ["/update"])
+        XCTAssertEqual(try store.expired(2001 + hour).map(\.text), ["/run_update"])
     }
     func testListShowsContactAndRemovalForgetsWaitingCommands() throws {
         let store = try machines()
@@ -133,7 +133,7 @@ final class MachinesTests: TemporaryTest {
         try store.contact("d", name: "d", now: 9990)
         let lines = try store.list(gateway: "mini", now: 10_000).plain.split(separator: "\n").map { String($0.prefix(12)) }
         XCTAssertEqual(lines.map { $0.prefix(1) }, ["🟢", "🟢", "🟡", "💤", "❔"])
-        try store.enqueue("/update", for: "a", update: 1, received: 10_000, now: 10_000)
+        try store.enqueue("/run_update", for: "a", update: 1, received: 10_000, now: 10_000)
         try store.remove("a")
         XCTAssertEqual(try store.waiting(for: "a", after: 0, now: 10_000), [])
     }
@@ -152,10 +152,10 @@ final class MachinesTests: TemporaryTest {
         let picker = try await gateway.reply(ParsedCommand("/remove_machine"), ack: { _ in })
         XCTAssertEqual(picker.plain, """
         Remove which Mac? It then gets no commands.
-          herd remove-machine embo-mbp  # Laptop
-          herd remove-machine nC  # Old
-          herd remove-machine nB  # studio 100.64.0.3
-          herd remove-machine nD  # studio 100.64.0.4
+          herd remove machine embo-mbp  # Laptop
+          herd remove machine nC  # Old
+          herd remove machine nB  # studio 100.64.0.3
+          herd remove machine nD  # studio 100.64.0.4
         """)
         do { _ = try await gateway.reply(ParsedCommand("/remove_machine studio"), ack: { _ in }); XCTFail("Two Macs share the name") } catch {
             XCTAssertTrue(String(describing: error).contains("2 Macs are named studio"), "\(error)")
@@ -384,7 +384,7 @@ final class LinkTests: TemporaryTest {
     func testCommandFinishedBeforeTheConnectionDroppedIsConfirmedLater() async throws {
         let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
         try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
-        try store.enqueue("/update", for: "nLAPTOP", update: 1, received: now, now: now)
+        try store.enqueue("/run_update", for: "nLAPTOP", update: 1, received: now, now: now)
         let id = try XCTUnwrap(store.waiting(for: "nLAPTOP", after: 0, now: now).first?.id), client = client(port, last: id)
         tasks.append(Task { await client.run() })
         try await eventually("a finished command stays queued") { try store.waiting(for: "nLAPTOP", after: 0, now: now).isEmpty }
@@ -432,18 +432,18 @@ final class LinkTests: TemporaryTest {
                                route: { try store.route($0, topic: $1, own: 5, name: "mini", update: $2, received: $3) },
                                home: { $0.inTopic(5) }) { command, _ in BotReply(text: "ran \(command.name)") }
         try await loop.process(JSONDecoder().decode([BotUpdate].self, from: Data("""
-        [{"update_id":1,"message":{"chat":{"id":42},"text":"/swap"}},
-         {"update_id":2,"callback_query":{"id":"a","data":"/on here /update","message":{"chat":{"id":42}}}},
-         {"update_id":3,"message":{"chat":{"id":42},"message_thread_id":5,"text":"/cpu"}}]
+        [{"update_id":1,"message":{"chat":{"id":42},"text":"/read_swap"}},
+         {"update_id":2,"callback_query":{"id":"a","data":"/on here /run_update","message":{"chat":{"id":42}}}},
+         {"update_id":3,"message":{"chat":{"id":42},"message_thread_id":5,"text":"/read_cpu"}}]
         """.utf8)))
         let messages = sent.filter { $0.0 == "sendMessage" }.map { ($0.1["text"] as? String ?? "", $0.1["message_thread_id"] as? Int) }
-        XCTAssertEqual(messages.map(\.0), ["<b>mini</b>: ran swap", "ran update", "Sent to mini. The answer appears in its topic.", "ran cpu"].map { $0.replacingOccurrences(of: "Sent to mini", with: "Sent to <b>mini</b>") })
+        XCTAssertEqual(messages.map(\.0), ["<b>mini</b>: ran read_swap", "ran run_update", "Sent to mini. The answer appears in its topic.", "ran read_cpu"].map { $0.replacingOccurrences(of: "Sent to mini", with: "Sent to <b>mini</b>") })
         XCTAssertEqual(messages.map(\.1), [nil, 5, nil, 5])
     }
     func testClientAnswersInTheMainChatWhenAskedThere() async throws {
         let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
         try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
-        _ = try store.route("/swap", topic: nil, own: nil, name: "mini", update: 1, received: Date())
+        _ = try store.route("/read_swap", topic: nil, own: nil, name: "mini", update: 1, received: Date())
         let client = client(port); tasks.append(Task { await client.run() })
         let sender = telegram(); TopicFile(paths).attach(to: sender, machine: "laptop")
         let loop = try BotLoop(transport: LinkedTransport(telegram: sender, client: client), offsetFile: directory.appendingPathComponent("link_offset")) { _, _ in BotReply(text: "1 GiB") }

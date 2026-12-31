@@ -21,13 +21,13 @@ You need an Apple Silicon Mac with macOS 13 or later, and [Homebrew](https://bre
 2. Look at the Mac. This needs no setup:
 
    ```bash
-   herd status
+   herd read status
    ```
 
 3. Create the settings file:
 
    ```bash
-   herd config repair
+   herd repair config
    ```
 
    In `~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` to start without
@@ -52,15 +52,15 @@ brew uninstall --cask herdofmacs
 
 ## Start an agent from your phone
 
-Send `/new_session_claude` or `/new_session_codex` to your Telegram bot and tap a
+Send `/new_session` to your Telegram bot, then tap an agent and a
 folder. `herd` runs the `claude` or `codex` command-line program on the Mac with
 Remote Control on. You then work with that session from the Claude or Codex mobile
 app. The desktop apps are not used.
 
 - Telegram only starts, lists and ends sessions. It never sees or sends what
   you type to the agent.
-- The terminal shows the same sessions: `herd list-sessions`, or
-  `tmux attach -t <name>-claude` to join one at the Mac. Both use your default
+- The terminal shows the same sessions: `herd list sessions`, or
+  `herd connect session` to join one at the Mac. Both use your default
   tmux server.
 - Sessions run as you, on your Mac, with your files and logins. Use a private
   chat with the bot, and turn on two-step verification in Telegram.
@@ -79,7 +79,7 @@ and worktrees.
   and on recovery. Reads IOKit directly, because
   `powermetrics` has no raw temperatures on Apple Silicon.
 - **Updater** runs [topgrade](https://github.com/topgrade-rs/topgrade)
-  weekly or on `/update` for the tools you list. It restarts jobs whose
+  weekly or on `/run_update` for the tools you list. It restarts jobs whose
   tools changed version and reports the result with a full log on failure.
 - **Telegram bot**: health queries, updates and agent sessions. See
   [Telegram](#telegram).
@@ -98,7 +98,7 @@ make build
 Complete [Telegram setup](#setup), then run `make install` (or `./install.sh`).
 The installer checks dotsecenv access before making changes.
 
-To install without Telegram, run `bin/herd config repair` to create
+To install without Telegram, run `bin/herd repair config` to create
 `~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` there, then run
 `make install`. The bot is not installed, no secrets are needed, and alerts and
 update results go to `/tmp/herdofmacs-<job>.err`. The ntfy push still works.
@@ -155,14 +155,14 @@ and only you can grant it: turn on HerdOfMacs in System Settings > Privacy & Sec
 App Management. When you run `brew upgrade` yourself, macOS checks your terminal's
 permission instead.
 
-`herd install` and `herd permissions` test the permission by creating and deleting an
+`herd install` and `herd check permissions` test the permission by creating and deleting an
 empty file in up to 5 installed apps, as Homebrew does. If it is off, they open the right
-page in System Settings. `/status` shows the last result. HerdOfMacs does not need Full
+page in System Settings. `/read_status` shows the last result. HerdOfMacs does not need Full
 Disk Access.
 
 Each update tests the permission before it starts. If it is off, the update is skipped,
 command-line tools included, and Telegram tells you how to turn it on. An SSH session has
-its own permission, so `herd update` over SSH can work while the app's is off.
+its own permission, so `herd run update` over SSH can work while the app's is off.
 
 #### After a bad update
 
@@ -247,7 +247,7 @@ once `config.yaml` and your dotsecenv configuration use the new paths. Until you
 run the installer, `herd` keeps using the old folders and secret names, and a
 weekly self-update reports that installation failed.
 
-Restart access on other Macs keeps working. Running `herd reboot setup`
+Restart access on other Macs keeps working. Running `herd add machine --rebootable`
 again replaces the old key line and sudoers file on the target.
 
 ## CLI and development
@@ -263,43 +263,80 @@ make update ARGS="--dry-run --no-notify"
 make bot                           # live Telegram polling
 make commands                      # credential-free Telegram command menu
 make credentials-check             # validate dotsecenv access; never print values
-make run ARGS="history 10"         # every bot command is also callable locally
+make run ARGS="read history 10"    # any herd command
 make install
 make install-bin                   # executable only: ~/.local/bin/herd
 make uninstall ARGS=--dry-run      # show what make uninstall removes
 make reboot                        # planned restart of this Mac that skips the FileVault unlock once (asks for your password)
 ```
 
-The CLI subcommands are `temps`, `healthcheck`, `compact`, `tempwatch`, `update`,
-`bot`, `config check`, `config repair`, `credentials check`, `permissions`, `reboot`, `connect`,
-`attach-session`, `command`, `install`, `uninstall`, and `version`. Run `herd help` for options.
-Every Telegram command works in the terminal under the same name, with hyphens:
-`/list_sessions` is `herd list-sessions`. Two differ. `herd new-session` needs
-`--agent claude` or `--agent codex`, where Telegram has one command per agent, and
-[accepts any directory](#claude-and-codex-sessions).
-`herd update` runs the update in the foreground; `herd command update` starts the
-update job, as Telegram does.
+Every command starts with a verb. `herd` alone lists the verbs, a verb alone such as `herd list`
+explains its commands, and `herd list sessions --help` explains one. A command that misses
+something prints its help and runs nothing.
+
+| Command | What it does |
+|---|---|
+| `herd read status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Prints the [report](#commands) that Telegram sends |
+| `herd read temps` | Prints every temperature sensor as JSON |
+| `herd check config`, `credentials`, `permissions` | Tests the settings, the vault access or the [App Management permission](#app-management-permission) |
+| `herd repair config` | Creates or repairs `config.yaml` |
+| `herd run update [--dry-run] [--no-notify]` | Runs the update in this terminal |
+| `herd run healthcheck`, `tempwatch`, `compact`, `bot` | Runs one background job once, or the bot |
+| `herd run command <name> [arguments]` | Runs a command as Telegram does, such as `herd run command run_update` |
+| `herd new session --agent claude\|codex [--name name] [directory]` | Starts an [agent session](#claude-and-codex-sessions) |
+| `herd list sessions`, `machines`, `directories`, `outdated` | Lists what Telegram lists |
+| `herd connect session [name]` | Opens a running session in this terminal |
+| `herd connect [machine] [user@]host` | Opens Screen Sharing to another Mac |
+| `herd kill session [name]` | Ends an agent session |
+| `herd add [machine] user@host --rebootable` | Sets up [restart access](#remote-authenticated-restart) to another Mac |
+| `herd reboot [machine] host` | Restarts that Mac past FileVault |
+| `herd remove machine [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
+| `herd install`, `uninstall` | Installs or removes the links and background jobs |
+| `herd version`, `help` | Prints the version, or the help |
+
+`session`, `sessions` and `s` are the same word. So are `machine`, `machines` and `m`;
+`directories`, `directory`, `dir` and `d`; and `outdated` and `o`. A hyphen or an underscore
+can replace the space after the verb: `herd list-sessions`.
+
+Telegram has the same commands and options, with `_` for the space: `/list_sessions` is
+`herd list sessions`. Two do different work. `herd run update` runs the update in the foreground,
+and `/run_update` starts the update job. `herd new session`
+[accepts any directory](#claude-and-codex-sessions), and `/new_session` only trusted ones.
+
+These commands work only in a terminal:
+
+| Command | Why it is not in Telegram |
+|---|---|
+| `read temps` | Its JSON is for scripts. `/read_thermals` shows the same sensors |
+| `check config`, `credentials`, `permissions`, `repair config`, `install`, `uninstall` | They set `herd` up, and the bot answers only after that |
+| `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
+| `run command` | It is the way to run Telegram's commands in a terminal |
+| `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
+| `add machine`, `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
+| `version` | `/read_vitals` shows it |
+| `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
+
+The background jobs still start as `herd healthcheck`, `compact`, `tempwatch`, `bot` and `update`,
+without `run`, so that an update can go back to the previous version.
 Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
 `herd-bot`, and `apple-temps` are aliases of the same executable.
 The old `scripts/*.sh` paths forward to it for existing installations.
-`make run ARGS="command help"` lists all local and Telegram commands.
-
-`herd attach-session --machine macmini.local` opens a tmux session on another Mac in
+`herd connect session --machine macmini.local` opens a tmux session on another Mac in
 this terminal and reconnects after sleep or network loss. See
 [Sessions on another Mac](#sessions-on-another-mac).
 
 `herd connect macmini.local` opens Screen Sharing to another Mac. It fills in the
-account saved by `herd reboot setup`; pass `user@host` to choose another.
+account saved by `herd add machine --rebootable`; pass `user@host` to choose another.
 macOS asks for the password. Screen Sharing must be on at the target.
 
 `HERDOFMACS_CONFIG_DIR` and `HERDOFMACS_DATA_DIR` override local state paths;
 `HERDOFMACS_DIR` locates the checkout containing templates and topgrade
 configuration. `--no-notify` and `SKIP_TELEGRAM=1` allow offline job
 validation without credentials. The live bot refuses `SKIP_TELEGRAM=1`;
-use `bot --print-commands` for its offline path.
+use `herd run bot --print-commands` for its offline path.
 
 Linux supports builds, tests, installer dry runs, and queries against an
-existing database. `credentials check` and the remote `reboot` client also work
+existing database. `check credentials` and the remote `reboot machine` client also work
 on Linux. Collection, installation and the live Telegram bot require macOS. Linux builds require SQLite development headers
 (`libsqlite3-dev` on Debian/Ubuntu). CI runs `make ci` on Linux and macOS,
 and separately compiles the Apple Silicon sensor implementation. It does
@@ -312,7 +349,7 @@ architecture, commands, monitoring rules, persistence and operations. The
 
 ## Remote authenticated restart
 
-`bin/herd reboot --machine NAME` requests one planned restart of a running Mac
+`bin/herd reboot machine NAME` requests one planned restart of a running Mac
 from another macOS or Linux machine. The trigger gets the Mac account password
 from a hidden terminal prompt or a configured dotsecenv reference. It serializes
 an XML plist in memory and sends it to
@@ -334,7 +371,7 @@ are visible.
 For manual restarts, setup needs no password reference:
 
 ```bash
-bin/herd reboot setup admin@macmini.local
+bin/herd add machine admin@macmini.local --rebootable
 ```
 
 For unattended restarts, use the trigger's dotsecenv identity, following
@@ -346,7 +383,7 @@ enter the account password at the setup prompt.
 
 ```bash
 dotsecenv --vault ~/.config/herdofmacs/vault init vault
-bin/herd reboot setup admin@macmini.local
+bin/herd add machine admin@macmini.local --rebootable
 ```
 
 `--password-secret` without a value chooses `authrestart::<HOST>`: the full DNS
@@ -439,17 +476,17 @@ secret as deleted.
 ### Restart and list hosts
 
 ```bash
-bin/herd reboot setup admin@macmini.local --password-secret --dry-run
-bin/herd reboot --machine macmini.local --dry-run
-bin/herd reboot --machine macmini.local
-bin/herd reboot                     # asks which machine
+bin/herd add machine admin@macmini.local --rebootable --password-secret --dry-run
+bin/herd reboot macmini.local --dry-run
+bin/herd reboot macmini.local
+bin/herd reboot machine                  # asks which machine
 ```
 
 To save a custom reference during setup or use one for a single restart:
 
 ```bash
-bin/herd reboot setup admin@macmini.local --password-secret machines::MINI_ACCOUNT
-bin/herd reboot --machine macmini.local --password-secret machines::MINI_ACCOUNT
+bin/herd add machine admin@macmini.local --rebootable --password-secret machines::MINI_ACCOUNT
+bin/herd reboot macmini.local --password-secret machines::MINI_ACCOUNT
 ```
 
 The restart flag overrides the saved reference for that call. It does not
@@ -494,7 +531,7 @@ delivered to it. Review any session-recording policy beyond sudo's I/O logging.
 
 | Approach | Use | Requirements |
 | --- | --- | --- |
-| `herd reboot --machine NAME` | One planned restart | Running target, dedicated key, exact sudoers rule, account password from a terminal or vault |
+| `herd reboot machine NAME` | One planned restart | Running target, dedicated key, exact sudoers rule, account password from a terminal or vault |
 | Apple's FileVault-over-SSH | Manually unlock a Mac already at FileVault after a restart | Apple silicon, macOS 26+, Remote Login enabled before restart, working preboot network, account password |
 | `fv-ssh-unlock` controller | Automatically recover configured Macs after restart or power events | Separate available controller, pinned host keys, credential store and persistent attempt state |
 
@@ -532,9 +569,9 @@ behavior and its temporary retention of a disk unlock key.
 | `~/.config/dotsecenv/config` | dotsecenv identity and encrypted vault locations |
 | dotsecenv vault | Encrypted `herdofmacs::TELEGRAM_TOKEN` and `herdofmacs::TELEGRAM_CHAT_ID` |
 
-Both `config` commands first print the path of the file they use.
-`herd config check` validates the YAML and exits nonzero when an explicit
-`update.tools` list excludes marketplace updates. `herd config repair`
+Both commands for the settings first print the path of the file they use.
+`herd check config` validates the YAML and exits nonzero when an explicit
+`update.tools` list excludes marketplace updates. `herd repair config`
 adds the missing marketplace steps and saves the original file beside the
 configuration as `config.yaml.bak-<id>`. It preserves existing settings,
 including unknown keys, and regenerates YAML formatting without comments.
@@ -595,7 +632,7 @@ to run `codex plugin marketplace upgrade`, which requires Codex on `PATH`.
 The same step upgrades [worktrees](https://github.com/MihaiBojin/worktrees) and
 its zsh plugin if the plugin is cloned at `~/.local/share/worktrees/main`.
 Update runs warn in their logs and notifications when a nonempty `update.tools`
-list excludes either step. Run `herd config repair` to enable the missing
+list excludes either step. Run `herd repair config` to enable the missing
 steps. `herd install` performs the same repair. An absent or empty tools
 list permits all detected steps and needs no repair. Dry runs leave the
 configuration unchanged. Marketplace steps appear in the update summary and
@@ -684,7 +721,7 @@ They restart together. The app controls which windows and tasks resume.
 ### Several Macs in one chat
 
 One bot can serve all your Macs. One Mac, which should always be on, is the gateway: it reads
-the bot's messages. The others are clients. Each Mac gets its own topic: send `/status` there
+the bot's messages. The others are clients. Each Mac gets its own topic: send `/read_status` there
 and that Mac answers. The main chat is for all of them. Clients connect to the gateway over
 [Tailscale](https://tailscale.com), so a laptop works from any network.
 
@@ -706,7 +743,7 @@ and that Mac answers. The main chat is for all of them. Clients connect to the g
 
 4. The main chat asks whether the Mac may join. Tap **Allow**.
 5. Open the topic with the Mac's name in the same chat. A message there says that the Mac is
-   connected. Send `/status` there to check that it answers.
+   connected. Send `/read_status` there to check that it answers.
 
 The chat must be a private one with your bot, not a group. When a Mac joins, `herd` turns on
 topics for the bot and lists them in a sidebar.
@@ -727,9 +764,12 @@ Where you send a command decides which Mac runs it:
 
 | Command | In a Mac's topic | In the main chat |
 |---|---|---|
-| `/status`, `/vitals`, `/thermals`, `/swap`, `/outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
-| `/update`, `/list_sessions`, `/kill_session`, `/new_session_claude`, `/new_session_codex` | That Mac runs it | Shows a button for each Mac. The answer appears in the topic of the one you tap |
+| `/read_status`, `/read_vitals`, `/read_thermals`, `/read_swap`, `/list_outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
+| `/run_update`, `/list_sessions`, `/kill_session`, `/new_session` | That Mac runs it | Shows a button for each Mac. The answer appears in the topic of the one you tap |
 | `/list_machines`, `/remove_machine` | Works only in the gateway's topic | The gateway answers |
+
+Update every Mac to the same version. A version from before the verbs does not know `/run_update`; send
+`/update` in that Mac's own topic.
 
 Each Mac sends its alerts and update reports to its own topic. The main chat says when a Mac
 joins, becomes idle or returns. The gateway gets its topic when the first client joins.
@@ -791,7 +831,7 @@ loads credentials for a notification. Compaction requires no credentials.
 
 With Telegram on, the health job reads both secrets every minute. If it cannot, for example because
 the key is locked, the second failed check turns on the red dot in the menu bar. The window and
-`herd status` give the reason and the command that unlocks the key. The check uses the key, so
+`herd read status` give the reason and the command that unlocks the key. The check uses the key, so
 `default-cache-ttl` never runs out and the key stays unlocked until `max-cache-ttl`.
 
 To rotate a token, revoke it with BotFather and store the new token for the
@@ -800,7 +840,7 @@ to the allowed chat ID or the Telegram references in `config.yaml` first.
 Then check both secrets and ask the running LaunchAgent to reload them.
 
 ```bash
-herd credentials check &&
+herd check credentials &&
   launchctl kill SIGHUP "gui/$(id -u)/com.herdofmacs.bot"
 ```
 
@@ -859,26 +899,25 @@ ever run: send `/setcommands` to @BotFather, pick your bot and paste the
 output of:
 
 ```bash
-herd bot --print-commands
+herd run bot --print-commands
 ```
 
 BotFather expects one `command - description` line per command, with no
 leading slash. The current list:
 
 ```text
-status - Health now, what is wrong or unusual, and sign-ins
-vitals - Sensor readings, power use and network addresses
-history - [N] — Last N checks and how now compares (default 5, max 20)
-cpu - CPU and load trends over 24 hours
-load - Load now and its trend over 24 hours
-memory - Memory and swap trends over 24 hours
-swap - Swap usage in GiB over 24 hours
-thermals - Every named temperature sensor, and 24-hour trends
-update - Update software now and report the result when done
-update_log - Progress or result of the last update
-outdated - List available updates without installing them
-new_session_claude - [<owner>/<repo>] [name] — Start Claude Code in a trusted folder
-new_session_codex - [<owner>/<repo>] [name] — Start Codex in a trusted folder
+read_status - Health now, what is wrong or unusual, and sign-ins
+read_vitals - Sensor readings, power use and network addresses
+read_history - [N] — Last N checks and how now compares (default 5, max 20)
+read_cpu - CPU and load trends over 24 hours
+read_load - Load now and its trend over 24 hours
+read_memory - Memory and swap trends over 24 hours
+read_swap - Swap usage in GiB over 24 hours
+read_thermals - Every named temperature sensor, and 24-hour trends
+run_update - Update software now and report the result when done
+read_update_log - Progress or result of the last update
+list_outdated - List available updates without installing them
+new_session - [--agent <agent>] [--name <name>] [<owner>/<repo>] — Start Claude or Codex in a trusted folder
 list_sessions - List running Claude and Codex sessions
 kill_session - [name] — End a Claude or Codex session; with no name, pick one
 list_directories - Trusted folders in ~/git you can start a session in
@@ -888,10 +927,11 @@ help - List all commands
 ```
 
 The menu only shows command names; arguments go after the command, e.g.
-`/history 10` or `/new_session_claude herdofmacs/herdofmacs fix-alerts`.
+`/read_history 10` or `/new_session --agent claude --name fix-alerts herdofmacs/herdofmacs`.
 Telegram only allows letters, digits and underscores in command names, so
-the menu uses underscores; typing `/new-session-claude` works too (the bot
-treats `-` and `_` the same and ignores case). New commands are added to
+the menu uses underscores; typing `/new-session`, `/new session` or `/new s` works too, in any
+case. A verb alone, such as `/list`, or an old name, such as `/status`, answers with a button for each
+command that fits. New commands are added to
 `BotCommand.all` and `CommandDispatcher` in
 [`Bot.swift`](Sources/HerdOfMacsCore/Bot.swift), plus this command list.
 
@@ -899,17 +939,16 @@ treats `-` and `_` the same and ignores case). New commands are added to
 
 | Command | What it does |
 |---|---|
-| `/status` | Health with the reason for each problem, readings that are higher than usual, chip energy and cost, and [sign-ins](#sign-ins) |
-| `/vitals` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses, sign-ins and the version of `herd` |
-| `/history [N]` | Recent checks and the same table as `/status` (default 5, maximum 20) |
-| `/load` | Load now beside what is usual, with a 24-hour chart |
-| `/cpu`, `/memory`, `/swap` | Charts of hourly averages for the last 24 hours |
-| `/thermals` | Each named temperature sensor with its change from 15 minutes and 1 hour before, then the same charts |
-| `/update` | Starts the `update` launchd job and sends the result when it finishes |
-| `/update_log` | Live tail of a running update, or the last run's per-step summary |
-| `/outdated` | What brew, mise, rustup and macOS would update; installs nothing |
-| `/new_session_claude [<owner>/<repo>] [name]` | Starts Claude Code or shows a picker for trusted folders |
-| `/new_session_codex [<owner>/<repo>] [name]` | Starts Codex or shows a picker for trusted folders |
+| `/read_status` | Health with the reason for each problem, readings that are higher than usual, chip energy and cost, and [sign-ins](#sign-ins) |
+| `/read_vitals` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses, sign-ins and the version of `herd` |
+| `/read_history [N]` | Recent checks and the same table as `/read_status` (default 5, maximum 20) |
+| `/read_load` | Load now beside what is usual, with a 24-hour chart |
+| `/read_cpu`, `/read_memory`, `/read_swap` | Charts of hourly averages for the last 24 hours |
+| `/read_thermals` | Each named temperature sensor with its change from 15 minutes and 1 hour before, then the same charts |
+| `/run_update` | Starts the `update` launchd job and sends the result when it finishes |
+| `/read_update_log` | Live tail of a running update, or the last run's per-step summary |
+| `/list_outdated` | What brew, mise, rustup and macOS would update; installs nothing |
+| `/new_session [--agent <agent>] [--name <name>] [<owner>/<repo>]` | Starts Claude or Codex. Shows buttons for the agent and for the trusted folders when you leave them out |
 | `/list_sessions` | Lists running Claude and Codex sessions |
 | `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
@@ -925,15 +964,15 @@ sideways when that makes it narrower. The bot sends plain text for other
 replies, oversized reports and reports Telegram rejects with HTTP 400 or 404.
 
 While a command runs, the chat shows "typing…". Commands that take more
-than a few seconds (`/new_session_claude`, `/new_session_codex`, `/outdated`) first reply with
+than a few seconds (`/new_session`, `/list_outdated`) first reply with
 a ⏳ message and send the result when it's ready; bad input is answered
-straight away. `/update` replies at once. Each update, weekly or requested, sends a message
+straight away. `/run_update` replies at once. Each update, weekly or requested, sends a message
 when it starts and a report when it finishes: the errors, the new versions and what was
 restarted. If something failed, the full log is attached.
 
 ### Reading the health reports
 
-`/status` and `/vitals` use the latest check if it is at most two minutes
+`/read_status` and `/read_vitals` use the latest check if it is at most two minutes
 old. Otherwise they take a fresh reading without adding it to the history.
 
 Each problem gets one line with its value, how long it has lasted and the normal range:
@@ -964,7 +1003,7 @@ reading: when `herd` cannot read them, no alert can arrive, so look at the menu 
 unavailable, the report names it with 🟡 and the reason, and the Mac stays healthy. Running on battery is healthy while an hour or more is left, and until macOS has an
 estimate. Swap in use below the limit shows as 🟡 and leaves the Mac healthy.
 
-The table in `/status` compares each reading with the last 24 hours:
+The table in `/read_status` compares each reading with the last 24 hours:
 
 - **Usual** is the 90th percentile of the last 24 hours without the last one. It needs 60
   checks.
@@ -975,21 +1014,21 @@ The table in `/status` compares each reading with the last 24 hours:
   ended an hour ago. It appears from 25%, or from 5 °C for temperature.
 
 `Load /10` is the 1-minute load average on a Mac with 10 cores: at 10, every core has
-work. `/load` and `herd load` show the time of the latest stored check.
+work. `/read_load` and `herd read load` show the time of the latest stored check.
 
-`/vitals` shows the current reading, the mean of the last hour, and the
+`/read_vitals` shows the current reading, the mean of the last hour, and the
 nearest-rank p50, p90 and p99 of the last 24 hours.
 **Chip temperature** comes from the chip's `tdie` sensors, which sit outside the CPU cores. Under load
 the hottest one reaches about 90 °C on a Mac mini M4 and 59 °C on a MacBook Pro M1 Max. The cores are
 hotter: they reach 105 °C on that Mac mini and 90 °C on that MacBook Pro, and macOS calls both normal.
 
-The **Hottest °C** table in `/status` works like the load averages. It shows the 5 hottest parts of
+The **Hottest °C** table in `/read_status` works like the load averages. It shows the 5 hottest parts of
 the Mac, each by its hottest sensor: now, and the mean of the last 5 and 15 minutes. A high 15m
-means that the part has been hot for a while. A high 1m alone means that it just became hot. `/vitals` shows every part.
+means that the part has been hot for a while. A high 1m alone means that it just became hot. `/read_vitals` shows every part.
 
 Each Mac model has its own sensors, and Apple documents none of them. `herd` stores them all once a minute and
 guesses the part from the sensor's name and the chip generation, so treat the names as approximate.
-Sensors without a known part never alert. `herd temps` prints every sensor, with the known ones
+Sensors without a known part never alert. `herd read temps` prints every sensor, with the known ones
 again under `parts`. Some are not real temperatures, such as a constant 8.49.
 
 Reports round temperatures down to whole degrees Celsius after calculating
@@ -1008,10 +1047,10 @@ leave out the display, the disks and the rest of the Mac.
 
 Each chart runs from oldest to newest. One bar represents the mean of one
 hour. A dot marks an hour with no data. Telegram shows the metric in italics
-and the lowest and highest hourly means in bold. Use `/swap` for swap usage
-alone or `/memory` to see it alongside RAM usage.
+and the lowest and highest hourly means in bold. Use `/read_swap` for swap usage
+alone or `/read_memory` to see it alongside RAM usage.
 
-At 03:15 local time, `herd compact` summarizes complete days older than
+At 03:15 local time, `herd run compact` summarizes complete days older than
 seven days. Each transaction writes that day's statistics to `health_daily`
 and deletes its raw `health_checks` rows. Each numeric sensor has a count,
 mean and percentiles. Text values have counts.
@@ -1019,19 +1058,19 @@ Temperature spikes and upgrade logs have separate histories.
 
 ### Claude and Codex sessions
 
-`/new_session_claude` and `/new_session_codex` start detached tmux sessions
+`/new_session` starts a detached tmux session
 (`<name>-claude` or `<name>-codex`) with Remote Control on by default.
 Set `remote_control.enabled` to `false` in `config.yaml` to block new
 sessions. You can still list and end existing sessions.
 
-- **From the terminal:** `herd new-session --agent claude ~/any/folder [name]`
+- **From the terminal:** `herd new session --agent claude [--name name] ~/any/folder`
   accepts any directory on this Mac. Without a directory it lists the folders that
   agent already trusts, wherever they are, and asks for one. In a folder the agent
   does not trust yet, the session waits at the agent's own prompt: run the
   `tmux attach` command that `herd` prints and answer it there. That first session
   runs without a worktree, because `claude --worktree` refuses untrusted folders.
-- **Folder in Telegram:** tap the command in Telegram's menu (it sends no folder) and
-  the bot replies with a button for each folder the agent trusts; tap one to
+- **Folder in Telegram:** tap the command in Telegram's menu, then the agent. The bot
+  replies with a button for each folder that agent trusts; tap one to
   start. Or type `<owner>/<repo>`, matched ignoring case
   (`HerdOfMacs/herdofmacs` works), or a deeper path such as
   `MihaiBojin/website/docs`. It can be any folder, not only a git repo.
@@ -1093,27 +1132,27 @@ From a laptop, work in a session that runs on another Mac. The terminal connecti
 comes back by itself after the laptop sleeps or changes network.
 
 ```bash
-herd list-sessions --machine studio                 # what runs on studio
-herd attach-session --machine studio                # choose a session on studio
-herd attach-session --machine admin@studio work-claude
-herd new-session --machine studio --agent claude ~/git/my-project fix-login
+herd list sessions --machine studio                  # what runs on studio
+herd connect session --machine studio                 # choose a session on studio
+herd connect session --machine admin@studio work-claude
+herd new session --machine studio --agent claude --name fix-login ~/git/my-project
 ```
 
 `--machine` takes what `ssh` takes: `host`, `user@host` or an alias from
 `~/.ssh/config`. There is no Telegram command for this.
 
-**List** prints what `herd list-sessions` prints on the other Mac. `herd` keeps no record
-of the sessions it started elsewhere, so plain `herd list-sessions` shows only this Mac's.
+**List** prints what `herd list sessions` prints on the other Mac. `herd` keeps no record
+of the sessions it started elsewhere, so plain `herd list sessions` shows only this Mac's.
 Without `herd` there, it lists that machine's tmux sessions.
 
-**Attach** needs only SSH and tmux on the other machine, so it also works with a Mac
+**Connect** needs only SSH and tmux on the other machine, so it also works with a Mac
 or a Linux host that does not have `herd`.
 
 - The name is the tmux session name. For a session that `herd` started, that is the
   name plus the agent: `work-claude`.
 - Without a name, `herd` lists the sessions there and asks for one. Sessions that
   `herd` started come first, then all other tmux sessions, each group by name.
-- A session that does not exist is an error. `attach-session` never creates one.
+- A session that does not exist is an error. `connect session` never creates one.
 - Other terminals attached to the same session stay attached.
 
 **Reconnect** starts when the connection drops:
@@ -1129,7 +1168,7 @@ Detaching (`Ctrl-b d`) or ending the session ends the command. If the session is
 when the machine answers again, for example after a restart, `herd` says so and stops.
 
 **Start** uses the other Mac's own `herd` when it has one: its trusted folders,
-session limit, worktree setting and folder picker apply, as in `herd new-session`
+session limit, worktree setting and folder picker apply, as in `herd new session`
 there. Then `herd` attaches to the new session.
 
 Without `herd` on the other machine, `herd` prints
@@ -1165,13 +1204,13 @@ can target an agent explicitly; `/kill_session name` still works.
 
 ### Sign-ins
 
-The Sign-ins table on `/status` and `/vitals` marks valid sign-ins and keys
+The Sign-ins table on `/read_status` and `/read_vitals` marks valid sign-ins and keys
 with ✅. A ⚠️ flags a renewal window or an unavailable check. A 🔴 marks an
 expired sign-in or key, or a signed-out agent.
 Claude gets a ⚠️ when the earliest possible end is six calendar days away
 or sooner. Run `claude auth login` on the Mac to renew it.
 
-Codex reports its login method. For ChatGPT, `/vitals` also shows the last
+Codex reports its login method. For ChatGPT, `/read_vitals` also shows the last
 renewal and the access token's expiry when available. Codex can renew
 that token automatically. Neither report includes account IDs, emails
 or keys.

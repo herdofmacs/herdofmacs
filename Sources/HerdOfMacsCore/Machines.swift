@@ -36,7 +36,7 @@ final class Machines {
     struct Command: Equatable { let id: Int64, machine: String, text: String, received: Double, mainChat: Bool }
     static let commands: Set<String> = ["list_machines", "remove_machine", "allow_machine", "refuse_machine"]
     /// In the main chat, these ask for a Mac.
-    static let targeted: Set<String> = ["update", "list_sessions", "kill_session", "new_session_claude", "new_session_codex"]
+    static let targeted: Set<String> = ["run_update", "list_sessions", "kill_session", "new_session"]
     /// In the main chat, every connected Mac answers these.
     static let everywhere = Set(BotCommand.all.map(\.name)).subtracting(targeted).subtracting(commands).subtracting(["help"])
     /// The gateway in a button's data, where the other Macs have their Tailscale ID.
@@ -191,7 +191,7 @@ extension CommandDispatcher {
             // A Tailscale name, when exactly one Mac in the list has it.
             let hosts = Tailnet(runner: runner).hosts()
             let named = try machines.all().filter { hosts[$0.id]?.host == command.arguments[0].lowercased() }
-            guard named.count <= 1 else { throw VitalsError("\(named.count) Macs are named \(command.arguments[0]). Run herd remove-machine for their IDs.") }
+            guard named.count <= 1 else { throw VitalsError("\(named.count) Macs are named \(command.arguments[0]). Run herd remove machine for their IDs.") }
             found = named.first
         }
         guard let machine = found else { throw VitalsError("That Mac is no longer in the list") }

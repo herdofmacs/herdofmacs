@@ -34,7 +34,7 @@ struct AppManagement {
         case .unknown: return (access, "App Management could not be tested: no app in /Applications belongs to you.")
         case .denied:
             _ = try? runner.output("open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles"])
-            return (access, "App Management is off, so updates cannot replace other apps. Turn on HerdOfMacs in the System Settings page that just opened, then run herd permissions again.")
+            return (access, "App Management is off, so updates cannot replace other apps. Turn on HerdOfMacs in the System Settings page that just opened, then run herd check permissions again.")
         }
     }
     /// The last recorded result, or nil before the first check.
@@ -44,7 +44,7 @@ struct AppManagement {
         let checked = "checked \(stamp(date).prefix(10))"
         switch access {
         case .granted: return "🟢 On · \(checked)"
-        case .denied: return "🟠 Off · \(checked) · Run herd permissions on the Mac"
+        case .denied: return "🟠 Off · \(checked) · Run herd check permissions on the Mac"
         case .unknown: return "⚪ Unknown · \(checked)"
         }
     }

@@ -58,7 +58,7 @@ smoke: build ## Check the built CLI offline
 	bin/herd --help
 	@bin/herd version | grep -qx "herd $(HERD_VERSION)"
 	@bin/apple-temps --help | grep -q '^Usage: herd '
-	bin/herd bot --print-commands
+	bin/herd run bot --print-commands
 	bin/herd install --dry-run
 	@! bin/herd invalid-command >/dev/null 2>&1
 
@@ -84,14 +84,17 @@ install-dry-run: build ## Show what install would do
 uninstall: build ## Remove links and jobs (ARGS=--dry-run)
 	bin/herd uninstall $(ARGS)
 
-healthcheck tempwatch bot update temps: build ## Run one herd job
-	bin/herd $@ $(ARGS)
+healthcheck tempwatch bot update: build ## Run one herd job
+	bin/herd run $@ $(ARGS)
+
+temps: build ## Print every temperature as JSON
+	bin/herd read temps
 
 commands: build ## List the Telegram commands
-	bin/herd bot --print-commands
+	bin/herd run bot --print-commands
 
 credentials-check: build ## Check access to the Telegram secrets
-	bin/herd credentials check
+	bin/herd check credentials
 
 clean: ## Remove build output
 	$(SWIFT) package clean

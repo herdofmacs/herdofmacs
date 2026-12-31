@@ -173,7 +173,7 @@ struct Sessions {
     func chooseDirectory(_ agent: String, input: Int32 = STDIN_FILENO) throws -> String {
         let choices = trustedDirectories(agent)
         guard !choices.isEmpty else {
-            throw VitalsError("No folders are trusted for \(agentName(agent)) yet. Pass one: herd new-session --agent \(agent) <directory>")
+            throw VitalsError("No folders are trusted for \(agentName(agent)) yet. Pass one: herd new session --agent \(agent) <directory>")
         }
         guard isatty(input) == 1 else {
             throw VitalsError("Specify a directory. Trusted for \(agentName(agent)):\n" + choices.map { "  " + $0 }.joined(separator: "\n"))

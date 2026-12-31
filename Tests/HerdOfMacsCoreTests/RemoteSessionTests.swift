@@ -85,6 +85,7 @@ final class RemoteSessionTests: XCTestCase {
         XCTAssertTrue(start.interactive)
         XCTAssertEqual(start.arguments.last, #"exec "$SHELL" -lc 'herd new-session --agent claude '\''~/git/my api'\'''"#)
         XCTAssertEqual(try sessions.start(host: "studio", agent: "codex", directory: "/tmp", name: "fix"), "fix-codex")
+        XCTAssertEqual(runner.calls.last?.arguments.last, RemoteSessions.remote(["herd", "new-session", "--agent", "codex", "--name", "fix", "'/tmp'"]))
     }
     func testStartWithoutHerdOnTheHostStartsAPlainSession() throws {
         answers = ["command -v herd": ProcessResult(status: 1, output: "")]
@@ -95,7 +96,7 @@ final class RemoteSessionTests: XCTestCase {
         XCTAssertEqual(try remote().start(host: "studio", agent: "codex", directory: "/srv/app", name: "fix"), "fix-codex")
         XCTAssertTrue(runner.calls.last!.arguments.last!.contains("codex -C"))
         XCTAssertThrowsError(try remote().start(host: "studio", agent: "claude", directory: nil, name: nil)) {
-            XCTAssertTrue(String(describing: $0).contains("Pass one: herd new-session --machine studio --agent claude <directory>"))
+            XCTAssertTrue(String(describing: $0).contains("Pass one: herd new session --machine studio --agent claude <directory>"))
         }
     }
     func testListAsksTheHostsHerdOrItsTmux() throws {
@@ -118,13 +119,14 @@ final class RemoteSessionTests: XCTestCase {
         real.environment["HOME"] = "/home/me"
         XCTAssertEqual(try real.output("/bin/sh", ["-c", command]), "=my session|/home/me/git/a#b|;|")
     }
-    func testCommandLineTakesTheMachineFromAnyPosition() throws {
-        var args = ["--agent", "claude", "--machine", "admin@studio", "~/git/api", "fix"]
-        XCTAssertEqual(Application.machine(&args), "admin@studio")
-        let request = try Application.newSession(args)
-        XCTAssertEqual([request.agent, request.directory, request.name], ["claude", "~/git/api", "fix"])
-        var none = ["work"]
-        XCTAssertNil(Application.machine(&none))
-        XCTAssertEqual(none, ["work"])
+    func testASessionOnThisMachineOpensWithoutSSH() throws {
+        let sessions = remote(pick: 1)
+        runner.respond = { $0.arguments.first == "list-sessions" ? ProcessResult(status: 0, output: "herd:work|\nherd:api-claude|claude\n") : ProcessResult(status: 0, output: "") }
+        XCTAssertEqual(try sessions.attach(host: nil, name: nil), 0)
+        let call = try XCTUnwrap(runner.calls.last)
+        XCTAssertEqual([call.executable] + call.arguments, ["tmux", "attach-session", "-t", "=work"])
+        XCTAssertTrue(call.interactive && call.timeout == 0)
+        XCTAssertThrowsError(try sessions.attach(host: nil, name: "api")) { XCTAssertTrue(String(describing: $0).contains("No tmux session named api on this machine")) }
+        XCTAssertFalse(runner.calls.contains { $0.executable == "ssh" })
     }
 }
