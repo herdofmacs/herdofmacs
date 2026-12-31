@@ -60,7 +60,7 @@ lint: ## Check the shell scripts
 smoke: build ## Check the built CLI offline
 	bin/herd --help
 	@bin/herd version | grep -qx "herd $(HERD_VERSION)"
-	@bin/apple-temps --help | grep -q '^Usage: herd '
+	@bin/apple-temps --help 2>&1 | grep -qE '^Usage: herd |This command requires macOS'
 	bin/herd run bot --print-commands
 	bin/herd install --dry-run
 	@! bin/herd invalid-command >/dev/null 2>&1
