@@ -371,7 +371,9 @@ slash and `@botname` suffix, and matches the entire command word.
 `PowerEvents` announces each boot once: `last_boot` holds the boot session UUID
 and is written only after Telegram accepts the message, so a failed send is
 retried before the next poll. Any other start is announced as the bot being back,
-using `bot_state` to tell a pause from a crash. On SIGTERM the bot announces a shutdown only if
+using `bot_state` to tell a pause from a crash. Each start message names the version. It also names
+the version before it when that differs, which `bot_ready` still holds until the first poll.
+On SIGTERM the bot announces a shutdown only if
 loginwindow has passed its point of no return or the newest login record is a
 shutdown. It checks for up to two seconds, independently of a pending poll.
 Otherwise it announces a pause, or a stop if Telegram is turned off in the

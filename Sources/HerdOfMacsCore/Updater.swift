@@ -209,7 +209,7 @@ struct Updater {
         return status == "OK" ? 0 : (result.status == 0 ? 1 : result.status)
     }
 
-    private static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.text("\(text) · "), .bold(name)]) }
+    static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.text("\(text) · "), .bold(name)]) }
     /// What an update did, in the style of /read_status: the outcome, then errors, new versions and restarts.
     static func report(name: String, status: String, dryRun: Bool, seconds: Double, summary: UpdateSummary, restarted: [String], notes: [String]) -> BotReply {
         func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
@@ -258,7 +258,15 @@ struct Updater {
             _ = try upgrade.get()
             return "Homebrew has no newer version of HerdOfMacs than \(before ?? "this one")."
         }
-        do { return try await switchApp(from: before, menu: menu, logFile: nil) } catch {
+        do {
+            let result = try await switchApp(from: before, menu: menu, logFile: nil)
+            // Elsewhere the bot says which version it runs after its restart.
+            if settings.telegramRole == .notifier {
+                do { try await messenger.send(BotReply(blocks: [Self.title("🟢 HerdOfMacs \(paths.installedAppVersion ?? "") is running", settings.machineName)])) }
+                catch { log("Cannot report the update: \(error)") }
+            }
+            return result
+        } catch {
             // The window that asked for this update has closed by now.
             do {
                 try await messenger.send(BotReply(blocks: [Self.title("🟠 Update finished with errors", settings.machineName),

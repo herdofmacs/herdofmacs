@@ -24,12 +24,18 @@ final class PowerEvents {
     let telegramEnabled: () -> Bool
     /// "running", "recovered" (from a crash) or "paused", and since when.
     var botStateFile: URL { stateFile.deletingLastPathComponent().appendingPathComponent("bot_state") }
-    /// On a client: the gateway reports connections itself.
+    /// On a client: the gateway reports connections itself, so only a boot, a shutdown and a new version count.
     var bootOnly = false
     private var announced = false
+    private let version: String
+    /// What the last bot that reached Telegram ran, if not this version. Read before this one records its own.
+    private let replacedVersion: String?
     init(machineName: String, stateFile: URL, bootID: String? = systemBootID(), records: @escaping () -> [PowerRecord] = PowerRecord.system,
          shutdownImminent: @escaping () -> Bool = { mv_shutdown_imminent() != 0 },
-         telegramEnabled: @escaping () -> Bool = { true }) {
+         telegramEnabled: @escaping () -> Bool = { true }, version: String = Application.version) {
+        let ready = readText(stateFile.deletingLastPathComponent().appendingPathComponent("bot_ready")).split(whereSeparator: \.isWhitespace)
+        self.version = version.replacingOccurrences(of: "herd ", with: "")
+        replacedVersion = ready.count == 3 && ready[2] != self.version ? String(ready[2]) : nil
         self.machineName = machineName; self.stateFile = stateFile; self.bootID = bootID
         self.records = records; self.shutdownImminent = shutdownImminent; self.telegramEnabled = telegramEnabled
     }
@@ -65,11 +71,12 @@ final class PowerEvents {
             let elapsed = last.last.flatMap { Double($0) }.map { now.timeIntervalSince1970 - $0 } ?? 0
             // launchd restarts a crashing bot every 10 seconds: report the first crash only.
             let crashLoop = last.first == "recovered" && elapsed < 600
-            if let message = booted ? startMessage() : nil { try await messenger.send(BotReply(naming: machineName, message)) }
-            else if bootOnly {}
-            else if last.isEmpty { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot started. Send /help for commands.")) }
-            else if clean { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back after \(Self.duration(elapsed)). I'm answering messages again.")) }
-            else if !crashLoop { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back. I'm answering messages again.\n⚠️ It stopped unexpectedly: a crash or a forced stop")) }
+            let running = "version \(version)" + (replacedVersion.map { " (was \($0))" } ?? "")
+            if let message = booted ? startMessage() : nil { try await messenger.send(BotReply(naming: machineName, message + "\nHerdOfMacs \(running)")) }
+            else if bootOnly && replacedVersion == nil {}
+            else if last.isEmpty { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot started on \(running). Send /help for commands.")) }
+            else if clean { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back after \(Self.duration(elapsed)) on \(running). I'm answering messages again.")) }
+            else if !crashLoop { try await messenger.send(BotReply(naming: machineName, "▶️ \(machineName) bot is back on \(running). I'm answering messages again.\n⚠️ It stopped unexpectedly: a crash or a forced stop")) }
             if let bootID, saved != bootID { try atomicWrite(bootID + "\n", to: stateFile) }
             try saveBotState(clean || booted ? "running" : "recovered", now)
             announced = true
