@@ -83,7 +83,7 @@ final class MachinesTests: TemporaryTest {
         for id in ["c", "d"] { XCTAssertEqual(try waiting(id), []) }
         _ = try store.route("/Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
         XCTAssertEqual(try waiting("b").count, 1, "a repeated update is not queued twice")
-        for name in ["detail", "history 3", "cpu", "load", "memory", "swap", "thermal", "outdated", "update_log", "list_directories"] {
+        for name in ["vitals", "history 3", "cpu", "load", "memory", "swap", "thermals", "outdated", "update_log", "list_directories"] {
             XCTAssertEqual(try route("/" + name).place, .mainChat("mini"), name)
         }
         for name in ["list_machines", "remove_machine", "help", "allow_machine a", "nonsense"] {

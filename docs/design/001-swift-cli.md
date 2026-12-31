@@ -86,7 +86,7 @@ restart cannot terminate an upgrade in progress.
 |---|---|
 | `herd temps` | Print sorted-key JSON containing die average, maximum, and individual sensors on Apple Silicon |
 | `herd healthcheck [--no-notify]` | Collect and persist one health check, print its report, and optionally notify |
-| `herd status`, `detail`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermal` | Print the corresponding Telegram report as plain text |
+| `herd status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals` | Print the corresponding Telegram report as plain text |
 | `herd compact` | Summarize whole days older than seven days in SQLite |
 | `herd tempwatch [--no-notify]` | Collect one temperature sample, persist spike/alert state, and optionally notify |
 | `herd update [--dry-run] [--no-notify]` | Run configured topgrade steps, persist/log the outcome, and apply eligible restart/self-update actions |
@@ -275,7 +275,7 @@ and a compromised application remain outside that protection.
 
 The health job collects a snapshot every minute and writes it to
 `health_checks` before loading credentials for an alert or heartbeat.
-`status` and `detail` read the latest row. If it is missing or more than
+`status` and `vitals` read the latest row. If it is missing or more than
 two minutes old, they collect a live snapshot without writing a row.
 
 | Area | Source and recorded/displayed information | Grading |
@@ -381,13 +381,13 @@ does. Restarting other Macs is available only in the terminal.
 | Command | Implemented behavior |
 |---|---|
 | `status` | Show health with its reasons, battery, swap, chip energy and cost, readings beside their usual range, and sign-ins |
-| `detail` | Show readings by category with 1-hour means and 24-hour percentiles. List network addresses, sign-ins and the version of `herd`. |
+| `vitals` | Show readings by category with 1-hour means and 24-hour percentiles. List network addresses, sign-ins and the version of `herd`. |
 | `history [N]` | Show recent checks and the table from `status`. Cap positive counts at 20 and default to 5 |
 | `cpu` | Chart busy time and load over 24 hours |
 | `load` | Show the 1-minute load beside its usual range and the core count. Chart it over 24 hours. |
 | `memory` | Chart memory and swap usage over 24 hours |
 | `swap` | Chart hourly mean swap usage in GiB over 24 hours |
-| `thermal` | List each named temperature sensor with its change from 15 minutes and 1 hour before, and chart die temperatures and chip power over 24 hours |
+| `thermals` | List each named temperature sensor with its change from 15 minutes and 1 hour before, and chart die temperatures and chip power over 24 hours |
 | `update` | Kickstart the independent update job unless it is running |
 | `update_log` | Latest run status/failures and summary, or a recent live log tail; stale RUNNING rows display as INTERRUPTED |
 | `outdated` | Refresh Homebrew metadata, then query Homebrew, mise, rustup and macOS for available updates; install nothing |
@@ -398,7 +398,7 @@ does. Restarting other Macs is available only in the terminal.
 | `list_directories` | List valid owner/repo folders, marking non-Git directories; deeper paths can be used when starting sessions |
 | `help` | List commands and arguments; `/start` is an additional help alias |
 
-The network listing in `detail` excludes loopback, link-local IPv6, deprecated and
+The network listing in `vitals` excludes loopback, link-local IPv6, deprecated and
 temporary addresses. Historical metric commands read the database without
 collecting a new sample. Database queries open SQLite read-only.
 

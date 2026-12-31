@@ -726,7 +726,7 @@ Where you send a command decides which Mac runs it:
 
 | Command | In a Mac's topic | In the main chat |
 |---|---|---|
-| `/status`, `/detail`, `/thermal`, `/swap`, `/outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
+| `/status`, `/vitals`, `/thermals`, `/swap`, `/outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
 | `/update`, `/list_sessions`, `/kill_session`, `/new_session_claude`, `/new_session_codex` | That Mac runs it | Shows a button for each Mac. The answer appears in the topic of the one you tap |
 | `/list_machines`, `/remove_machine` | Works only in the gateway's topic | The gateway answers |
 
@@ -865,13 +865,13 @@ leading slash. The current list:
 
 ```text
 status - Health now, what is wrong or unusual, and sign-ins
-detail - Sensor readings, power use and network addresses
+vitals - Sensor readings, power use and network addresses
 history - [N] — Last N checks and how now compares (default 5, max 20)
 cpu - CPU and load trends over 24 hours
 load - Load now and its trend over 24 hours
 memory - Memory and swap trends over 24 hours
 swap - Swap usage in GiB over 24 hours
-thermal - Every named temperature sensor, and 24-hour trends
+thermals - Every named temperature sensor, and 24-hour trends
 update - Update software now and report the result when done
 update_log - Progress or result of the last update
 outdated - List available updates without installing them
@@ -898,11 +898,11 @@ treats `-` and `_` the same and ignores case). New commands are added to
 | Command | What it does |
 |---|---|
 | `/status` | Health with the reason for each problem, readings that are higher than usual, chip energy and cost, and [sign-ins](#sign-ins) |
-| `/detail` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses, sign-ins and the version of `herd` |
+| `/vitals` | Current readings by category, 1-hour averages, 24-hour percentiles, network addresses, sign-ins and the version of `herd` |
 | `/history [N]` | Recent checks and the same table as `/status` (default 5, maximum 20) |
 | `/load` | Load now beside what is usual, with a 24-hour chart |
 | `/cpu`, `/memory`, `/swap` | Charts of hourly averages for the last 24 hours |
-| `/thermal` | Each named temperature sensor with its change from 15 minutes and 1 hour before, then the same charts |
+| `/thermals` | Each named temperature sensor with its change from 15 minutes and 1 hour before, then the same charts |
 | `/update` | Starts the `update` launchd job and sends the result when it finishes |
 | `/update_log` | Live tail of a running update, or the last run's per-step summary |
 | `/outdated` | What brew, mise, rustup and macOS would update; installs nothing |
@@ -931,7 +931,7 @@ restarted. If something failed, the full log is attached.
 
 ### Reading the health reports
 
-`/status` and `/detail` use the latest check if it is at most two minutes
+`/status` and `/vitals` use the latest check if it is at most two minutes
 old. Otherwise they take a fresh reading without adding it to the history.
 
 Each problem gets one line with its value, how long it has lasted and the normal range:
@@ -975,7 +975,7 @@ The table in `/status` compares each reading with the last 24 hours:
 `Load /10` is the 1-minute load average on a Mac with 10 cores: at 10, every core has
 work. `/load` and `herd load` show the time of the latest stored check.
 
-`/detail` shows the current reading, the mean of the last hour, and the
+`/vitals` shows the current reading, the mean of the last hour, and the
 nearest-rank p50, p90 and p99 of the last 24 hours.
 **Chip temperature** comes from the chip's `tdie` sensors, which sit outside the CPU cores. Under load
 the hottest one reaches about 90 °C on a Mac mini M4 and 59 °C on a MacBook Pro M1 Max. The cores are
@@ -983,7 +983,7 @@ hotter: they reach 105 °C on that Mac mini and 90 °C on that MacBook Pro, and 
 
 The **Hottest °C** table in `/status` works like the load averages. It shows the 5 hottest parts of
 the Mac, each by its hottest sensor: now, and the mean of the last 5 and 15 minutes. A high 15m
-means that the part has been hot for a while. A high 1m alone means that it just became hot. `/detail` shows every part.
+means that the part has been hot for a while. A high 1m alone means that it just became hot. `/vitals` shows every part.
 
 Each Mac model has its own sensors, and Apple documents none of them. `herd` stores them all once a minute and
 guesses the part from the sensor's name and the chip generation, so treat the names as approximate.
@@ -1158,13 +1158,13 @@ can target an agent explicitly; `/kill_session name` still works.
 
 ### Sign-ins
 
-The Sign-ins table on `/status` and `/detail` marks valid sign-ins and keys
+The Sign-ins table on `/status` and `/vitals` marks valid sign-ins and keys
 with ✅. A ⚠️ flags a renewal window or an unavailable check. A 🔴 marks an
 expired sign-in or key, or a signed-out agent.
 Claude gets a ⚠️ when the earliest possible end is six calendar days away
 or sooner. Run `claude auth login` on the Mac to renew it.
 
-Codex reports its login method. For ChatGPT, `/detail` also shows the last
+Codex reports its login method. For ChatGPT, `/vitals` also shows the last
 renewal and the access token's expiry when available. Codex can renew
 that token automatically. Neither report includes account IDs, emails
 or keys.

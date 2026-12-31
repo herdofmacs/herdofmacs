@@ -43,7 +43,7 @@ final class HealthHistoryTests: TemporaryTest {
                                    ["CPU %", "4.00", "N/A", "Needs more history"], ["Chip avg °C", "34", "N/A", "Needs more history"],
                                    ["Chip W", "1.25", "N/A", "Needs more history"]])
         XCTAssertEqual(status.blocks.dropLast().last, .heading("Sign-ins"))
-        let detail = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
+        let detail = try dispatcher.healthReply(ParsedCommand("/vitals"), now: now)
         XCTAssertEqual(status.blocks.prefix(2), detail.blocks.prefix(2))
         let groups = detail.blocks.compactMap { block -> [[String]]? in
             guard case .table(let rows) = block, rows.first?.first == "Metric" else { return nil }
@@ -84,7 +84,7 @@ final class HealthHistoryTests: TemporaryTest {
             try db.insertHealth(["timestamp": .text(stamp(end.addingTimeInterval(-Double(age)))),
                                  "cpu_die_temp_avg": .number(degrees)])
         }
-        let reply = try dispatcher.healthReply(ParsedCommand("/detail"), now: now)
+        let reply = try dispatcher.healthReply(ParsedCommand("/vitals"), now: now)
         XCTAssertTrue(reply.blocks.contains(.table([
             ["Metric", "Now", "1h avg", "p50", "p90", "p99"],
             ["Chip avg °C", "30", "34", "33", "80", "80"], ["Chip hottest °C", "N/A", "N/A", "N/A", "N/A", "N/A"]
@@ -100,10 +100,10 @@ final class HealthHistoryTests: TemporaryTest {
                                  "load_avg_1": .number(value), "swap_used_mb": .number(value * 1024),
                                  "cpu_die_temp_avg": .number(value)])
         }
-        for command in ["/cpu", "/memory", "/thermal"] {
+        for command in ["/cpu", "/memory", "/thermals"] {
             let reply = try dispatcher.healthReply(ParsedCommand(command), now: now)
             XCTAssertTrue(reply.blocks.contains(.chart(String(repeating: "·", count: 21) + "▁·█")))
-            XCTAssertTrue(reply.plain.contains(command == "/thermal" ? "Chip avg °C · 4 to 8" : "4.00 to 8.00"))
+            XCTAssertTrue(reply.plain.contains(command == "/thermals" ? "Chip avg °C · 4 to 8" : "4.00 to 8.00"))
             XCTAssertTrue(reply.plain.contains("No readings"))
         }
         let swap = try dispatcher.healthReply(ParsedCommand("/swap"), now: now)
@@ -122,7 +122,7 @@ final class HealthHistoryTests: TemporaryTest {
             try db.insertHealth(["timestamp": .text(stamp(now.addingTimeInterval(-age))),
                                  "cpu_die_temp_avg": .number(degrees), "load_avg_1": .number(load)])
         }
-        for command in ["/thermal", "/load"] {
+        for command in ["/thermals", "/load"] {
             let reply = try dispatcher.healthReply(ParsedCommand(command), now: now)
             XCTAssertTrue(reply.blocks.contains(.chart(String(repeating: "·", count: 21) + "▄·▄")))
         }

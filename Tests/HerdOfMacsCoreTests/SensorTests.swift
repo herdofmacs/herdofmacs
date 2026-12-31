@@ -54,7 +54,7 @@ final class SensorTests: TemporaryTest {
         // 5m: 4 readings of 80 and 1 of 50. 15m: 4 of 80 and 11 of 50.
         XCTAssertTrue(status.contains([["Hottest °C", "1m", "5m", "15m"], ["CPU cores", "80", "74", "58"], ["Chip", "42", "42", "42"],
                                        ["Airflow", "40", "40", "40"], ["Battery", "32", "32", "32"]]), "\(status)")
-        let thermal = try dispatcher.healthReply(ParsedCommand("/thermal"), now: now, map: m1)
+        let thermal = try dispatcher.healthReply(ParsedCommand("/thermals"), now: now, map: m1)
         XCTAssertTrue(tables(thermal).contains([["CPU cores", "Now", "15m", "1h"], ["Tp01", "80", "+30", "+30"], ["Tp09", "75", "+30", "+30"]]), thermal.plain)
         XCTAssertTrue(tables(thermal).contains([["Battery", "Now", "15m", "1h"], ["TB1T", "32", "0", "+2"]]), thermal.plain)
         XCTAssertTrue(thermal.plain.contains("2 more sensors have no known part, and 2 of them never change."), thermal.plain)

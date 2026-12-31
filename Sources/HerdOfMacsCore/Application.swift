@@ -8,9 +8,9 @@ public enum Application {
         ("temps", "", "Read all Apple Silicon temperatures as JSON"),
         ("healthcheck", "[--no-notify]", "Collect metrics, store a check, send alerts"),
         ("compact", "", "Summarize whole days older than a week"),
-        ("status | detail | history", "[N]", "Read health reports"),
+        ("status | vitals | history", "[N]", "Read health reports"),
         ("load", "", "Show 1m, 5m and 60m load and 24-hour trends"),
-        ("cpu | memory | swap | thermal", "", "Show hourly trends for the last 24 hours"),
+        ("cpu | memory | swap | thermals", "", "Show hourly trends for the last 24 hours"),
         ("tempwatch", "[--no-notify]", "Sample temperatures and advance alert state"),
         ("update", "[--dry-run] [--no-notify]", "Run topgrade, track results and restart jobs"),
         ("update", "--app", "Upgrade only HerdOfMacs.app with Homebrew\nand restart it"),
@@ -213,7 +213,7 @@ public enum Application {
         if command == "command" {
             guard !args.isEmpty else { throw VitalsError("Specify a bot command; run herd command help") }
             let parsed = ParsedCommand(args.joined(separator: " "))
-            if !["help", "history", "cpu", "load", "memory", "swap", "thermal", "update_log", "list_directories", "list_sessions", "list_machines", "remove_machine"].contains(parsed.name) { try platformCheck() }
+            if !["help", "history", "cpu", "load", "memory", "swap", "thermals", "update_log", "list_directories", "list_sessions", "list_machines", "remove_machine"].contains(parsed.name) { try platformCheck() }
             let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
             print(try await dispatcher.reply(parsed, ack: { log($0) }).plain); return 0
         }
