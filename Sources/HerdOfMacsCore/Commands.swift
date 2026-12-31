@@ -5,11 +5,11 @@ import Foundation
 struct Command {
     struct Option {
         let name: String
-        /// What follows the flag, or empty for a switch. `a|b` lists every accepted value.
+        /// What follows the flag, or empty for a switch.
         var value = ""
         var required = false
         var valueIsOptional = false
-        var choices: [String] { value.contains("|") ? value.components(separatedBy: "|") : [] }
+        var choices: [String] { Command.choices(value) }
         var usage: String {
             let text = value.isEmpty ? name : "\(name) \(valueIsOptional ? "[\(value)]" : value)"
             return required ? text : "[\(text)]"
@@ -55,7 +55,7 @@ struct Command {
         Command("run", "tempwatch", [noNotify], text: "Sample temperatures and advance alert state"),
         Command("run", "compact", text: "Summarize whole days older than a week"),
         Command("run", "bot", [Option(name: "--print-commands")], text: "Run the authorized Telegram command loop, or print its command menu"),
-        Command("run", "command", operands: ["<name>", "[arguments]"], text: "Run a command as Telegram does, e.g. run command run_update"),
+        Command("run", "command", operands: ["<name>", "[arguments]"], text: "Run a command as Telegram does, such as run_update"),
         Command("new", "session", [Option(name: "--agent", value: "claude|codex", required: true), Option(name: "--name", value: "name"), machine], operands: ["[directory]"],
                 text: "Start an agent session to control from its mobile app. Asks which trusted folder if no directory is given. With --machine, starts it on that Mac over SSH and attaches to it"),
         Command("list", "sessions", [machine], text: "List running Claude and Codex sessions, here or on another Mac over SSH"),
@@ -73,6 +73,7 @@ struct Command {
         Command("remove", "machine", operands: ["[host]"], text: "On the gateway: remove a Mac from the chat, by its Tailscale name"),
         Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
         Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
+        Command("print", "completions", operands: ["bash|zsh|fish"], text: "Print a script that completes these commands in your shell"),
         Command("version", text: "Show the version"),
         Command("help", operands: ["[arguments]"], text: "Show this help, or the help of one command"),
     ]
@@ -86,6 +87,9 @@ struct Command {
     var nounSpellings: [String] { Self.spellings.first { $0.contains(noun) } ?? [noun] }
     /// `herd reboot mini` is `herd reboot machine mini`.
     var nounIsOptional: Bool { ["add", "connect", "reboot"].contains(verb) && noun == "machine" }
+    /// `a|b` lists every accepted value.
+    static func choices(_ value: String) -> [String] { value.contains("|") ? value.components(separatedBy: "|") : [] }
+    var summary: String { text.components(separatedBy: ". ")[0] }
     static func isRequired(_ operand: String) -> Bool { !(operand.hasPrefix("[") && operand.hasSuffix("]")) }
     private static func normalized(_ word: String) -> String { word.lowercased().replacingOccurrences(of: "_", with: "-") }
 
@@ -134,6 +138,9 @@ struct Command {
         let required = operands.filter(Self.isRequired)
         guard found.operands.count >= required.count else { throw fail("Missing \(required[found.operands.count])") }
         guard takesRest || found.operands.count <= operands.count else { throw fail("Unexpected argument: \(found.operands[operands.count])") }
+        for (operand, value) in zip(operands, found.operands) where !Self.choices(operand).isEmpty && !Self.choices(operand).contains(value) {
+            throw fail("\(noun) must be \(Self.choices(operand).joined(separator: " or "))")
+        }
         return found
     }
 }
@@ -183,7 +190,7 @@ extension Application {
         for command in Command.all where !verbs.contains(command.verb) { verbs.append(command.verb) }
         let rows = verbs.map { verb -> String in
             let commands = Command.all.filter { $0.verb == verb }
-            guard commands.count > 1 else { return row(commands[0].name, [], commands[0].text.components(separatedBy: ". ")[0], paint) }
+            guard commands.count > 1 else { return row(commands[0].name, [], commands[0].summary, paint) }
             return row(verb, [], "\(Command.summaries[verb] ?? ""):\n" + commands.map(\.noun).joined(separator: ", "), paint)
         }
         return """

@@ -27,7 +27,7 @@ shell files only bootstrap builds or forward old entry points.
   `BotCommand.all` and `CommandDispatcher` own all bot and local commands.
   Keep the menu, dispatcher, README and tests consistent.
 - Every command is a verb and a noun, and only `version` and `help` are no verbs. `Command.all` in
-  `Commands.swift` is the CLI's table: help and argument checks come from it.
+  `Commands.swift` is the CLI's table: help, argument checks and shell completions come from it.
   Telegram uses the same names and options with `_` for the space. A command that only one side
   has goes on the exceptions list, with its reason, in
   `testTelegramAndTheCLIHaveTheSameCommands` and in the README. Offer inline buttons for every value a

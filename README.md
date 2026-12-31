@@ -292,6 +292,7 @@ something prints its help and runs nothing.
 | `herd reboot [machine] host` | Restarts that Mac past FileVault |
 | `herd remove machine [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
 | `herd install`, `uninstall` | Installs or removes the links and background jobs |
+| `herd print completions bash\|zsh\|fish` | Prints the [completions](#shell-completions) for your shell |
 | `herd version`, `help` | Prints the version, or the help |
 
 `session`, `sessions` and `s` are the same word. So are `machine`, `machines` and `m`;
@@ -313,6 +314,7 @@ These commands work only in a terminal:
 | `run command` | It is the way to run Telegram's commands in a terminal |
 | `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
 | `add machine`, `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
+| `print completions` | They are for a shell. Telegram has its own menu |
 | `version` | `/read_vitals` shows it |
 | `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
 
@@ -328,6 +330,19 @@ this terminal and reconnects after sleep or network loss. See
 `herd connect macmini.local` opens Screen Sharing to another Mac. It fills in the
 account saved by `herd add machine --rebootable`; pass `user@host` to choose another.
 macOS asks for the password. Screen Sharing must be on at the target.
+
+#### Shell completions
+
+Tab completes verbs, nouns, options and fixed values in bash, zsh and fish. It does not know the
+names of your sessions or Macs. Homebrew installs the completions with the app, and they work when your
+shell [loads Homebrew's completions](https://docs.brew.sh/Shell-Completion). For a build from source,
+add the line for your shell:
+
+| Shell | File | Line |
+|---|---|---|
+| bash | `~/.bashrc` | `eval "$(herd print completions bash)"` |
+| zsh | `~/.zshrc`, after `compinit` | `eval "$(herd print completions zsh)"` |
+| fish | `~/.config/fish/config.fish` | `herd print completions fish \| source` |
 
 `HERDOFMACS_CONFIG_DIR` and `HERDOFMACS_DATA_DIR` override local state paths;
 `HERDOFMACS_DIR` locates the checkout containing templates and topgrade

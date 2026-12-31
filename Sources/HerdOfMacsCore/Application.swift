@@ -30,6 +30,7 @@ public enum Application {
             command = found.name; args = rest; given = try found.parse(rest)
         }
         if command == "version" { print(version); return 0 }
+        if command == "print completions" { print(try Completions.script(given.operands[0]), terminator: ""); return 0 }
         if command == "run bot" && given.has("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
         if command == "read temps" {
             print(try TemperatureSample.read(everything: true).json()); return 0
