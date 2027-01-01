@@ -124,7 +124,7 @@ struct Installer {
             }
             try replaceLink(topgrade, destination: paths.repository.appendingPathComponent("topgrade.toml"))
         }
-        let log = JobLog.path(home: paths.home)
+        let log = JobLog.path(home: paths.home, installing: true)
         try action("Create \(log)") { try JobLog.protect(URL(fileURLWithPath: log).deletingLastPathComponent()) }
         for job in jobs {
             let label = "\(Paths.label).\(job)"
@@ -294,7 +294,7 @@ struct Installer {
         for (key, value) in settings.schedule { text = text.replacingOccurrences(of: "@UPDATE_\(key.uppercased())@", with: "\(value)") }
         guard var plist = try PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { throw VitalsError("Invalid launchd template") }
         plist["ProgramArguments"] = [jobProgram, "run", job]
-        for key in ["StandardOutPath", "StandardErrorPath"] { plist[key] = JobLog.path(home: paths.home) }
+        for key in ["StandardOutPath", "StandardErrorPath"] { plist[key] = JobLog.path(home: paths.home, installing: true) }
         // System Settings then lists the jobs under the app's name.
         if paths.app != nil { plist["AssociatedBundleIdentifiers"] = "\(Paths.label).app" }
         plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path,
