@@ -136,6 +136,7 @@ public enum Application {
         }
         if command == "check credentials" || command == "unlock credentials" {
             if command == "unlock credentials" {
+                if let refusal = promptRefusal() { throw VitalsError("\(refusal), and GPG must ask for the passphrase. Run herd unlock credentials in a terminal on this machine.") }
                 print("Unlocking the GPG key for the Telegram secrets\n" + Credentials.sources(paths, settings: settings))
                 try Credentials.unlock(paths, settings: settings)
             }

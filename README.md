@@ -443,6 +443,11 @@ configuration. `--no-notify` and `SKIP_TELEGRAM=1` allow offline job
 validation without credentials. The live bot refuses `SKIP_TELEGRAM=1`;
 use `herd run bot --print-commands` for its offline path.
 
+`herd` asks nothing when `CI` or `NONINTERACTIVE` is set, when `DEBIAN_FRONTEND` is `noninteractive`, or when
+there is no terminal. This covers pickers, passwords, GPG's passphrase and `sudo`. A command that needs an answer
+then fails, and its error on stderr says what stopped the question and what to pass instead. `0`, `false` and an
+empty `CI` or `NONINTERACTIVE` count as not set.
+
 On [Linux](#linux), builds, tests, installer dry runs and queries against an
 existing database work too. Linux builds require SQLite development headers
 (`libsqlite3-dev` on Debian/Ubuntu). CI runs `make ci` on Linux and macOS,

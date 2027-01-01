@@ -184,7 +184,7 @@ final class AuthRestartTests: TemporaryTest {
                        arguments: ["reboot", "machine", "macmini.local"], timeout: 5))
         XCTAssertEqual(result.status, 1, result.output)
         XCTAssertFalse(result.timedOut)
-        XCTAssertTrue(result.output.contains("terminal is required"))
+        XCTAssertTrue(result.output.contains("terminal is required"), result.output)
         XCTAssertTrue(result.output.contains("--password-secret"))
         XCTAssertNil(try restart.targets().first?.lastRestart)
     }

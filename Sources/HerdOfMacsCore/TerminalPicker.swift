@@ -1,9 +1,25 @@
 import CProcess
 import Foundation
 
+/// Why `herd` may not ask anything now, or nil when it may. Scripts and CI set these variables.
+func promptRefusal(input: Int32 = STDIN_FILENO, _ environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+    promptRefusal(by: environment) ?? (isatty(input) == 1 ? nil : "There is no terminal, so herd asks nothing")
+}
+/// The variables alone, for a command whose own stdin is a pipe.
+func promptRefusal(by environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+    for name in ["CI", "NONINTERACTIVE"] where !["", "0", "false"].contains((environment[name] ?? "").lowercased()) {
+        return "\(name) is set, so herd asks nothing"
+    }
+    if environment["DEBIAN_FRONTEND"]?.lowercased() == "noninteractive" { return "DEBIAN_FRONTEND is noninteractive, so herd asks nothing" }
+    return nil
+}
+
 /// Lists numbered choices on the terminal and returns the index picked by
 /// number or by name. Enter alone or Ctrl-C cancels.
 func promptForChoice(_ choices: [String], notes: [String] = [], question: String, input: Int32 = STDIN_FILENO) throws -> Int {
+    if let refusal = promptRefusal(input: input) {
+        throw VitalsError("\(refusal). Pass the answer to \"\(question)\" in the command. Choices: " + choices.joined(separator: ", "))
+    }
     let list = choices.enumerated().map { "  \($0.offset + 1)  \($0.element)" + (notes.isEmpty ? "" : notes[$0.offset]) }.joined(separator: "\n")
     FileHandle.standardError.write(Data("\n\(list)\n\n\(question) Number or name, Enter to cancel: ".utf8))
     // The signal handler can run on another thread, so a blocked read would miss Ctrl-C.

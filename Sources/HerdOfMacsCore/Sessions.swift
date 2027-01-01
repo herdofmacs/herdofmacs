@@ -179,8 +179,8 @@ struct Sessions {
         guard !choices.isEmpty else {
             throw VitalsError("No folders are trusted for \(agentName(agent)) yet. Pass one: herd new session --agent \(agent) <directory>")
         }
-        guard isatty(input) == 1 else {
-            throw VitalsError("Specify a directory. Trusted for \(agentName(agent)):\n" + choices.map { "  " + $0 }.joined(separator: "\n"))
+        if let refusal = promptRefusal(input: input) {
+            throw VitalsError("\(refusal). Specify a directory. Trusted for \(agentName(agent)):\n" + choices.map { "  " + $0 }.joined(separator: "\n"))
         }
         return choices[try promptForChoice(choices, question: "Start \(agentName(agent)) in which folder?", input: input)]
     }
