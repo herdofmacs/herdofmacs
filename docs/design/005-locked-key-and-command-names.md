@@ -1,6 +1,6 @@
 # 005: A locked GPG key tells you, and fewer commands
 
-- **Status:** Proposed
+- **Status:** Approved
 - **Date:** 2027-01-01
 - **Related:** [design 003](003-multiple-macs.md)
 
@@ -40,7 +40,7 @@ terminal, costs a command on every Mac for each version and protects nothing mor
 | Situation | In Telegram |
 |---|---|
 | All connected | Nothing. 🟢 in `/list_clients` |
-| The key locks, the bot runs | The normal problem report in the Mac's topic, with `Telegram secrets · unavailable` and the unlock command. Once, not every 5 minutes. The next report after the unlock says healthy |
+| The key locks, the bot runs | The normal problem report in the Mac's topic, with `Telegram secrets · unavailable` and the unlock command. Then every hour, not every 5 minutes. The next report after the unlock says healthy |
 | An update is due, the key is locked | "⚪ Update skipped", with the unlock command |
 | A client's bot restarts, the key is locked | Within about a minute, from the gateway, in the client's topic: "🔒 laptop restarted and cannot read its Telegram key. Run `herd unlock credentials` there". 🔒 in `/list_clients`. Its alerts follow through the gateway |
 | The key is unlocked | The waiting bot goes on by itself: "▶️ laptop bot is back" from the bot, or "🟢 connected again" |
@@ -59,8 +59,8 @@ terminal, costs a command on every Mac for each version and protects nothing mor
 - A job that can read the key sends them too, because a `notifier` has no bot.
 - The table keeps the newest 50 for 24 hours. A message that is more than 5 minutes late starts with its time.
 - Only text is saved. The log file of a failed update stays on the Mac.
-- While `Telegram secrets` is the only problem, the health check reports it once and then every 6 hours. Other
-  problems keep their 5 minutes.
+- While `Telegram secrets` is the only problem, the health check reports it every hour, as the
+  reminder about Tailscale does (`Outage.interval`). Other problems keep their 5 minutes.
 
 ### Updates and restarts
 
@@ -94,6 +94,13 @@ terminal, costs a command on every Mac for each version and protects nothing mor
 
 Without a readable fingerprint: ``Cannot access the GPG key; …``. Logs, jobs and the health report use this text.
 
+### The log
+
+`/tmp/herdofmacs.jsonl` is readable for every account on the Mac. It moves to `$XDG_STATE_HOME/herdofmacs/herdofmacs.jsonl`,
+by default `~/.local/state/herdofmacs/`, and only its owner can read it. launchd does not know `XDG_STATE_HOME`, so
+`herd install` writes the full path into the jobs. An update does not rewrite the update job, so the old path must
+work until the menu bar app has done that.
+
 ### Command names
 
 | Before | After |
@@ -117,10 +124,10 @@ Without a readable fingerprint: ``Cannot access the GPG key; …``. Logs, jobs a
 ## Order
 
 1. Command names, with the migration note, README and website guide.
-2. The error, saved alerts, updates and the waiting bot.
+2. The error, saved alerts, updates, the waiting bot and the log's new place.
 3. The ping, design 003 and the website's [security model](https://herdofmacs.dev/security/).
 
-Each is one pull request. All three go into 0.14.0.
+Each is one pull request. The first goes into 0.14.0, the others into 0.15.0.
 
 ## Tests
 
@@ -128,7 +135,7 @@ No real credentials, network or jobs, as now:
 
 - A locked key saves the alert; the bot sends it once, in order; a failed send keeps it.
 - `tempwatch` measures with a locked key. `run update` starts no tool and records `SKIPPED`.
-- The secrets problem alone is reported once in 6 hours; with a second problem, every 5 minutes.
+- The secrets problem alone is reported once an hour; with a second problem, every 5 minutes.
 - The bot waits for a locked key, goes on after the unlock, and exits for other failures.
 - The gateway refuses a ping from a device that is foreign, tagged, unknown, waiting or refused, and posts one
   message for many pings. A ping that holds a command runs nothing.
