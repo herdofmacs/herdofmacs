@@ -261,7 +261,7 @@ Mac without a bot. It turns amber when they differ, for example during an update
 
 | Apple | Meaning |
 |---|---|
-| Smiling | All good |
+| Smiling | All good, or busy. The window says why it is busy |
 | Smiling, blue dot | A newer HerdOfMacs is published; "Update and restart" installs it |
 | Shocked, orange or red dot | The last health check was degraded (orange) or critical (red). The window lists the reasons |
 | Asleep | No health check for 10 minutes |
@@ -1109,11 +1109,14 @@ Each problem gets one line with its value, how long it has lasted and the normal
 | SSD temperature | From 70 °C in 2 checks in a row | From 80 °C in 2 checks in a row |
 | Battery temperature | From 45 °C in 2 checks in a row | From 55 °C in 2 checks in a row |
 | Thermal pressure | Moderate | Heavy or worse |
-| CPU | At least 90% busy while the 15-minute load is at or above the core count | Never |
 | Swap | From `swap.degraded_gib` (16) | From `swap.critical_gib` (32), or from `degraded_gib` when the disk is too full to hold `critical_gib` |
 | Battery | Under 1 hour left | Under 30 minutes left |
 | Disk SMART | Never | Failing |
 | Any reading | Unavailable in 2 checks in a row | Never |
+
+🔵 BUSY means that the Mac works hard, not that something is wrong: the CPU is at least 90% busy while the 15-minute
+load is at or above the core count. It sends no alert, and the menu bar icon stays normal. After 6 hours, with pauses of
+at most 5 minutes, one message names the process that uses the most CPU, because it may be stuck.
 
 CPU throttling and a drifted `features` setting are degraded too. The Telegram secrets count as a
 reading: when `herd` cannot read them, no alert can arrive, so look at the menu bar. The first time a reading is

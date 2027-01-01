@@ -80,9 +80,10 @@ package final class Monitor: @unchecked Sendable {
         let checked = age.map { "Last health check \(Self.ago($0))" } ?? "No health check yet. Run herd install in Terminal."
         let problems = Readings.problems(check)
         let title: String, detail: String
+        let busy = check?["overall_status"]?.string == "BUSY", good = busy ? "Busy" : "All good", reason = busy ? problems.joined(separator: "\n") : checked
         switch state {
-        case .ok: (title, detail) = ("All good", checked)
-        case .update: (title, detail) = ("All good, update ready", checked)
+        case .ok: (title, detail) = (good, reason)
+        case .update: (title, detail) = (good + ", update ready", reason)
         case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd get status in Terminal for the reasons" : problems.joined(separator: "\n").replacingOccurrences(of: Credentials.unlockHint, with: ""))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }

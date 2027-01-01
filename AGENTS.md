@@ -87,7 +87,7 @@ shell files only bootstrap builds or forward old entry points.
   terminal prompt into memory; unattended calls fail before SSH.
 - Paths support HERDOFMACS_DIR, HERDOFMACS_CONFIG_DIR and HERDOFMACS_DATA_DIR.
 - Data: `~/.local/share/herdofmacs/`, including herdofmacs.db, update logs,
-  bot_offset, session_names, session_hosts, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, last_ntfy_push and the legacy three-field tempwatch_state.
+  bot_offset, session_names, session_hosts, link_offset, last_poll, telegram_topic, tailnet_outage, link_problem, last_boot, last_notification, busy_alert, last_ntfy_push and the legacy three-field tempwatch_state.
 - SQLite uses bound parameters, busy timeouts and idempotent schema
   migration. The previous version must still read the database, because a failed
   self-update goes back to it: only add tables or nullable columns. Preserve health_checks, sensors, sensor_readings, temp_spikes, update_runs and metric_minutes schemas.

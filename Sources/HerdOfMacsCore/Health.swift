@@ -7,16 +7,18 @@ struct HealthReport {
     var values: [String: SQLValue] = [:]
     var warnings: [String] = []
     var critical: [String] = []
+    /// Work, not a problem: shown, without an alert.
+    var busy: [String] = []
     /// Shown, but not a problem yet.
     var notices: [String] = []
     var sections: [String] = []
     var temperatures: TemperatureSample?
     /// One line per problem, critical ones first: "🟠 Name · value · normal: range".
-    var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } + notices.map { "🟡 \($0)" } }
-    var status: String { !critical.isEmpty ? "CRITICAL" : (!warnings.isEmpty ? "DEGRADED" : "HEALTHY") }
+    var issues: [String] { critical.map { "🔴 \($0)" } + warnings.map { "🟠 \($0)" } + busy.map { "🔵 \($0)" } + notices.map { "🟡 \($0)" } }
+    var status: String { !critical.isEmpty ? "CRITICAL" : !warnings.isEmpty ? "DEGRADED" : !busy.isEmpty ? "BUSY" : "HEALTHY" }
     var logLevel: LogLevel { !critical.isEmpty ? .ERR : (!warnings.isEmpty ? .WARN : .INFO) }
     var text: String {
-        (["Health Check — \(status)"] + sections + critical.map { "CRITICAL: \($0)" } + warnings.map { "WARNING: \($0)" } + notices.map { "NOTICE: \($0)" }).joined(separator: "\n")
+        (["Health Check — \(status)"] + sections + critical.map { "CRITICAL: \($0)" } + warnings.map { "WARNING: \($0)" } + busy.map { "BUSY: \($0)" } + notices.map { "NOTICE: \($0)" }).joined(separator: "\n")
     }
 }
 
@@ -183,7 +185,7 @@ struct HealthCollector {
         if loads.count < 3 { unavailable("Load average") }
         // Load alone jumps after a wake while the CPU is idle, and one busy sample is normal. Together they mean sustained work.
         else if let cores, cores > 0, let idle, 100 - idle >= 90, loads[2] >= cores {
-            report.warnings.append("CPU · \(number(100 - idle))% busy, 15-minute load \(number(loads[2])) · normal: below 90% or load below \(limit(cores))")
+            report.busy.append("CPU · \(number(100 - idle))% busy, 15-minute load \(number(loads[2])) · normal: below 90% or load below \(limit(cores))")
         }
         report.sections.append("Uptime: \(command("Uptime", "uptime", []))")
 
@@ -262,6 +264,8 @@ struct HealthCheck {
             // A failed push must not stop the check or its alert; the next run retries.
             do { try await ntfy.pushIfDue(report.values, now: now) } catch { log("ntfy push failed", error: error) }
         }
+        // A busy Mac is healthy: no alert when it gets busy, and only the heartbeat while it is.
+        let level = report.status == "BUSY" ? "HEALTHY" : report.status
         let heartbeat = paths.data.appendingPathComponent("last_notification")
         // "epoch STATUS"; older files hold only the epoch.
         let saved = readText(heartbeat).split(whereSeparator: \.isWhitespace)
@@ -270,15 +274,34 @@ struct HealthCheck {
         let urgent = report.critical + report.warnings
         // A locked key stays locked until someone is at the Mac, so it repeats as an outage of Tailscale does.
         let onlySecrets = !urgent.isEmpty && urgent.allSatisfy { $0.hasPrefix(HealthCollector.secrets) }
-        let interval: TimeInterval = report.status == "HEALTHY" ? 21600 : onlySecrets ? Outage.interval : 300
-        if notify && (previous != report.status || now.timeIntervalSince1970 - last >= interval) {
+        let interval: TimeInterval = level == "HEALTHY" ? 21600 : onlySecrets ? Outage.interval : 300
+        if notify && (previous != level || now.timeIntervalSince1970 - last >= interval) {
             let sender = try messenger ?? Telegram.notifier(paths, settings: collector.settings)
             let issues = Readings(try database.lastDay(now: now)).issues()
             let reply = BotReply(blocks: [.health(collector.settings.machineName, report.status, at: stamp(now))]
                 + (issues.isEmpty ? [] : [.paragraph(issues.joined(separator: "\n"))]))
             if let outbox = sender as? OutboxMessenger { try outbox.save(reply, kind: "health " + report.status) } else { try await sender.send(reply) }
-            try atomicWrite("\(Int64(now.timeIntervalSince1970)) \(report.status)\n", to: heartbeat)
+            try atomicWrite("\(Int64(now.timeIntervalSince1970)) \(level)\n", to: heartbeat)
         }
+        if notify { try await tellLongBusy(report, database, now: now) }
         return report
+    }
+    static let longBusy: TimeInterval = 6 * 3600
+    /// A stuck process looks the same as work; only the time tells them apart. One message for each busy period.
+    private func tellLongBusy(_ report: HealthReport, _ database: Database, now: Date) async throws {
+        let told = paths.data.appendingPathComponent("busy_alert")
+        let lasted = Readings(try database.lastDay(now: now)).streak { Readings.problems($0).contains { $0.dropFirst(2).hasPrefix("CPU · ") } }
+        if lasted == 0 { try? FileManager.default.removeItem(at: told) }
+        guard !report.busy.isEmpty, lasted >= Self.longBusy, !FileManager.default.fileExists(atPath: told.path) else { return }
+        let process: String
+        do {
+            // Only the name: arguments can hold secrets.
+            let top = try collector.runner.output("ps", ["-Aceo", "pcpu=,comm=", "-r"]).split(separator: "\n").first?.split(separator: " ", maxSplits: 1) ?? []
+            process = top.count == 2 ? "Uses the most CPU now: \(top[1].trimmingCharacters(in: .whitespaces)), \(top[0])% of one core." : "ps named no process."
+        } catch { process = "Cannot tell which process uses the most CPU: \(error)" }
+        let sender = try messenger ?? Telegram.notifier(paths, settings: collector.settings)
+        try await sender.send(BotReply(blocks: [.health(collector.settings.machineName, report.status, at: stamp(now)),
+            .paragraph("🔵 The CPU has been busy\(lasting(lasted)). If you started no long work, a process may be stuck.\n\(process)")]))
+        try atomicWrite("\(Int64(now.timeIntervalSince1970))\n", to: told)
     }
 }

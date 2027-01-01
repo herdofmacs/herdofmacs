@@ -189,8 +189,8 @@ final class HealthTests: TemporaryTest {
             if status == "CRITICAL" { XCTAssertEqual(report.issues, ["🔴 Battery · 29m left (12%) · normal: 1h or more, critical under 30m"]) }
         }
     }
-    func testOnlySustainedWorkOnABusyCPUIsAProblem() throws {
-        for (load, idle, status) in [("751 200 7", 5.0, "HEALTHY"), ("751 200 97", 70, "HEALTHY"), ("9 9 8", 10, "DEGRADED"), ("9 9 8", 11, "HEALTHY")] {
+    func testSustainedWorkMakesTheMacBusyAndNotDegraded() throws {
+        for (load, idle, status) in [("751 200 7", 5.0, "HEALTHY"), ("751 200 97", 70, "HEALTHY"), ("9 9 8", 10, "BUSY"), ("9 9 8", 11, "HEALTHY")] {
             let base = healthyRunner(), runner = RecordingRunner()
             runner.respond = { call in
                 if call.arguments.last == "vm.loadavg" { return ProcessResult(status: 0, output: "{ \(load) }") }
@@ -200,8 +200,9 @@ final class HealthTests: TemporaryTest {
             let report = HealthCollector(runner: runner, settings: try Settings.parse("{}"),
                                          sensor: { try TemperatureSample(sensors: ["tdie": 42]) }).collect()
             XCTAssertEqual(report.status, status, "\(load) \(idle)")
-            if status == "DEGRADED" {
-                XCTAssertEqual(report.issues, ["🟠 CPU · 90.00% busy, 15-minute load 8.00 · normal: below 90% or load below 8"])
+            if status == "BUSY" {
+                XCTAssertEqual(report.logLevel, .INFO)
+                XCTAssertEqual(report.issues, ["🔵 CPU · 90.00% busy, 15-minute load 8.00 · normal: below 90% or load below 8"])
             }
         }
     }
@@ -217,6 +218,42 @@ final class HealthTests: TemporaryTest {
         for last in [nil, 94.9] { XCTAssertEqual(try report(["tdie1": 95, "tdie2": 40], last: last).status, "HEALTHY") }
         XCTAssertEqual(try report(["tdie1": 95, "tdie2": 40], last: 95).critical, ["Chip temperature · 95 °C · normal: below 95"])
         XCTAssertEqual(try report(["tdie1": 95, "tdie2": 80]).warnings, ["Chip average temperature · 87 °C · normal: below 85"])
+    }
+    func testABusyMacSendsNoAlertAndOneMessageAfterSixHours() async throws {
+        let messenger = RecordingMessenger(), base = healthyRunner(), runner = RecordingRunner()
+        var idle = 50, listing = Result<String, Error>.success(" 98.5 stuck helper\n  3.0 other\n")
+        runner.respond = { call in
+            if call.arguments.last == "vm.loadavg" { return ProcessResult(status: 0, output: "{ 9 9 8 }") }
+            if call.executable == "top" { return ProcessResult(status: 0, output: "CPU usage: 1.0% user, 1.0% sys, \(idle)% idle") }
+            if call.executable == "ps", call.arguments.contains("-r") { return ProcessResult(status: 0, output: try listing.get()) }
+            return try base.respond(call)
+        }
+        let collector = HealthCollector(runner: runner, settings: try Settings.parse("{}"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
+        var clock = 200000.0
+        /// Checks every 4 minutes. Returns the messages about long work.
+        func run(minutes: Int) async throws -> [String] {
+            let before = messenger.messages.count
+            for _ in 0..<minutes / 4 {
+                clock += 240
+                _ = try await HealthCheck(paths: paths, collector: collector, messenger: messenger).run(now: Date(timeIntervalSince1970: clock))
+            }
+            return messenger.messages.dropFirst(before).filter { $0.contains("has been busy") }
+        }
+        _ = try await run(minutes: 4)
+        let heartbeat = messenger.messages.count
+        idle = 5
+        var long = try await run(minutes: 352)
+        XCTAssertEqual(messenger.messages.count, heartbeat, "Getting busy is no alert")
+        long = try await run(minutes: 120)
+        XCTAssertEqual(long.count, 1, "\(messenger.messages)")
+        XCTAssertTrue(long[0].contains("busy for 6h") && long[0].contains("stuck helper, 98.5% of one core"), long[0])
+        long = try await run(minutes: 1500)
+        XCTAssertEqual(long, [], "Once, also after a day")
+        idle = 50; _ = try await run(minutes: 12)
+        idle = 5; listing = .failure(VitalsError("ps failed"))
+        long = try await run(minutes: 372)
+        XCTAssertEqual(long.count, 1, "A new busy period counts again")
+        XCTAssertTrue(long[0].contains("ps failed"), long[0])
     }
     func testALockedKeyAloneRepeatsHourlyAndWithAnotherProblemEveryFiveMinutes() async throws {
         let messenger = RecordingMessenger()
