@@ -165,7 +165,7 @@ final class LinkServer {
         guard topic.current == nil, try machines.all().contains(where: { $0.state == .allowed }) else { return }
         let id = try await current.createTopic(name)
         try topic.save(id)
-        try await current.inTopic(id).send(BotReply(naming: name, "✅ \(name) is the gateway. Send its commands here. In the main chat, commands such as /read_status go to all your Macs."))
+        try await current.inTopic(id).send(BotReply(naming: name, "✅ \(name) is the gateway. Send its commands here. In the main chat, commands such as /status go to all your Macs."))
     }
     func run() async {
         var triedTopic = Date.distantPast
@@ -215,7 +215,7 @@ final class LinkServer {
                         do {
                             let topic = try await current.createTopic(name)
                             try machines.set(id, topic: topic)
-                            try await current.inTopic(topic).send(BotReply(naming: name, "✅ \(name) is allowed and connected. Send its commands here, such as /read_status."))
+                            try await current.inTopic(topic).send(BotReply(naming: name, "✅ \(name) is allowed and connected. Send its commands here, such as /status."))
                         } catch { log("Could not set up a topic", error: error) }
                     }
                     guard let topic = try machines.machine(id)?.topic else { try await Task.sleep(nanoseconds: 500_000_000); continue }

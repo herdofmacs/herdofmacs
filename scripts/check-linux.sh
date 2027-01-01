@@ -27,7 +27,7 @@ cd /
 
 expect "herd $version" herd version
 expect "Usage: herd <command>" herd help
-expect "Created $HOME/.config/herdofmacs/config.yaml" herd repair config
+expect "Created $HOME/.config/herdofmacs/config.yaml" herd check config --repair
 expect "Configuration is valid" herd check config
 expect "No agent sessions running." herd list sessions
 expect "Started claude session demo" herd new session --agent claude --name demo "$HOME/project"
@@ -37,10 +37,10 @@ expect "Ended demo." herd kill session demo
 expect "No agent sessions running." herd list sessions
 expect "herd starts only Claude" herd new session --agent codex "$HOME/project"
 expect "No tmux sessions on this machine." herd connect session
-expect "This command requires macOS" herd read status
-expect "This command requires macOS" herd read
+expect "This command requires macOS" herd get status
+expect "This command requires macOS" herd get
 expect "This command requires macOS" herd run update --help
-for text in "$(herd help)" "$(herd print completions bash)"; do
+for text in "$(herd help)" "$(herd completions bash)"; do
     case "$text" in *Telegram* | *tempwatch* | *thermals*) printf 'Offers a command that needs a Mac:\n%s\n' "$text" >&2; exit 1 ;; esac
 done
 expect "[dry-run] Check that an SSH key of this machine logs in as admin@mini" herd add machine admin@mini --dry-run

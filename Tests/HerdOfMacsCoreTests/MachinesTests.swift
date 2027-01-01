@@ -25,9 +25,9 @@ final class MachinesTests: TemporaryTest {
         }
         try await loop.process(updates("""
         [{"update_id":1,"message":{"chat":{"id":42},"date":6399,"text":"/run_update"}},
-         {"update_id":2,"message":{"chat":{"id":42},"date":6400,"text":"/read_status"}}]
+         {"update_id":2,"message":{"chat":{"id":42},"date":6400,"text":"/status"}}]
         """))
-        XCTAssertEqual(commands, ["read_status"])
+        XCTAssertEqual(commands, ["status"])
         XCTAssertEqual(bot.messages.count, 2)
         XCTAssertTrue(bot.messages[0].contains("Not run"))
     }
@@ -53,13 +53,13 @@ final class MachinesTests: TemporaryTest {
         XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now), [])
         try store.set("nLAPTOP", state: .allowed)
         try await loop.process(updates("""
-        [{"update_id":2,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/read_status"}},
+        [{"update_id":2,"message":{"chat":{"id":42},"message_thread_id":7,"text":"/status"}},
          {"update_id":3,"callback_query":{"id":"a","data":"/kill_session claude/x","message":{"chat":{"id":42},"message_thread_id":7}}},
          {"update_id":4,"message":{"chat":{"id":42},"message_thread_id":8,"text":"/run_update"}},
-         {"update_id":5,"message":{"chat":{"id":42},"text":"/read_cpu"}}]
+         {"update_id":5,"message":{"chat":{"id":42},"text":"/cpu"}}]
         """))
-        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/read_status", "/kill_session claude/x", "/read_cpu"])
-        XCTAssertEqual(local, ["read_cpu"])
+        XCTAssertEqual(try store.waiting(for: "nLAPTOP", after: 0, now: now).map(\.text), ["/status", "/kill_session claude/x", "/cpu"])
+        XCTAssertEqual(local, ["cpu"])
         XCTAssertEqual(bot.messages.filter { $0.contains("No Mac uses this topic") }.count, 2)
     }
     func testMainChatIsForAllMacs() throws {
@@ -76,17 +76,17 @@ final class MachinesTests: TemporaryTest {
             if id != "d" { try store.set(id, state: .allowed) }
         }
         // Read commands go to every connected Mac.
-        let status = try route("/Read_Status")
-        XCTAssertEqual(status.text, "/Read_Status"); XCTAssertEqual(status.place, .mainChat("mini"))
+        let status = try route("/Status")
+        XCTAssertEqual(status.text, "/Status"); XCTAssertEqual(status.place, .mainChat("mini"))
         XCTAssertEqual(status.reply?.text.contains("mac-c is offline"), true); XCTAssertEqual(status.reply?.text.contains("mac-a"), false)
-        for id in ["a", "b"] { XCTAssertEqual(try waiting(id).map(\.text), ["/Read_Status"]); XCTAssertEqual(try waiting(id).map(\.mainChat), [true]) }
+        for id in ["a", "b"] { XCTAssertEqual(try waiting(id).map(\.text), ["/Status"]); XCTAssertEqual(try waiting(id).map(\.mainChat), [true]) }
         for id in ["c", "d"] { XCTAssertEqual(try waiting(id), []) }
-        _ = try store.route("/Read_Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
+        _ = try store.route("/Status", topic: nil, own: 5, name: "mini", update: update, received: now, now: now)
         XCTAssertEqual(try waiting("b").count, 1, "a repeated update is not queued twice")
-        for name in ["read_vitals", "read history 3", "read-cpu", "read_load", "read_memory", "read_swap", "read_thermals", "list_outdated", "list o", "read_update_log", "list_directories"] {
+        for name in ["vitals", "history 3", "get cpu", "load", "memory", "swap", "thermals", "list_outdated", "list o", "update_log", "list_directories"] {
             XCTAssertEqual(try route("/" + name).place, .mainChat("mini"), name)
         }
-        for name in ["list_clients", "remove_client", "help", "allow_machine a", "nonsense", "list", "status"] {
+        for name in ["list_clients", "remove_client", "help", "allow_machine a", "nonsense", "list", "read_status"] {
             let once = try route("/" + name)
             XCTAssertEqual(once.text, "/" + name); XCTAssertEqual(once.place, .here); XCTAssertNil(once.reply)
         }
@@ -452,18 +452,18 @@ final class LinkTests: TemporaryTest {
                                route: { try store.route($0, topic: $1, own: 5, name: "mini", update: $2, received: $3) },
                                home: { $0.inTopic(5) }) { command, _ in BotReply(text: "ran \(command.name)") }
         try await loop.process(JSONDecoder().decode([BotUpdate].self, from: Data("""
-        [{"update_id":1,"message":{"chat":{"id":42},"text":"/read_swap"}},
+        [{"update_id":1,"message":{"chat":{"id":42},"text":"/swap"}},
          {"update_id":2,"callback_query":{"id":"a","data":"/on here /run_update","message":{"chat":{"id":42}}}},
-         {"update_id":3,"message":{"chat":{"id":42},"message_thread_id":5,"text":"/read_cpu"}}]
+         {"update_id":3,"message":{"chat":{"id":42},"message_thread_id":5,"text":"/cpu"}}]
         """.utf8)))
         let messages = sent.filter { $0.0 == "sendMessage" }.map { ($0.1["text"] as? String ?? "", $0.1["message_thread_id"] as? Int) }
-        XCTAssertEqual(messages.map(\.0), ["<b>mini</b>: ran read_swap", "ran run_update", "Sent to mini. The answer appears in its topic.", "ran read_cpu"].map { $0.replacingOccurrences(of: "Sent to mini", with: "Sent to <b>mini</b>") })
+        XCTAssertEqual(messages.map(\.0), ["<b>mini</b>: ran swap", "ran run_update", "Sent to mini. The answer appears in its topic.", "ran cpu"].map { $0.replacingOccurrences(of: "Sent to mini", with: "Sent to <b>mini</b>") })
         XCTAssertEqual(messages.map(\.1), [nil, 5, nil, 5])
     }
     func testClientAnswersInTheMainChatWhenAskedThere() async throws {
         let port = UInt16.random(in: 20000...40000), server = try server(port), store = server.machines, now = Date().timeIntervalSince1970
         try store.contact("nLAPTOP", name: "laptop", now: now); try store.set("nLAPTOP", state: .allowed)
-        _ = try store.route("/read_swap", topic: nil, own: nil, name: "mini", update: 1, received: Date())
+        _ = try store.route("/swap", topic: nil, own: nil, name: "mini", update: 1, received: Date())
         let client = client(port); tasks.append(Task { await client.run() })
         let sender = telegram(); TopicFile(paths).attach(to: sender, machine: "laptop")
         let loop = try BotLoop(transport: LinkedTransport(telegram: sender, client: client), offsetFile: directory.appendingPathComponent("link_offset")) { _, _ in BotReply(text: "1 GiB") }

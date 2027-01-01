@@ -84,9 +84,9 @@ restart cannot terminate an update in progress.
 
 | CLI invocation | Behavior |
 |---|---|
-| `herd read temps` | Print sorted-key JSON containing die average, maximum, and individual sensors on Apple Silicon |
+| `herd get temps` | Print sorted-key JSON containing die average, maximum, and individual sensors on Apple Silicon |
 | `herd run healthcheck [--no-notify]` | Collect and persist one health check, print its report, and optionally notify |
-| `herd read status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Print the corresponding Telegram report as plain text |
+| `herd get status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Print the corresponding Telegram report as plain text |
 | `herd run compact` | Summarize whole days older than seven days in SQLite |
 | `herd run tempwatch [--no-notify]` | Collect one temperature sample, persist spike/alert state, and optionally notify |
 | `herd run update [--dry-run] [--no-notify]` | Run configured topgrade steps, persist/log the outcome, and apply eligible restart/self-update actions |
@@ -339,7 +339,7 @@ outside the open interval 0–150°C. Sensor names containing `tdie` supply the 
 average and maximum. Values are rounded to two decimals; absence of die samples
 is an error instead of a zero-temperature success. The reader's output is Codable
 JSON with `cpu_die_avg`, `cpu_die_max`, `sensors`, `smc` and `parts`.
-`herd read temps` and the health check read the SMC temperatures, which takes 0.7 seconds; the app and the temperature job do not.
+`herd get temps` and the health check read the SMC temperatures, which takes 0.7 seconds; the app and the temperature job do not.
 
 Every scheduled temperature check performs these transitions:
 
@@ -573,7 +573,7 @@ A topgrade `--dry-run` does not restart jobs or self-update; it still executes
 configured version checks and records a run/log. `--no-notify` is separate.
 Results include duration, step outcome, updates, restart results, and self-update
 information. Non-OK completed runs attach the full log. The newest 20 update logs
-are retained after successful reporting. `/read_update_log` only reads paths resolved
+are retained after successful reporting. `/update_log` only reads paths resolved
 under this installation's update-log directory; it does not read arbitrary
 paths supplied in a database row.
 

@@ -97,7 +97,7 @@ license.
   inside an installed app, as Homebrew does. If access is missing it opens the
   right page in System Settings. `herd install` runs the check in a terminal;
   `--dry-run` and `--from-update` skip it.
-- Each update records the result. `/read_status` shows it as a row, without making the
+- Each update records the result. `/status` shows it as a row, without making the
   Mac's health degraded.
 - The bot and the CLI start tmux with `responsibility_spawnattrs_setdisclaim`, so
   macOS treats the `claude` or `codex` program as responsible for itself. If macOS

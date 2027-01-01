@@ -46,7 +46,7 @@ struct Completions {
             return "\(pattern(command)))\n" + indented(body, 4)
         }
         return """
-        # bash completion for herd, made by `herd print completions bash`.
+        # bash completion for herd, made by `herd completions bash`.
         _herd() {
             local word=${COMP_WORDS[COMP_CWORD]} previous=${COMP_WORDS[COMP_CWORD-1]} verb=${COMP_WORDS[1]} words= directories=
             local IFS=$' \\t\\n'
@@ -100,7 +100,7 @@ struct Completions {
         }
         return """
         #compdef herd herdofmacs
-        # zsh completion for herd, made by `herd print completions zsh`.
+        # zsh completion for herd, made by `herd completions zsh`.
         _herd() {
             local -a offers
             if (( CURRENT == 2 )); then
@@ -141,7 +141,7 @@ struct Completions {
             if takesDirectory(command) { offer(condition, "-a '(__fish_complete_directories)'") }
         }
         return """
-        # fish completion for herd, made by `herd print completions fish`.
+        # fish completion for herd, made by `herd completions fish`.
         # The complete words after the program, without the one being typed.
         function __herd_words
             set -l words (commandline -opc)

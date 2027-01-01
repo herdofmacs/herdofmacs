@@ -44,7 +44,7 @@ struct Installer {
                     throw VitalsError("\(error)"
                         + (renaming ? "\nThe default secret names changed to herdofmacs::TELEGRAM_TOKEN and herdofmacs::TELEGRAM_CHAT_ID." : "")
                         + "\nTo run without Telegram, set telegram.enabled to false in \(config)"
-                        + (fm.fileExists(atPath: config) ? "" : " (herd repair config creates it)")
+                        + (fm.fileExists(atPath: config) ? "" : " (herd check config --repair creates it)")
                         + ".\nNothing was changed. Run herd install again after either fix.")
                 }
             }
@@ -209,7 +209,9 @@ struct Installer {
            try fm.contentsOfDirectory(atPath: files.path) == ["config.example.yaml"] {
             for name in ["bash-completion/completions/herd", "fish/vendor_completions.d/herd.fish", "zsh/site-functions/_herd"] {
                 let file = local.appendingPathComponent("share/" + name)
-                guard readText(file).contains("made by `herd print completions") else { continue }
+                let text = readText(file)
+                // `print` until 0.13.0.
+                guard ["herd completions", "herd print completions"].contains(where: { text.contains("made by `" + $0) }) else { continue }
                 try action("Remove \(file.path)") { try fm.removeItem(at: file) }
             }
             try action("Remove \(files.path)") { try fm.removeItem(at: files) }

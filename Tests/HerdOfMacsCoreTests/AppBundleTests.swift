@@ -39,7 +39,7 @@ final class AppBundleTests: TemporaryTest {
         try fm.removeItem(at: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
         try atomicWrite("machine_name: From the app\n", to: app.appendingPathComponent("Contents/Resources/config.example.yaml"))
         let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
-            Invocation(executable: brewBin.appendingPathComponent("herdofmacs").path, arguments: ["repair", "config"], directory: directory, timeout: 5))
+            Invocation(executable: brewBin.appendingPathComponent("herdofmacs").path, arguments: ["check", "config", "--repair"], directory: directory, timeout: 5))
         XCTAssertTrue(result.succeeded, result.output)
         XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the app\n")
     }
@@ -49,7 +49,7 @@ final class AppBundleTests: TemporaryTest {
         try fm.copyItem(at: repository.appendingPathComponent(".build/debug/herd"), to: root.appendingPathComponent("bin/herd"))
         try atomicWrite("machine_name: From the archive\n", to: root.appendingPathComponent("lib/herdofmacs/config.example.yaml"))
         let result = try ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path]).run(
-            Invocation(executable: root.appendingPathComponent("bin/herd").path, arguments: ["repair", "config"], directory: directory, timeout: 5))
+            Invocation(executable: root.appendingPathComponent("bin/herd").path, arguments: ["check", "config", "--repair"], directory: directory, timeout: 5))
         XCTAssertTrue(result.succeeded, result.output)
         XCTAssertEqual(readText(directory.appendingPathComponent(".config/herdofmacs/config.yaml")), "machine_name: From the archive\n")
     }

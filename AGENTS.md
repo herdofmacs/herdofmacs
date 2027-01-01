@@ -31,9 +31,9 @@ shell files only bootstrap builds or forward old entry points.
 - `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
   `BotCommand.all` and `CommandDispatcher` own all bot and local commands.
   Keep the menu, dispatcher, README and tests consistent.
-- Every command is a verb and a noun, and only `version` and `help` are no verbs. `Command.all` in
+- Every command is a verb and a noun, and only `completions`, `version` and `help` are no verbs. `Command.all` in
   `Commands.swift` is the CLI's table: help, argument checks and shell completions come from it.
-  Telegram uses the same names and options with `_` for the space. A command that only one side
+  Telegram uses the same names and options with `_` for the space, and leaves `get` out: `/status` is `herd get status`. A command that only one side
   has goes on the exceptions list, with its reason, in
   `testTelegramAndTheCLIHaveTheSameCommands` and in the README. Offer inline buttons for every value a
   Telegram user must choose. Incomplete commands print help and never run.
@@ -226,6 +226,6 @@ shell files only bootstrap builds or forward old entry points.
   HERDOFMACS_RC_STARTUP_WAIT. If testing real tmux mechanics, use a private
   TMUX_TMPDIR and stub agents; never touch existing sessions.
 - Use exact tmux targets: =name for sessions, =name: for pane/option commands.
-- `/read_status` reports agent sign-ins (`SignIns`): `claude auth status --json/--text`,
+- `/status` reports agent sign-ins (`SignIns`): `claude auth status --json/--text`,
   `codex login status` and dates from Codex's auth.json. Output only dates and
   the login method; never tokens, emails, account IDs or masked API keys.

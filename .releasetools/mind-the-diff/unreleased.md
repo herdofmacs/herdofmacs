@@ -68,3 +68,40 @@ Replace each command with the one from the table.
 ### Verify
 
 The command under `Detect` finds nothing.
+
+## herdofmacs-command-names-1
+
+The reports moved to `herd get`, and have short names in Telegram. Two more commands have a new place.
+
+| Before | From this release on |
+|---|---|
+| `herd read status`, and every other `herd read` command | `herd get status`, with the same second word |
+| `/read_status`, `/read_vitals`, `/read_history`, `/read_cpu`, `/read_load`, `/read_memory`, `/read_swap`, `/read_thermals`, `/read_update_log` | `/status`, `/vitals`, `/history`, `/cpu`, `/load`, `/memory`, `/swap`, `/thermals`, `/update_log` |
+| `herd print completions zsh` | `herd completions zsh` |
+| `herd repair config` | `herd check config --repair` |
+
+An old name runs nothing and says what the new one is. `apple-temps` still works.
+
+### Where
+
+- Commands that you type in Telegram. Update all your Macs together: an older client does not know `/status`.
+- The line in your shell's startup file that loads the completions, if you built `herd` from source. Homebrew's
+  completions need no change.
+- Your own scripts and aliases that run these commands.
+
+### Detect
+
+Add the folders that hold your own scripts:
+
+```shell
+grep -rnE 'herd(ofmacs)? (read|print|repair)|read_(status|vitals|history|cpu|load|memory|swap|thermals|update_log)' ~/.zshrc ~/.bashrc ~/.config ~/.local/bin 2>/dev/null
+```
+
+### Change
+
+Replace each name with the one from the table.
+
+### Verify
+
+- The command under `Detect` finds nothing.
+- `herd get status` prints the report, and `/status` in Telegram sends it.
