@@ -13,13 +13,31 @@ package enum LogLevel: String, CaseIterable {
 
 /// The log that all background jobs share: one JSON object a line, with the time in UTC first, then the level.
 package final class JobLog: @unchecked Sendable {
-    package static let file = "/tmp/herdofmacs.jsonl"
+    package static let file = path(home: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()))
+    /// Until 0.14.0. Every account can read it, and a job that an update did not rewrite still starts with it.
+    static let old = "/tmp/herdofmacs.jsonl"
+    /// Finder and launchd do not know the shell's XDG_STATE_HOME, so without it the installed jobs say where the log is.
+    static func path(home: URL, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let name = "/herdofmacs/herdofmacs.jsonl"
+        if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") { return URL(fileURLWithPath: state).path + name }
+        let job = NSDictionary(contentsOf: home.appendingPathComponent("Library/LaunchAgents/\(Paths.label).healthcheck.plist"))
+        if let installed = job?["StandardOutPath"] as? String, installed.hasSuffix(name) { return installed }
+        return home.appendingPathComponent(".local/state").path + name
+    }
+    /// Creates the folder if needed, and closes it to other accounts. launchd creates a missing one open to all.
+    static func protect(_ folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    }
     /// Holds the job's name. The launchd jobs and the menu bar app's update set it; in a terminal, messages stay text.
     package static let variable = "HERDOFMACS_LOG_JOB"
     /// Only `openForMenuBar` changes it, before the app starts anything else.
     private(set) static var current = ProcessInfo.processInfo.environment[variable].map { JobLog(job: $0) }
     /// launchd sends a job's stderr to the log. Nothing does that for the app, whose stderr also has AppKit's own text.
-    package static func openForMenuBar() { current = JobLog(job: "menu-bar", path: file) }
+    package static func openForMenuBar() {
+        try? protect(URL(fileURLWithPath: file).deletingLastPathComponent())
+        current = JobLog(job: "menu-bar", path: file)
+    }
     /// Appends, because several processes write to the file.
     package static func handle(_ path: String = file) -> FileHandle? {
         let descriptor = open(path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)

@@ -5,13 +5,15 @@ import Glibc
 import Darwin
 #endif
 
-/// The shared log and its older files. Those are in the data folder, because macOS deletes what nobody touched for three days from /tmp.
+/// The shared log and its older files, which are in the data folder.
 struct LogRotation {
     /// Nil when there is no data folder. Then nothing rotates either.
-    static let standard = (try? Paths()).map { LogRotation(archive: $0.data) }
+    static let standard = (try? Paths()).map { LogRotation(archive: $0.data, old: JobLog.old) }
     var path = JobLog.file
     let archive: URL
-    init(path: String = JobLog.file, archive data: URL) { self.path = path; archive = data.appendingPathComponent("logs") }
+    /// Where the log was before. Its lines go to the archive, and who still writes there moves to `path`.
+    let old: String?
+    init(path: String = JobLog.file, archive data: URL, old: String? = nil) { self.path = path; self.old = old; archive = data.appendingPathComponent("logs") }
 
     /// Newest first: a name holds the time of the file's first line.
     var older: [URL] {
@@ -23,19 +25,26 @@ struct LogRotation {
     /// An older file goes `keep` after its last line. A move loses no line: who has the file open goes on writing to it until `follow`. `busy` puts the move off.
     func rotate(every interval: TimeInterval, keep: TimeInterval, now: Date = Date(), busy: () -> Bool = { false }) throws {
         let fm = FileManager.default
+        try JobLog.protect(URL(fileURLWithPath: path).deletingLastPathComponent())
         for file in older {
             guard let written = try fm.attributesOfItem(atPath: file.path)[.modificationDate] as? Date,
                   now.timeIntervalSince(written) >= keep else { continue }
             try fm.removeItem(at: file)
         }
-        guard let first = firstTime, let start = Self.date(first) else { return }
+        // Anyone can write to /tmp, so only this user's own regular file moves.
+        if let old, let file = try? fm.attributesOfItem(atPath: old), file[.type] as? FileAttributeType == .typeRegular,
+           (file[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(), let first = firstTime(old), !busy() { try store(old, first) }
+        guard let first = firstTime(path), let start = Self.date(first) else { return }
         func period(_ date: Date) -> Double { (date.timeIntervalSince1970 / interval).rounded(.down) }
         guard period(now) > period(start), !busy() else { return }
-        try fm.createDirectory(at: archive, withIntermediateDirectories: true)
-        try fm.moveItem(atPath: path, toPath: archive.appendingPathComponent("herdofmacs-\(first.replacingOccurrences(of: ":", with: "")).log").path)
+        try store(path, first)
+    }
+    private func store(_ path: String, _ first: String) throws {
+        try JobLog.protect(archive)
+        try FileManager.default.moveItem(atPath: path, toPath: archive.appendingPathComponent("herdofmacs-\(first.replacingOccurrences(of: ":", with: "")).log").path)
     }
     /// Skips the plain text of a crash.
-    private var firstTime: String? {
+    private func firstTime(_ path: String) -> String? {
         guard let file = FileHandle(forReadingAtPath: path), let data = try? file.read(upToCount: 65536) else { return nil }
         return capture(#"(?m)^\{"time":"([0-9T:.-]+Z)""#, in: String(decoding: data, as: UTF8.self))
     }
@@ -50,9 +59,9 @@ struct LogRotation {
             guard fstat(descriptor, &output) == 0, output.st_mode & S_IFMT == S_IFREG else { continue }
             if stat(path, &log) == 0, log.st_ino == output.st_ino, log.st_dev == output.st_dev { continue }
             // Output that someone sent to another file stays there.
-            guard output.st_nlink == 0 || older.contains(where: {
+            guard output.st_nlink == 0 || (older.map(\.path) + [old].compactMap { $0 }).contains(where: {
                 var file = stat()
-                return stat($0.path, &file) == 0 && file.st_ino == output.st_ino && file.st_dev == output.st_dev
+                return stat($0, &file) == 0 && file.st_ino == output.st_ino && file.st_dev == output.st_dev
             }), let new = JobLog.handle(path) else { continue }
             dup2(new.fileDescriptor, descriptor)
         }

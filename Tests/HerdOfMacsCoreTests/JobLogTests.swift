@@ -99,6 +99,43 @@ final class JobLogTests: TemporaryTest {
         rotation.follow([bot.fileDescriptor]); bot.write(Data("three\n".utf8))
         XCTAssertEqual(readText(file), "three\n", "A deleted log comes back")
     }
+    func testTheLogIsInTheStateFolderOfItsOwner() throws {
+        let home = directory.appendingPathComponent("owner"), name = "/herdofmacs/herdofmacs.jsonl"
+        func path(_ environment: [String: String] = [:]) -> String { JobLog.path(home: home, environment: environment) }
+        XCTAssertEqual(path(), home.path + "/.local/state" + name)
+        XCTAssertEqual(path(["XDG_STATE_HOME": "/custom/state"]), "/custom/state" + name)
+        XCTAssertEqual(path(["XDG_STATE_HOME": "relative"]), path(), "XDG says to ignore a relative path")
+        // The menu bar app has no shell variables, so it follows the installed jobs, but not to /tmp.
+        let job = home.appendingPathComponent("Library/LaunchAgents/com.herdofmacs.healthcheck.plist")
+        for (installed, expected) in [(JobLog.old, path()), ("/custom/state" + name, "/custom/state" + name)] {
+            try atomicWrite(String(decoding: PropertyListSerialization.data(fromPropertyList: ["StandardOutPath": installed], format: .xml, options: 0), as: UTF8.self), to: job)
+            XCTAssertEqual(path(), expected)
+        }
+    }
+    func testAJobThatStartsWithTheOldLogMovesToTheNewOne() throws {
+        let old = directory.appendingPathComponent("old.jsonl"), file = directory.appendingPathComponent("state/log.jsonl")
+        let rotation = LogRotation(path: file.path, archive: paths.data, old: old.path), before = JobLog(job: "update", path: old.path)
+        before.write(try XCTUnwrap(before.line("before", level: .INFO, fields: [:], now: start)))
+        try rotation.rotate(every: 86400, keep: 8 * 86400, now: start) { true }
+        XCTAssertTrue(rotation.older.isEmpty, "An update puts the move off")
+        let job = try XCTUnwrap(JobLog.handle(old.path))
+        rotation.follow([job.fileDescriptor]); job.write(Data("new\n".utf8))
+        XCTAssertEqual(readText(file), "new\n")
+        try rotation.rotate(every: 86400, keep: 8 * 86400, now: start)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(readText(try XCTUnwrap(rotation.older.first)).contains("before"), "get logs still finds it")
+        for folder in [file.deletingLastPathComponent(), rotation.archive] {
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int, 0o700, folder.path)
+        }
+        // Another program's link or file in /tmp stays where it is.
+        let other = directory.appendingPathComponent("other.jsonl")
+        before.write(try XCTUnwrap(before.line("again", level: .INFO, fields: [:], now: start.addingTimeInterval(7200))))
+        try FileManager.default.moveItem(at: old, to: other)
+        try FileManager.default.createSymbolicLink(at: old, withDestinationURL: other)
+        try rotation.rotate(every: 86400, keep: 8 * 86400, now: start)
+        XCTAssertEqual(rotation.older.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
     func testTheLogSettingsAreHoursOrDays() throws {
         for (text, hours) in ["{}": 24, "log: {rotate_every: 12h}": 12, "log: {rotate_every: 8d}": 192] as [String: Double] {
             XCTAssertEqual(try Settings.parse(text).logInterval, hours * 3600)
