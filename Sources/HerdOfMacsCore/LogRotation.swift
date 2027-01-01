@@ -12,8 +12,8 @@ struct LogRotation {
     var path = JobLog.file
     let archive: URL
     /// Where the log was before. Its lines go to the archive, and who still writes there moves to `path`.
-    let old: String?
-    init(path: String = JobLog.file, archive data: URL, old: String? = nil) { self.path = path; self.old = old; archive = data.appendingPathComponent("logs") }
+    let old: [String]
+    init(path: String = JobLog.file, archive data: URL, old: [String] = []) { self.path = path; self.old = old; archive = data.appendingPathComponent("logs") }
 
     /// Newest first: a name holds the time of the file's first line.
     var older: [URL] {
@@ -32,8 +32,10 @@ struct LogRotation {
             try fm.removeItem(at: file)
         }
         // Anyone can write to /tmp, so only this user's own regular file moves.
-        if let old, let file = try? fm.attributesOfItem(atPath: old), file[.type] as? FileAttributeType == .typeRegular,
-           (file[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(), let first = firstTime(old), !busy() { try store(old, first) }
+        for old in old {
+            if let file = try? fm.attributesOfItem(atPath: old), file[.type] as? FileAttributeType == .typeRegular,
+               (file[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(), let first = firstTime(old), !busy() { try store(old, first) }
+        }
         guard let first = firstTime(path), let start = Self.date(first) else { return }
         func period(_ date: Date) -> Double { (date.timeIntervalSince1970 / interval).rounded(.down) }
         guard period(now) > period(start), !busy() else { return }
@@ -59,7 +61,7 @@ struct LogRotation {
             guard fstat(descriptor, &output) == 0, output.st_mode & S_IFMT == S_IFREG else { continue }
             if stat(path, &log) == 0, log.st_ino == output.st_ino, log.st_dev == output.st_dev { continue }
             // Output that someone sent to another file stays there.
-            guard output.st_nlink == 0 || (older.map(\.path) + [old].compactMap { $0 }).contains(where: {
+            guard output.st_nlink == 0 || (older.map(\.path) + old).contains(where: {
                 var file = stat()
                 return stat($0, &file) == 0 && file.st_ino == output.st_ino && file.st_dev == output.st_dev
             }), let new = JobLog.handle(path) else { continue }

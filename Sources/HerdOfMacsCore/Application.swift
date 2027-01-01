@@ -167,11 +167,11 @@ public enum Application {
         if command == "check credentials" || command == "unlock credentials" {
             if command == "unlock credentials" {
                 if let refusal = promptRefusal() { throw VitalsError("\(refusal), and GPG must ask for the passphrase. Run herd unlock credentials in a terminal on this machine.") }
-                print("Unlocking the GPG key for the Telegram secrets\n" + Credentials.sources(paths, settings: settings))
+                print(terminalColor("Unlocking the GPG key for the Telegram secrets", 36) + "\n" + Credentials.sources(paths, settings: settings))
                 try Credentials.unlock(paths, settings: settings)
             }
             _ = try Credentials.load(paths, settings: settings)
-            print("Telegram credentials are available through dotsecenv (no pinentry).")
+            print(terminalColor("Telegram credentials are available through dotsecenv (no pinentry).", 32))
             return 0
         }
         if command == "install" {

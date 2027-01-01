@@ -138,7 +138,7 @@ The installer checks dotsecenv access before making changes.
 To install without Telegram, run `bin/herd check config --repair` to create
 `~/.config/herdofmacs/config.yaml`, set `telegram.enabled: false` there, then run
 `make install`. The bot is not installed, no secrets are needed, and alerts and
-update results go to `~/.local/state/herdofmacs/herdofmacs.jsonl`. The ntfy push still works.
+update results go to `~/.local/state/herdofmacs/herdofmacs.log`. The ntfy push still works.
 
 For the CLI alone, run `make install-bin`. It builds and copies the executable to
 `~/.local/bin/herd` without installing jobs or checking Telegram credentials.
@@ -299,7 +299,7 @@ The project was called macvitals. To move an installation to the new names:
    | `com.mihaibojin.macvitals.<job>` | `com.herdofmacs.<job>` |
    | `macvitals-<job>` commands | `herd-<job>` |
    | `/etc/sudoers.d/macvitals` | `/etc/sudoers.d/herdofmacs` |
-   | `/tmp/macvitals-<job>.log` and `.err` | `~/.local/state/herdofmacs/herdofmacs.jsonl` |
+   | `/tmp/macvitals-<job>.log` and `.err` | `~/.local/state/herdofmacs/herdofmacs.log` |
 
 3. Rename any `MACVITALS_*` variables you set to `HERDOFMACS_*`. The old names
    are ignored. Replace `macvitals` with `herd` in your own scripts.
@@ -706,7 +706,7 @@ available is `null`.
 {"t":1766345929,"temp":28.2,"cpu":8.4}
 ```
 
-A failed push goes to `~/.local/state/herdofmacs/herdofmacs.jsonl`, and the next check
+A failed push goes to `~/.local/state/herdofmacs/herdofmacs.log`, and the next check
 tries again. `--no-notify` and `SKIP_TELEGRAM=1` also stop the push.
 
 ### Updates
@@ -966,7 +966,7 @@ the current poll or command, reads both secrets again and checks the token with
 [Telegram](https://core.telegram.org/bots/api#getme). It switches both values
 together before handling the next update and keeps its place in the queue.
 
-Check `~/.local/state/herdofmacs/herdofmacs.jsonl` for `Reloaded Telegram credentials.` and send
+Check `~/.local/state/herdofmacs/herdofmacs.log` for `Reloaded Telegram credentials.` and send
 `/help` in the intended chat. If the reload fails, the previous chat stays
 authorized. A revoked token stays unusable. Fix the issue and repeat the commands.
 
@@ -1366,9 +1366,10 @@ bot offset, last announced boot, last ntfy push, a copy of the previous app).
 
 ### Logs
 
-All background jobs and the menu bar app write to `~/.local/state/herdofmacs/herdofmacs.jsonl`, one JSON object a line.
+All background jobs and the menu bar app write to `~/.local/state/herdofmacs/herdofmacs.log`, one JSON object a line.
 Only your account can read it. If your shell sets `XDG_STATE_HOME`, `herd install` uses `$XDG_STATE_HOME/herdofmacs/` instead.
-Until 0.14.0, the log was `/tmp/herdofmacs.jsonl`; the first health check moves its lines to the older files.
+Until 0.14.0, the log was `/tmp/herdofmacs.jsonl`, and in 0.15.1 its name ended in `.jsonl`; the first health check moves
+those lines to the older files.
 Each line starts with `time` (ISO 8601, UTC) and `level` (`ERR`, `WARN`, `INFO` or `DEBUG`), then has `job`, `message`
 and, for a failure, `error`. The app is the job `menu-bar`, and its update `update-app`. A job run writes one line with its result, and more only when something fails:
 
@@ -1381,7 +1382,7 @@ readings are in the database, not in the log. topgrade's own output stays in `up
 line names the file in `output`.
 
 `herd get logs` prints the newest lines first. `--level` leaves out the less serious ones, and `--pretty` prints
-text for people, in color if the terminal has it. `--since 6h` or `--since 2d` prints all lines
+text for people, in color if the terminal has it, with each health problem and error on a line of its own. `--since 6h` or `--since 2d` prints all lines
 of that time, and `N` still limits them. To see the problems of the last six hours:
 
 ```shell

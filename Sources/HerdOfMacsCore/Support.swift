@@ -14,7 +14,8 @@ struct VitalsError: Error, CustomStringConvertible {
 func terminalColor(_ text: String, _ code: Int, fd: Int32 = STDOUT_FILENO) -> String {
     let environment = ProcessInfo.processInfo.environment
     guard isatty(fd) == 1, environment["NO_COLOR"] == nil, environment["TERM"] != "dumb" else { return text }
-    return "\u{001B}[\(code)m\(text)\u{001B}[0m"
+    // Some terminal themes show color 31 as another color than red, so red is a fixed one of the 256.
+    return "\u{001B}[\(code == 31 ? "38;5;196" : "\(code)")m\(text)\u{001B}[0m"
 }
 func stamp(_ date: Date = Date()) -> String {
     let formatter = DateFormatter()

@@ -51,7 +51,8 @@ struct LogReader {
         }
         return found
     }
-    /// The time, level, job and message, then `name=value` for each other field, and the error below them.
+    /// The time, level, job and message, then `name=value` for each other field. The health check's issues and the error are below them.
+    /// The level's color shows how serious a line is, so messages, values and errors have none.
     static func pretty(_ fields: [String: Value], _ level: LogLevel, _ paint: Application.Paint) -> String {
         // Text from another device must not control the terminal.
         func safe(_ text: String) -> String { String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 == "\n" || $0.properties.generalCategory != .control })) }
@@ -63,9 +64,11 @@ struct LogReader {
         if let time = fields["time"] { parts.insert(paint(safe("\(time)"), 90), at: 0) }
         if let job = fields["job"] { parts.append(paint(padded(safe("\(job)"), 11), 1)) }
         if let message = fields["message"] { parts.append(indented("\(message)")) }
-        for (name, value) in fields.sorted(by: { $0.key < $1.key }) where !["time", "level", "job", "message", "error"].contains(name) {
+        for (name, value) in fields.sorted(by: { $0.key < $1.key }) where !["time", "level", "job", "message", "issues", "error"].contains(name) {
             parts.append(paint(safe(name), 36) + "=" + indented("\(value)"))
         }
-        return parts.joined(separator: " ") + (fields["error"].map { "\n    " + paint(indented("\($0)"), 31) } ?? "")
+        var below = [fields["issues"], fields["error"]].compactMap { $0 }
+        if case .list(let issues)? = below.first { below.replaceSubrange(...0, with: issues) }
+        return parts.joined(separator: " ") + below.map { "\n    " + indented("\($0)") }.joined()
     }
 }

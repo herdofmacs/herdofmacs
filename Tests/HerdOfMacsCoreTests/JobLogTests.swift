@@ -49,10 +49,10 @@ final class JobLogTests: TemporaryTest {
         let line = try XCTUnwrap(JobLog(job: "bot").line("Failed", level: .ERR, fields: ["error": "one\n\u{1B}[2Jtwo", "avg_c": decimal(57.24), "alerted": false, "streak": 1, "issues": ["a", "b"]], now: start))
         let reader = try reader([line])
         XCTAssertEqual(try reader.lines(level: nil, limit: 1, pretty: true) { text, _ in text }, [
-            "2026-01-01T00:00:00.250Z ERR   bot         Failed alerted=false avg_c=57.24 issues=[a, b] streak=1\n    one\n    [2Jtwo"
+            "2026-01-01T00:00:00.250Z ERR   bot         Failed alerted=false avg_c=57.24 streak=1\n    a\n    b\n    one\n    [2Jtwo"
         ])
         let colored = try reader.lines(level: nil, limit: 1, pretty: true) { "<\($1)>\($0)</>" }[0]
-        for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<1>bot        </>", "<36>streak</>=1", "<31>one"] { XCTAssertTrue(colored.contains(part), colored) }
+        for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<1>bot        </>", "<36>streak</>=1", "\n    one"] { XCTAssertTrue(colored.contains(part), colored) }
     }
     func testTheLogRotatesOnceADayAndKeepsEightDays() throws {
         let file = directory.appendingPathComponent("log.jsonl"), rotation = LogRotation(path: file.path, archive: paths.data)
@@ -100,23 +100,27 @@ final class JobLogTests: TemporaryTest {
         XCTAssertEqual(readText(file), "three\n", "A deleted log comes back")
     }
     func testTheLogIsInTheStateFolderOfItsOwner() throws {
-        let home = directory.appendingPathComponent("owner"), name = "/herdofmacs/herdofmacs.jsonl"
+        let home = directory.appendingPathComponent("owner"), name = "/herdofmacs/herdofmacs.log"
         func path(_ environment: [String: String] = [:]) -> String { JobLog.path(home: home, environment: environment) }
         XCTAssertEqual(path(), home.path + "/.local/state" + name)
         XCTAssertEqual(path(["XDG_STATE_HOME": "/custom/state"]), "/custom/state" + name)
         XCTAssertEqual(path(["XDG_STATE_HOME": "relative"]), path(), "XDG says to ignore a relative path")
         // The menu bar app has no shell variables, so it follows the installed jobs, but not to /tmp.
         let job = home.appendingPathComponent("Library/LaunchAgents/com.herdofmacs.healthcheck.plist")
-        for (installed, expected) in [(JobLog.old, path()), ("/custom/state" + name, "/custom/state" + name)] {
+        for (installed, expected) in [("/tmp/herdofmacs.jsonl", path()), ("/custom/state/herdofmacs/herdofmacs.jsonl", "/custom/state" + name), ("/custom/state" + name, "/custom/state" + name)] {
             try atomicWrite(String(decoding: PropertyListSerialization.data(fromPropertyList: ["StandardOutPath": installed], format: .xml, options: 0), as: UTF8.self), to: job)
             XCTAssertEqual(path(), expected)
         }
         XCTAssertEqual(path(["XDG_STATE_HOME": "/other"]), "/custom/state" + name, "herd get logs reads what the jobs write")
         XCTAssertEqual(JobLog.path(home: home, environment: ["XDG_STATE_HOME": "/other"], installing: true), "/other" + name)
     }
+    func testTheOldLogsAreTheOnesFromTmpAndFrom0151() {
+        XCTAssertTrue(JobLog.file.hasSuffix("/herdofmacs/herdofmacs.log"), JobLog.file)
+        XCTAssertEqual(JobLog.old, ["/tmp/herdofmacs.jsonl", String(JobLog.file.dropLast(4)) + ".jsonl"])
+    }
     func testAJobThatStartsWithTheOldLogMovesToTheNewOne() throws {
         let old = directory.appendingPathComponent("old.jsonl"), file = directory.appendingPathComponent("state/log.jsonl")
-        let rotation = LogRotation(path: file.path, archive: paths.data, old: old.path), before = JobLog(job: "update", path: old.path)
+        let rotation = LogRotation(path: file.path, archive: paths.data, old: ["/nonexistent/log.jsonl", old.path]), before = JobLog(job: "update", path: old.path)
         before.write(try XCTUnwrap(before.line("before", level: .INFO, fields: [:], now: start)))
         try rotation.rotate(every: 86400, keep: 8 * 86400, now: start) { true }
         XCTAssertTrue(rotation.older.isEmpty, "An update puts the move off")
