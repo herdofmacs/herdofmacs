@@ -47,6 +47,15 @@ final class RemoteSessionTests: XCTestCase {
         XCTAssertTrue(call.arguments.contains("BatchMode=yes"))
         XCTAssertFalse(call.arguments.contains("-D"))
     }
+    func testAnAddedMachineIsOfferedAndGivesItsAccount() throws {
+        var sessions = try known("studio\nbuild-box\n"); sessions.added = ["me@studio", "admin@mini.local"]
+        XCTAssertEqual(sessions.hosts, ["studio", "build-box", "admin@mini.local"])
+        XCTAssertEqual(try ["Mini.local", "root@mini.local", "other"].map(sessions.login), ["admin@mini.local", "root@mini.local", "other"])
+        attaches = [0]
+        XCTAssertEqual(try sessions.attach(host: "mini.local", name: "work-claude"), 0)
+        XCTAssertTrue(attachCalls[0].arguments.contains("admin@mini.local"))
+        XCTAssertEqual(sessions.answered, ["studio", "build-box", "admin@mini.local"])
+    }
     func testAHostThatNeverAnsweredIsNotRetried() {
         answers = ["has-session": ProcessResult(status: 255, output: "ssh: Could not resolve hostname studoi")]
         XCTAssertThrowsError(try remote().attach(host: "studoi", name: "work")) {

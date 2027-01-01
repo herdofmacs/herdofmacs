@@ -171,6 +171,8 @@ struct CommandDispatcher {
     /// Offers what fits a verb alone, such as `/list`. A button cannot repeat the words after the command, so
     /// with any it would do something else.
     private func incomplete(_ command: ParsedCommand) -> BotReply {
+        // Their names until 0.13.0.
+        if let client = ["list_machines": "list_clients", "remove_machine": "remove_client"][command.name] { return BotReply(text: "For the Macs in this chat, send /\(client).") }
         if let terminal = command.inTerminal { return BotReply(text: "This works only in a terminal on the Mac: herd \(terminal.name)") }
         let matches = BotCommand.all.filter { $0.name.hasPrefix(command.name + "_") }
         guard !matches.isEmpty else { return BotReply(text: "Unknown command. Send /help for available commands.") }

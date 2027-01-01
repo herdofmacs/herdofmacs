@@ -92,6 +92,13 @@ public enum Application {
         // Another machine's sessions follow its settings, not this Mac's.
         var remote = RemoteSessions(runner: ProcessRunner())
         remote.hostsFile = paths.data.appendingPathComponent("session_hosts")
+        if command == "list machines" {
+            print(try SavedMachines(restart: AuthRestart(paths: paths, settings: Settings.load(paths)), answered: remote.answered).list()); return 0
+        }
+        if command.hasSuffix(" session") || command.hasSuffix(" sessions") {
+            // A broken settings file here must not stop another machine's sessions.
+            remote.added = ((try? AuthRestart(paths: paths, settings: Settings.load(paths)).targets()) ?? []).map { "\($0.user)@\($0.host)" }
+        }
         if given.has("--all") && given.has("--machine") { throw VitalsError("Use --all or --machine, not both") }
         if command == "connect session" { return try remote.attach(host: given["--machine"], name: given.operands.first) }
         if let host = given["--machine"] {

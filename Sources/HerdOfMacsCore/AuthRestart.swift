@@ -67,6 +67,18 @@ struct AuthRestart {
         paths.config.appendingPathComponent("authrestart-keys").appendingPathComponent(host).appendingPathComponent("id_ed25519")
     }
 
+    /// Without the key, `herd` can log in to the machine but not reboot it.
+    func hasKey(_ host: String) -> Bool { FileManager.default.fileExists(atPath: keyFile(host).path) }
+    var vaultName: String {
+        let path = credentialPath(vaultPath, home: paths.home), home = paths.home.path + "/"
+        return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
+    }
+    /// The names in the restart vault, without reading a value.
+    func secretNames() throws -> Set<String> {
+        let config = settings.authrestart
+        return try HerdOfMacsCore.secretNames(home: paths.home, config: config?.dotsecenv_config, vault: vaultPath, gpgHome: config?.gpg_home, process: secrets)
+    }
+
     func targets() throws -> [Target] {
         guard FileManager.default.fileExists(atPath: hostsFile.path) else { return [] }
         do {

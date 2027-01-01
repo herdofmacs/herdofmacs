@@ -390,6 +390,45 @@ final class AuthRestartTests: TemporaryTest {
     }
 }
 
+final class SavedMachinesTests: TemporaryTest {
+    func testListShowsLoginsRebootAccessAndWhereThePasswordIs() throws {
+        let secrets = RestartSecrets(); secrets.password = "authrestart::MINI.LOCAL\nother::NAME"
+        let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"), secrets: secrets)
+        func list(_ answered: [String] = []) throws -> String { try SavedMachines(restart: restart, answered: answered).list() }
+        XCTAssertTrue(try list().contains("herd add machine"))
+        XCTAssertEqual(try list(["build-box"]), "Used with --machine, not added: build-box")
+        for (host, secret) in [("mini.local", "authrestart::MINI.LOCAL"), ("old.local", "authrestart::OLD.LOCAL"), ("asks.local", nil), ("studio.local", nil)] {
+            try restart.remember(.init(host: host, user: "admin", passwordSecret: secret, lastRestart: host == "mini.local" ? Date(timeIntervalSince1970: 0) : nil))
+            if host != "studio.local" { try atomicWrite("synthetic", to: restart.keyFile(host)) }
+        }
+        XCTAssertEqual(try list(["Mini.local", "build-box"]), """
+            admin@asks.local
+              login     not checked; try herd list sessions --machine asks.local
+              reboot    yes, past FileVault
+              password  asked at each reboot
+
+            admin@mini.local
+              login     yes
+              reboot    yes, past FileVault · last accepted \(stamp(Date(timeIntervalSince1970: 0)))
+              password  ~/.config/herdofmacs/vault · authrestart::MINI.LOCAL
+
+            admin@old.local
+              login     not checked; try herd list sessions --machine old.local
+              reboot    yes, past FileVault
+              password  ~/.config/herdofmacs/vault · authrestart::OLD.LOCAL · missing from this vault
+
+            admin@studio.local
+              login     not checked; try herd list sessions --machine studio.local
+              reboot    no
+
+            Used with --machine, not added: build-box
+            """)
+        XCTAssertEqual(secrets.arguments.suffix(2), ["secret", "get"], "no value is read")
+        secrets.fail = true
+        XCTAssertTrue(try list().contains("the vault cannot be read: Synthetic vault failure"))
+    }
+}
+
 private final class RestartSecrets: SecretCapturing {
     var password = " &<>\"' café\t\n "
     var calls = 0

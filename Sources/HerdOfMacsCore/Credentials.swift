@@ -159,6 +159,13 @@ func writeSecret(_ reference: String, password: String, home: URL, config: Strin
     try process.send(arguments: (promptRefusal(by: ProcessInfo.processInfo.environment) == nil ? [] : ["--no-pinentry"]) + arguments + ["secret", "store", "--", reference], input: input, home: home, gpgHome: keyring)
 }
 
+/// dotsecenv lists names when it gets none.
+func secretNames(home: URL, config: String?, vault: String?, gpgHome: String?, process: SecretCapturing) throws -> Set<String> {
+    let text = try process.capture(arguments: ["--no-pinentry"] + secretArguments(home: home, config: config, vault: vault) + ["secret", "get"],
+                                   home: home, gpgHome: credentialPath(gpgHome ?? "~/.gnupg", home: home))
+    return Set(text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
+}
+
 func readSecret(_ reference: String, home: URL, config: String?, vault: String?, gpgHome: String?,
                 process: SecretCapturing, pinentry: Bool = false) throws -> String {
     // Raw output preserves numeric IDs and password whitespace; remove only the output newline.
