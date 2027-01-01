@@ -124,6 +124,8 @@ struct Installer {
             }
             try replaceLink(topgrade, destination: paths.repository.appendingPathComponent("topgrade.toml"))
         }
+        let log = JobLog.path(home: paths.home)
+        try action("Create \(log)") { try JobLog.protect(URL(fileURLWithPath: log).deletingLastPathComponent()) }
         for job in jobs {
             let label = "\(Paths.label).\(job)"
             let destination = agents.appendingPathComponent(label + ".plist")
@@ -155,7 +157,7 @@ struct Installer {
                 do { print(try AppManagement(paths: paths, runner: runner).request().message) } catch { print("Check failed: \(error)") }
             }
         }
-        print("\(dryRun ? "Plan complete" : "Installed"). Log: \(JobLog.file); data: \(paths.data.path)")
+        print("\(dryRun ? "Plan complete" : "Installed"). Log: \(log); data: \(paths.data.path)")
     }
     private func bootstrap(_ label: String, _ data: Data, to destination: URL, loaded: Bool) throws {
         if loaded { _ = try runner.output("launchctl", ["bootout", "\(domain)/\(label)"]) }
@@ -236,7 +238,7 @@ struct Installer {
                 try action("Remove \(file)") { try fm.removeItem(atPath: file) }
             }
         }
-        let kept = [paths.config, paths.data, paths.home.appendingPathComponent(".config/topgrade.toml"), sudoers.appendingPathComponent("herdofmacs")]
+        let kept = [paths.config, paths.data, URL(fileURLWithPath: JobLog.path(home: paths.home)).deletingLastPathComponent(), paths.home.appendingPathComponent(".config/topgrade.toml"), sudoers.appendingPathComponent("herdofmacs")]
             .map(\.path).filter(fm.fileExists)
         print("\(dryRun ? "Plan complete" : "Uninstalled"). Kept: \(kept.isEmpty ? "nothing" : kept.joined(separator: ", "))")
     }
@@ -292,6 +294,7 @@ struct Installer {
         for (key, value) in settings.schedule { text = text.replacingOccurrences(of: "@UPDATE_\(key.uppercased())@", with: "\(value)") }
         guard var plist = try PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { throw VitalsError("Invalid launchd template") }
         plist["ProgramArguments"] = [jobProgram, "run", job]
+        for key in ["StandardOutPath", "StandardErrorPath"] { plist[key] = JobLog.path(home: paths.home) }
         // System Settings then lists the jobs under the app's name.
         if paths.app != nil { plist["AssociatedBundleIdentifiers"] = "\(Paths.label).app" }
         plist["EnvironmentVariables"] = ["HERDOFMACS_DIR": paths.repository.path, "HERDOFMACS_CONFIG_DIR": paths.config.path, "HERDOFMACS_DATA_DIR": paths.data.path,

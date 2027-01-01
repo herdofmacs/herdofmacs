@@ -995,7 +995,7 @@ final class SessionAndInstallTests: TemporaryTest {
             let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: installer.plist(job), format: nil) as? [String: Any])
             XCTAssertEqual(plist["ProgramArguments"] as? [String], [paths.home.path + "/.local/bin/herd", "run", job])
             XCTAssertEqual(plist["Label"] as? String, "com.herdofmacs." + job)
-            for key in ["StandardOutPath", "StandardErrorPath"] { XCTAssertEqual(plist[key] as? String, JobLog.file) }
+            for key in ["StandardOutPath", "StandardErrorPath"] { XCTAssertEqual(plist[key] as? String, JobLog.path(home: paths.home)) }
             XCTAssertEqual((plist["EnvironmentVariables"] as? [String: String])?[JobLog.variable], job)
             if job == "healthcheck" { XCTAssertEqual(plist["StartInterval"] as? Int, 60) }
             if job == "compact" { XCTAssertEqual(plist["StartCalendarInterval"] as? [String: Int], ["Hour": 3, "Minute": 15]) }

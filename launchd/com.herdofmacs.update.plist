@@ -29,9 +29,9 @@
     <false/>
 
     <key>StandardOutPath</key>
-    <string>/tmp/herdofmacs.jsonl</string>
+    <string>@LOG@</string>
 
     <key>StandardErrorPath</key>
-    <string>/tmp/herdofmacs.jsonl</string>
+    <string>@LOG@</string>
 </dict>
 </plist>

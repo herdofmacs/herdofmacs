@@ -100,10 +100,11 @@ shell files only bootstrap builds or forward old entry points.
 - While the GPG key is locked, `Telegram.notifier` returns an `OutboxMessenger`, and the running bot sends what it saved.
   So a job must never read the secrets only to decide whether to do its work. Only `SecretFailure.isLocked` may wait or save; other failures still fail.
 - Keep file writes atomic and jobs mutually exclusive with JobLock.
-- Every job and the menu bar app log to `JobLog.file`, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
+- Every job and the menu bar app log to `JobLog.file` in the XDG state folder, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
   (`logResult`), and more only for failures. Use `log(_:error:)` with fields, never `print` or `NSLog`, in code that they run.
   `HERDOFMACS_LOG_JOB` turns this on; `ProcessRunner` removes it, because callers read a child `herd`'s text.
-  The health check moves the log to `logs` in the data folder (`LogRotation`), never /tmp: macOS deletes files there after three days.
+  The health check moves the log to `logs` in the data folder (`LogRotation`). Never log to /tmp: other accounts can read it, and macOS deletes files there after three days.
+  `LogRotation.old` is the log's place until 0.14.0. Keep it while an update job from then can still run.
   A process that runs for long must call `LogRotation.follow`, or it goes on writing to the moved file.
 
 ## External commands and installation
