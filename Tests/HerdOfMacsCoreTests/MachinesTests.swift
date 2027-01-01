@@ -86,7 +86,7 @@ final class MachinesTests: TemporaryTest {
         for name in ["read_vitals", "read history 3", "read-cpu", "read_load", "read_memory", "read_swap", "read_thermals", "list_outdated", "list o", "read_update_log", "list_directories"] {
             XCTAssertEqual(try route("/" + name).place, .mainChat("mini"), name)
         }
-        for name in ["list_machines", "remove_machine", "help", "allow_machine a", "nonsense", "list", "status"] {
+        for name in ["list_clients", "remove_client", "help", "allow_machine a", "nonsense", "list", "status"] {
             let once = try route("/" + name)
             XCTAssertEqual(once.text, "/" + name); XCTAssertEqual(once.place, .here); XCTAssertNil(once.reply)
         }
@@ -114,7 +114,7 @@ final class MachinesTests: TemporaryTest {
     func testEveryCommandHasAPlaceInTheMainChat() {
         let names = Set(BotCommand.all.map(\.name))
         XCTAssertTrue(Machines.targeted.isSubset(of: names))
-        XCTAssertEqual(Machines.everywhere, names.subtracting(Machines.targeted).subtracting(["list_machines", "remove_machine", "help"]))
+        XCTAssertEqual(Machines.everywhere, names.subtracting(Machines.targeted).subtracting(["list_clients", "remove_client", "help"]))
     }
     func testCommandsForAnOfflineMacWaitOneHourAndRepeatsAreIgnored() throws {
         let store = try machines()
@@ -160,21 +160,21 @@ final class MachinesTests: TemporaryTest {
           "k4":{"ID":"nZ","UserID":8,"DNSName":"other.tail1.ts.net.","TailscaleIPs":["100.64.0.9"]}}}
         """#) }
         let gateway = CommandDispatcher(paths: paths, settings: try Settings.parse("telegram: {role: gateway}"), runner: runner)
-        let picker = try await gateway.reply(ParsedCommand("/remove_machine"), ack: { _ in })
+        let picker = try await gateway.reply(ParsedCommand("/remove_client"), ack: { _ in })
         XCTAssertEqual(picker.plain, """
         Remove which Mac? It then gets no commands.
-          herd remove machine embo-mbp
-          herd remove machine nC  # Old
-          herd remove machine nB  # studio 100.64.0.3
-          herd remove machine nD  # studio 100.64.0.4
+          herd remove client embo-mbp
+          herd remove client nC  # Old
+          herd remove client nB  # studio 100.64.0.3
+          herd remove client nD  # studio 100.64.0.4
         """)
         // Telegram shows the same names as the terminal.
         XCTAssertEqual(picker.buttons.map { $0[0].text }, ["embo-mbp", "Old", "studio 100.64.0.3", "studio 100.64.0.4"])
-        do { _ = try await gateway.reply(ParsedCommand("/remove_machine studio"), ack: { _ in }); XCTFail("Two Macs share the name") } catch {
+        do { _ = try await gateway.reply(ParsedCommand("/remove_client studio"), ack: { _ in }); XCTFail("Two Macs share the name") } catch {
             XCTAssertTrue(String(describing: error).contains("2 Macs are named studio"), "\(error)")
         }
         XCTAssertEqual(try store.all().count, 4)
-        _ = try await gateway.reply(ParsedCommand("/remove_machine Embo-MBP"), ack: { _ in })
+        _ = try await gateway.reply(ParsedCommand("/remove_client Embo-MBP"), ack: { _ in })
         XCTAssertNil(try store.machine("nA"))
         XCTAssertEqual(try store.all().count, 3)
     }
@@ -186,8 +186,8 @@ final class MachinesTests: TemporaryTest {
         XCTAssertEqual(try store.machine("nX")?.state, .allowed)
         _ = try await main.reply(ParsedCommand("/refuse_machine nX"), ack: { _ in })
         XCTAssertEqual(try store.machine("nX")?.state, .refused)
-        let picker = try await main.reply(ParsedCommand("/remove_machine"), ack: { _ in })
-        XCTAssertEqual(picker.buttons, [[.init(text: "studio", data: "/remove_machine nX")]])
+        let picker = try await main.reply(ParsedCommand("/remove_client"), ack: { _ in })
+        XCTAssertEqual(picker.buttons, [[.init(text: "studio", data: "/remove_client nX")]])
         _ = try await dispatcher("telegram: {role: client}").reply(ParsedCommand("/allow_machine nX"), ack: { _ in })
         XCTAssertEqual(try store.machine("nX")?.state, .refused)
     }

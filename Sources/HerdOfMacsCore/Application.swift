@@ -150,7 +150,7 @@ public enum Application {
         let asTelegram = command == "run command" ? ParsedCommand(given.operands.joined(separator: " ")) : ParsedCommand(command: command, args)
         if command == "run command" || asTelegram.isSameInTerminal {
             if !["help", "read_history", "read_cpu", "read_load", "read_memory", "read_swap", "read_thermals", "read_update_log",
-                 "list_directories", "list_sessions", "kill_session", "list_machines", "remove_machine"].contains(asTelegram.name) { try platformCheck() }
+                 "list_directories", "list_sessions", "kill_session", "list_clients", "remove_client"].contains(asTelegram.name) { try platformCheck() }
             let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
             print(try await dispatcher.reply(asTelegram, ack: { log($0) }).plain); return 0
         }

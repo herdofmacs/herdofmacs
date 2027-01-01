@@ -706,14 +706,14 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertNotNil(command.name.range(of: "^[a-z0-9_]{1,32}$", options: .regularExpression), command.name)
             let same = try XCTUnwrap(ParsedCommand(command.name).inTerminal, command.name)
             for option in same.options where !terminalOnlyOptions.contains(option.name) { XCTAssertTrue(command.arguments.contains(option.name), "\(command.name) \(option.name)") }
-            XCTAssertEqual(command.arguments.isEmpty, same.operands.isEmpty || command.name == "help" || command.name == "remove_machine", command.name)
+            XCTAssertEqual(command.arguments.isEmpty, same.operands.isEmpty || command.name == "help" || command.name == "remove_client", command.name)
         }
         let help = Application.help(for: Command.all) { text, _ in text }
         for command in Command.all { XCTAssertTrue(help.contains(command.name) || command.nounIsOptional, command.name) }
     }
     func testAVerbAloneOffersItsCommands() async throws {
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse("{}"), runner: RecordingRunner())
-        for (typed, expected) in ["/new": ["/new_session"], "/list": ["/list_outdated", "/list_sessions", "/list_directories", "/list_machines"]] {
+        for (typed, expected) in ["/new": ["/new_session"], "/list": ["/list_outdated", "/list_sessions", "/list_directories", "/list_clients"]] {
             let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
             XCTAssertEqual(reply.buttons.map { $0[0].data }, expected, typed)
         }
@@ -730,8 +730,8 @@ final class SessionAndInstallTests: TemporaryTest {
     func testButtonsPrintAsCommandsInTheTerminal() {
         let reply = BotReply(text: "Pick", buttons: [[.init(text: "x", data: "/new_s --agent claude Owner/my_repo")], [.init(text: "Next", data: "/kill_session --page 2")]])
         XCTAssertEqual(reply.plain, "Pick\n  herd run command new_session --agent claude Owner/my_repo  # x\n  herd run command kill_session --page 2  # Next")
-        let named = BotReply(text: "Remove which Mac?", buttons: [[.init(text: "laptop", data: "/remove_machine nABC123CNTRL")], [.init(text: "Claude: fix", data: "/kill_session claude/fix")]])
-        XCTAssertEqual(named.plain, "Remove which Mac?\n  herd remove machine nABC123CNTRL  # laptop\n  herd kill session claude/fix")
+        let named = BotReply(text: "Remove which Mac?", buttons: [[.init(text: "laptop", data: "/remove_client nABC123CNTRL")], [.init(text: "Claude: fix", data: "/kill_session claude/fix")]])
+        XCTAssertEqual(named.plain, "Remove which Mac?\n  herd remove client nABC123CNTRL  # laptop\n  herd kill session claude/fix")
     }
     func testFolderPickerPaginates() async throws {
         try trust("claude", try (0..<10).map { try project("Owner/Repo\($0)") })

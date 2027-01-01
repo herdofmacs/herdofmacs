@@ -79,9 +79,9 @@ A command older than 1 hour is not run, and the Mac says so once in its topic. T
 every command: an old `/run_update` is dangerous, and an old `/read_status` is useless. The Mac checks
 the age just before running, so a Mac that sleeps in between is covered too.
 
-### `/list_machines`
+### `/list_clients`
 
-`herd list machines` in a terminal, on the gateway.
+`herd list clients` in a terminal, on the gateway.
 
 ```
 🟢 mini     gateway
@@ -259,7 +259,7 @@ It posts again every hour with the current cause and what it tried, then once wh
 3. Run `herd install`. It finds the gateway and asks to join.
 4. Tap **Allow** in Telegram. The topic appears.
 
-`/remove_machine` shows a button for each Mac, and removes the one you tap.
+`/remove_client` shows a button for each Mac, and removes the one you tap.
 
 A tailnet with its own access rules needs one that allows TCP port 47600 between the owner's Macs.
 
@@ -272,7 +272,7 @@ bot reaches other Macs over SSH. It would use this link instead, and the topic w
 
 1. **Test the unknowns** with throwaway code and a test bot. See below.
 2. **Shared part:** split sending and listening, check the sender, expire commands, add topics.
-3. **Option B:** the link, joining, then `/list_machines` and its messages.
+3. **Option B:** the link, joining, then `/list_clients` and its messages.
 4. **Option A:** only if people without Tailscale ask for it.
 
 Each step is its own pull request, and a single-Mac installation behaves as before throughout.
