@@ -678,7 +678,7 @@ final class SessionAndInstallTests: TemporaryTest {
     func testApplicationRefusesIncompleteCommandsAndShowsTheirHelp() async throws {
         for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--dry-run"], "Missing user@host"), (["list", "everything"], "list sessions"), (["sessions"], "Run herd help"),
                                       (["uninstall", "--force"], "Unknown option: --force"), (["check", "config", "now"], "Unexpected argument: now"),
-                                      (["read", "status"], "now herd get status"), (["read_update_log"], "herd get update-log"), (["read"], "get cpu"), (["print", "completions", "zsh"], "now herd completions"),
+                                      (["read", "status"], "now herd get status"), (["read_update_log"], "herd get update-log"), (["read"], "now herd get"), (["print", "completions", "zsh"], "now herd completions"),
                                       (["repair", "config"], "now herd check config --repair")] {
             do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
             catch { XCTAssertTrue(error is UsageError && String(describing: error).contains(expected), "\(error)") }
