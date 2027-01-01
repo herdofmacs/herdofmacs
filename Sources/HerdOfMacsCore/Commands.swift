@@ -62,13 +62,14 @@ struct Command {
         Command("new", "session", [Option(name: "--agent", value: "claude|codex", required: true), Option(name: "--name", value: "name"), machine], operands: ["[directory]"],
                 text: "Start an agent session to control from its mobile app. Asks which trusted folder if no directory is given. With --machine, starts it on that Mac over SSH and attaches to it"),
         Command("list", "sessions", [Option(name: "--all"), machine],
-                text: "List running Claude and Codex sessions, here or on another Mac over SSH. With --all, lists them here and on every machine that --machine reached before"),
+                text: "List running Claude and Codex sessions, here or on another Mac over SSH. With --all, lists them here and on every machine in herd list machines"),
+        Command("list", "machines", text: "List the machines that this one can log in to or reboot, and where their passwords are stored. Opens no connection"),
         Command("list", "clients", text: "On the gateway: list the Macs in the Telegram chat and when each was last connected"),
         Command("list", "directories", text: "List the trusted folders Telegram can start a session in"),
         Command("list", "outdated", text: "List available updates without installing them"),
         Command("connect", "machine", operands: ["[user@]host"], text: "Open Screen Sharing to another Mac"),
         Command("connect", "session", [machine], operands: ["[name]"],
-                text: "Open a running tmux session in this terminal. Asks which if no name is given, and first on which machine once --machine has reached another. With --machine, opens one on another Mac over SSH and reconnects after sleep or network loss"),
+                text: "Open a running tmux session in this terminal. Asks which if no name is given, and first on which machine once herd knows another. With --machine, opens one on another Mac over SSH and reconnects after sleep or network loss"),
         Command("kill", "session", operands: ["[name]"], text: "End an agent session"),
         Command("add", "machine", [Option(name: "--rebootable", required: true), Option(name: "--password-secret", value: "reference", valueIsOptional: true), dryRun], operands: ["user@host"],
                 text: "Let this machine restart another Mac past FileVault. Deploys a restricted restart key over normal SSH, and asks for an optional password to store, or reads stdin"),
@@ -83,7 +84,7 @@ struct Command {
     ]
     /// Linux has no monitoring, updates or bot, so help and completions leave out their commands there.
     static let linux: [Command] = {
-        let names: Set = ["check config", "repair config", "new session", "list sessions", "connect session", "kill session",
+        let names: Set = ["check config", "repair config", "new session", "list sessions", "list machines", "connect session", "kill session",
                           "add machine", "reboot machine", "uninstall", "print completions", "version", "help"]
         return all.filter { names.contains($0.name) }
     }()

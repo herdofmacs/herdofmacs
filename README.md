@@ -330,7 +330,7 @@ again. `herd uninstall` removes the program and keeps your settings.
 
 | On Linux | Commands |
 |---|---|
-| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `add machine`; `reboot machine`; `check config`; `repair config` |
+| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `list machines`; `add machine`; `reboot machine`; `check config`; `repair config` |
 | Needs a Mac | Codex sessions, health checks and temperatures, alerts, updates, the Telegram bot, `install`, Screen Sharing |
 
 Help and shell completions on Linux leave out the commands that need a Mac.
@@ -378,6 +378,7 @@ something prints its help and runs nothing.
 | `herd run command <name> [arguments]` | Runs a command as Telegram does, such as `herd run command run_update` |
 | `herd new session --agent claude\|codex [--name name] [directory]` | Starts an [agent session](#claude-and-codex-sessions) |
 | `herd list sessions`, `clients`, `directories`, `outdated` | Lists what Telegram lists |
+| `herd list machines` | Lists the [machines](#machines) this one can log in to or reboot |
 | `herd connect session [name]` | Opens a running session in this terminal |
 | `herd connect [machine] [user@]host` | Opens Screen Sharing to another Mac |
 | `herd kill session [name]` | Ends an agent session |
@@ -409,6 +410,7 @@ These commands work only in a terminal:
 | `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
 | `run command` | It is the way to run Telegram's commands in a terminal |
 | `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
+| `list machines` | It is for the two below |
 | `add machine`, `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
 | `print completions` | They are for a shell. Telegram has its own menu |
 | `version` | `/read_vitals` shows it |
@@ -459,6 +461,27 @@ run real package updates. Sensor behavior needs a real Apple Silicon Mac.
 See [design 001](docs/design/001-swift-cli.md) for the complete implemented
 architecture, commands, monitoring rules, persistence and operations. The
 [migration assessment](docs/swift-migration.md) summarizes tradeoffs and rollout.
+
+## Machines
+
+A machine is a computer that this one logs in to over SSH. Macs in the Telegram chat are
+[clients](#several-macs-in-one-chat). `herd list machines` shows each one:
+
+```text
+admin@macmini.local
+  login     yes
+  reboot    yes, past FileVault · last accepted 2026-12-30 21:14:05
+  password  ~/.config/herdofmacs/vault · authrestart::MACMINI.LOCAL
+
+Used with --machine, not added: build-box
+```
+
+- **login** is `yes` once the machine answered a `--machine` command without asking for a password.
+- **reboot** says whether this machine has a [key that restarts it](#remote-authenticated-restart).
+- **password** is the vault on this machine and the name of the secret, or `asked at each reboot`.
+
+The command opens no connection and decrypts nothing. It asks the vault only for its names, to say when a
+password is missing.
 
 ## Remote authenticated restart
 
@@ -1270,15 +1293,15 @@ herd new session --machine studio --agent claude --name fix-login ~/git/my-proje
 ```
 
 `--machine` takes what `ssh` takes: `host`, `user@host` or an alias from
-`~/.ssh/config`. There is no Telegram command for this.
+`~/.ssh/config`. For a host that you [added](#machines), `herd` fills in the account. There is no Telegram command for this.
 
 **List** prints what `herd list sessions` prints on the other Mac. Without `herd` there, it
 lists that machine's tmux sessions. Plain `herd list sessions` shows only this Mac's.
 
 `herd` remembers each machine that answered a `--machine` command, as you typed it, in
 `~/.local/share/herdofmacs/session_hosts`. `herd list sessions --all` lists the sessions on
-this Mac and on all of those, and says which one did not answer. `herd connect session`
-offers the same machines. To forget one, delete its line.
+this Mac, on all of those and on the [machines you added](#machines), and says which one did not answer.
+`herd connect session` offers the same machines. To forget one, delete its line.
 
 **Connect** needs only SSH and tmux on the other machine, so it also works with a Mac
 or a Linux host that does not have `herd`.

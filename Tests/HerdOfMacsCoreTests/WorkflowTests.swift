@@ -659,7 +659,7 @@ final class SessionAndInstallTests: TemporaryTest {
     }
     func testLinuxOffersOnlyWhatWorksThere() throws {
         let plain: Application.Paint = { text, _ in text }, hidden = Command.all.filter { command in !Command.linux.contains { $0.name == command.name } }
-        XCTAssertEqual(Command.linux.count, 12)
+        XCTAssertEqual(Command.linux.count, 13)
         let texts = [Application.help(Command.linux, plain), Application.help(for: Command.linux, plain)] + (try ["bash", "zsh", "fish"].map { try Completions.script($0, for: Command.linux) })
         for text in texts {
             for word in ["Telegram", "tempwatch", "thermals", "credentials", "outdated", "Screen Sharing"] { XCTAssertFalse(text.contains(word), "\(word) in \(text)") }
@@ -667,9 +667,9 @@ final class SessionAndInstallTests: TemporaryTest {
         for command in hidden { XCTAssertFalse(texts[1].contains("herd \(command.name)") || texts[1].contains("  \(command.name) "), command.name) }
         guard case .verb(let list) = Command.match(["list"], offered: Command.linux), case .verb(let read) = Command.match(["read"], offered: Command.linux),
               case .unknown(_, let suggestions) = Command.match(["list", "everything"], offered: Command.linux) else { return XCTFail() }
-        XCTAssertEqual(list.map(\.name), ["list sessions"])
+        XCTAssertEqual(list.map(\.name), ["list sessions", "list machines"])
         XCTAssertEqual(read.map(\.name), [])
-        XCTAssertEqual(suggestions.map(\.name), ["list sessions"])
+        XCTAssertEqual(suggestions.map(\.name), ["list sessions", "list machines"])
         // Still found, so that it can say that it needs a Mac.
         guard case .command(let status, _) = Command.match(["read", "status"], offered: Command.linux) else { return XCTFail() }
         XCTAssertEqual(status.name, "read status")
@@ -695,6 +695,7 @@ final class SessionAndInstallTests: TemporaryTest {
             "run healthcheck", "run tempwatch", "run compact", "run bot", // Jobs that launchd runs
             "run command",                                              // Runs these commands in a terminal
             "connect machine", "connect session",                       // Open a window or a terminal
+            "list machines",                                            // They are for those two
             "add machine", "reboot machine",                            // Never in Telegram: a restarted Mac can stop at FileVault
             "print completions",                                        // For a shell; Telegram has its menu
             "version",                                                  // /read_vitals shows it
@@ -718,7 +719,7 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertEqual(reply.buttons.map { $0[0].data }, expected, typed)
         }
         // A button would drop the words after the command, and run an update for a dry run.
-        for (typed, expected) in ["/run --dry-run": "/run_update", "/status": "Unknown command", "/update": "Unknown command", "/new_session_claude Owner/A": "Unknown command"] {
+        for (typed, expected) in ["/run --dry-run": "/run_update", "/status": "Unknown command", "/update": "Unknown command", "/list_machines": "send /list_clients", "/remove_machine mini": "send /remove_client", "/new_session_claude Owner/A": "Unknown command"] {
             let reply = try await dispatcher.reply(ParsedCommand(typed), ack: { _ in })
             XCTAssertTrue(reply.text.contains(expected) && reply.buttons.isEmpty, "\(typed): \(reply)")
         }

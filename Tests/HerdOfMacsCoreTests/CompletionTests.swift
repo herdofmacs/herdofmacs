@@ -8,7 +8,7 @@ final class CompletionTests: XCTestCase {
     private let cases: [(line: String, expected: [String])] = [
         ("re", ["read", "repair", "reboot", "remove"]),
         ("read t", ["thermals", "temps"]),
-        ("list ", ["sessions", "clients", "directories", "outdated"]),
+        ("list ", ["sessions", "machines", "clients", "directories", "outdated"]),
         ("list s --m", ["--machine"]),
         ("new session --agent ", ["claude", "codex"]),
         ("new session --agent c", ["claude", "codex"]),
@@ -62,7 +62,7 @@ final class CompletionTests: XCTestCase {
             return try output("zsh", ["-f", "-c", stubs + script + "\nwords=(\(words.map { "'\($0)'" }.joined(separator: " "))); CURRENT=\(words.count); _herd"]).components(separatedBy: "\n").filter { !$0.isEmpty }
         }
         XCTAssertEqual(Set(try offered("re")), Set(Command.all.map(\.verb)))
-        check("list ", try offered("list "), ["sessions", "clients", "directories", "outdated"])
+        check("list ", try offered("list "), ["sessions", "machines", "clients", "directories", "outdated"])
         XCTAssertEqual(try offered("list s --m"), ["s:2", "--all", "--machine:host: "])
         XCTAssertEqual(try offered("new session --agent "), ["session:3", "--agent:claude|codex:(claude codex)", "--name:name: ", "--machine:host: ", ":directory:_directories"])
         XCTAssertEqual(try offered("install --d"), ["install:2", "--dry-run", "--from-update"])

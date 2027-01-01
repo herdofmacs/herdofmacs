@@ -12,6 +12,8 @@ struct RemoteSessions {
     var choose: ([String], [String], String) throws -> Int = { try promptForChoice($0, notes: $1, question: $2) }
     /// The machines that answered a `--machine` before, one per line and as typed: SSH may need that user.
     var hostsFile: URL?
+    /// `user@host` of each machine that `herd add machine` saved.
+    var added: [String] = []
 
     /// A dead link is found in about 10 seconds. BatchMode stops a retry from asking for a password.
     static let options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
@@ -46,13 +48,22 @@ struct RemoteSessions {
         remember(host)
         return result
     }
-    var hosts: [String] { hostsFile.map { readText($0).split(separator: "\n").map(String.init) } ?? [] }
+    var answered: [String] { hostsFile.map { readText($0).split(separator: "\n").map(String.init) } ?? [] }
+    /// `studio` and `me@studio` are one machine.
+    private static func machine(_ host: String) -> String { host.components(separatedBy: "@").last!.lowercased() }
+    var hosts: [String] {
+        let answered = answered
+        return answered + added.filter { login in !answered.contains { Self.machine($0) == Self.machine(login) } }
+    }
+    /// A bare host gets the account that it was added with.
+    func login(_ host: String) throws -> String {
+        let host = try Self.checked(host)
+        return host.contains("@") ? host : added.first { Self.machine($0) == host.lowercased() } ?? host
+    }
     private func remember(_ host: String) {
-        func machine(_ host: String) -> String { host.components(separatedBy: "@").last!.lowercased() }
-        guard let hostsFile, !hosts.contains(host) else { return }
-        var saved = hosts
-        // `studio` and `me@studio` are one machine.
-        if let same = saved.firstIndex(where: { machine($0) == machine(host) }) { saved[same] = host } else { saved.append(host) }
+        guard let hostsFile, !answered.contains(host) else { return }
+        var saved = answered
+        if let same = saved.firstIndex(where: { Self.machine($0) == Self.machine(host) }) { saved[same] = host } else { saved.append(host) }
         do { try atomicWrite(saved.joined(separator: "\n") + "\n", to: hostsFile) } catch { log("Cannot remember \(host)", error: error) }
     }
     /// herd's sessions first, then the others, each by name.
@@ -87,7 +98,7 @@ struct RemoteSessions {
 
     /// What the host's own `herd list sessions` prints. Without herd there, its tmux sessions.
     func list(host: String) throws -> String {
-        let host = try Self.checked(host)
+        let host = try login(host)
         if try ask(host, ["command", "-v", "herd"]).succeeded {
             // Versions before the verbs know only this spelling.
             let own = try ask(host, ["herd", "list-sessions"])
@@ -106,7 +117,7 @@ struct RemoteSessions {
             let hosts = hosts, picked = try choose(["This machine"] + hosts, [], "Which machine?")
             if picked > 0 { host = hosts[picked - 1] }
         }
-        guard let host = try host.map(Self.checked) else { return try attachHere(name) }
+        guard let host = try host.map(login) else { return try attachHere(name) }
         let session: String
         if let name {
             guard try ask(host, ["tmux", "has-session", "-t", Self.word("=" + name)]).succeeded else {
@@ -150,7 +161,7 @@ struct RemoteSessions {
 
     /// Starts an agent on the host and returns its tmux session.
     func start(host: String, agent: String, directory: String?, name: String?) throws -> String {
-        let host = try Self.checked(host)
+        let host = try login(host)
         guard Sessions.agents.contains(agent) else { throw VitalsError("Unknown agent") }
         if let name, !Sessions.validName(name) { throw VitalsError("Session names accept letters, digits, - and _; maximum 40 characters") }
         guard try ask(host, ["command", "-v", "herd"]).succeeded else { return try startPlain(host: host, agent: agent, directory: directory, name: name) }
