@@ -97,13 +97,15 @@ struct Credentials {
         _ = try load(paths, settings: settings, process: process, pinentry: true)
     }
     /// Waits while the key is locked, so that the bot goes on by itself after the unlock. Returns nil when the job must stop.
-    static func whenUnlocked(every seconds: Double = 30, stopping: () -> Bool = { mv_cancelled() != 0 }, _ load: () throws -> Credentials) async throws -> Credentials? {
+    static func whenUnlocked(every seconds: Double = 30, stopping: () -> Bool = { mv_cancelled() != 0 },
+                             waiting: () async -> Void = {}, _ load: () throws -> Credentials) async throws -> Credentials? {
         var told = false
         while !stopping() {
             do { return try load() } catch let failure as SecretFailure where failure.isLocked {
                 if !told { told = true; log("The bot waits until it can read its Telegram token", error: failure, level: .WARN) }
             }
             if JobLog.current != nil { LogRotation.standard?.follow() }
+            await waiting()
             let end = Date().addingTimeInterval(seconds)
             while Date() < end && !stopping() { try await Task.sleep(nanoseconds: UInt64(min(seconds, 0.25) * 1e9)) }
         }

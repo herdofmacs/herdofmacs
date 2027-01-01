@@ -394,6 +394,74 @@ final class LinkTests: TemporaryTest {
         XCTAssertNil(foreign.0)
         XCTAssertEqual(try server.machines.all(), [])
     }
+    private func lockedServer(_ state: Machines.State?, caller: String? = "nLAPTOP") throws -> (LinkServer, UInt16) {
+        let server = try server(UInt16.random(in: 20000...40000)), port = UInt16.random(in: 40001...48000)
+        if let state {
+            try server.machines.contact("nLAPTOP", name: "laptop", now: Date().timeIntervalSince1970)
+            try server.machines.set("nLAPTOP", state: state); try server.machines.set("nLAPTOP", topic: 7); try server.machines.set("nLAPTOP", announced: "connected")
+        }
+        try server.locked.listen(on: "127.0.0.1", port: port, identify: { _ in caller })
+        return (server, port)
+    }
+    private let gateway = [Tailnet.Node(id: "nMAIN", name: "mini", address: "127.0.0.1")]
+    private func saved(_ texts: String...) throws -> Outbox {
+        let outbox = Outbox(paths: paths)
+        for text in texts { try outbox.save(BotReply(text: text, buttons: [[.init(text: "Run", data: "/run_update")]])) }
+        return outbox
+    }
+    func testALockedMacIsReportedOnceWithItsSavedAlertsUntilItReturns() async throws {
+        let (server, port) = try lockedServer(.allowed), outbox = try saved("one", "two"), store = server.machines
+        try await LockedPing.send(to: gateway, outbox: outbox, port: port)
+        XCTAssertEqual(texts().count, 3, "\(texts())")
+        XCTAssertTrue(texts()[0].hasPrefix("🔒 <b>laptop</b>") && texts()[0].contains("herd unlock credentials"), texts()[0])
+        XCTAssertEqual(Array(texts().dropFirst()), ["one", "two"])
+        XCTAssertTrue(sent.allSatisfy { $0.1["message_thread_id"] as? Int64 == 7 && $0.1["reply_markup"] == nil }, "its topic, and no buttons")
+        XCTAssertTrue(try outbox.pending().isEmpty)
+        try await LockedPing.send(to: gateway, outbox: outbox, port: port)
+        // The contact from before the restart is recent, but it is no return, and a locked Mac is not idle.
+        let now = Date().timeIntervalSince1970
+        for second in [1.0, 80, 130, 700] { try await server.announce(Date(timeIntervalSince1970: now + second)) }
+        XCTAssertEqual(texts().count, 3, "\(texts())")
+        XCTAssertTrue(try store.list(gateway: "mini", version: "1", now: now + 700).plain.contains("🔒 laptop · version unknown · GPG key locked"))
+        for second in stride(from: 800.0, through: 950, by: 30) { try store.contact("nLAPTOP", name: "laptop", now: now + second) }
+        try await server.announce(Date(timeIntervalSince1970: now + 951))
+        XCTAssertEqual(texts().last, "🟢 <b>laptop</b> is connected again")
+    }
+    func testOnlyAnAllowedMacCanSayThatItsKeyIsLocked() async throws {
+        let outbox = try saved("alert")
+        for (state, caller) in [(nil, "nLAPTOP"), (.asking, "nLAPTOP"), (.waiting, "nLAPTOP"), (.refused, "nLAPTOP"), (.allowed, nil), (.allowed, "nOTHER")] as [(Machines.State?, String?)] {
+            let (server, port) = try lockedServer(state, caller: caller), before = try server.machines.all()
+            try await LockedPing.send(to: gateway, outbox: outbox, port: port)
+            XCTAssertEqual(try server.machines.all(), before, "\(String(describing: state))")
+            try server.locked.listen(on: nil, identify: { _ in nil })
+            if state != nil { try server.machines.remove("nLAPTOP") }
+        }
+        XCTAssertEqual(texts(), []); XCTAssertEqual(try outbox.pending().count, 1)
+    }
+    func testTheLockedPortRunsNoCommand() async throws {
+        let (server, port) = try lockedServer(.allowed)
+        for first in [LinkMessage(kind: .command, id: 1, text: "/run_update"), LinkMessage(kind: .hello, version: 1, name: "laptop"), LinkMessage(kind: .locked)] {
+            let link = LinkConnection(NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: LockedPing.parameters))
+            link.send(first)
+            let answer = await link.first(within: 5)
+            XCTAssertEqual(answer, first.kind == .locked ? LinkMessage(kind: .done, last: 0) : nil)
+            if first.kind == .locked {
+                link.send(LinkMessage(kind: .command, id: 1, text: "/run_update"))
+                let second = await link.first(within: 5)
+                XCTAssertNil(second)
+            }
+            link.close()
+        }
+        XCTAssertEqual(texts().count, 1)
+        XCTAssertTrue(try server.machines.waiting(for: "nLAPTOP", after: 0, now: 0).isEmpty)
+    }
+    func testAFailedAlertStaysSaved() async throws {
+        let (server, port) = try lockedServer(.allowed), outbox = try saved("one", "two"), handler = TelegramURLProtocol.handler
+        TelegramURLProtocol.handler = { request in body(request).contains("two") ? (500, Data(#"{"ok":false}"#.utf8)) : try handler!(request) }
+        try await LockedPing.send(to: gateway, outbox: outbox, port: port)
+        XCTAssertEqual(try outbox.pending().map(\.reply.text), ["two"])
+        withExtendedLifetime(server) {}
+    }
     func testTwoMainMacsAreBothRefused() async throws {
         let port = UInt16.random(in: 20000...40000); let server = try server(port)
         let node = Tailnet.Node(id: "m", name: "mini", address: "127.0.0.1"), other = Tailnet.Node(id: "s", name: "studio", address: "127.0.0.1")

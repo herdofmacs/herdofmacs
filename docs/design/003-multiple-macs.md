@@ -261,7 +261,8 @@ It posts again every hour with the current cause and what it tried, then once wh
 
 `/remove_client` shows a button for each Mac, and removes the one you tap.
 
-A tailnet with its own access rules needs one that allows TCP port 47600 between the owner's Macs.
+A tailnet with its own access rules needs one that allows TCP ports 47600 and 47601 between the owner's Macs. The second
+is for a Mac whose GPG key is locked, see [design 005](005-locked-key-and-command-names.md#the-ping).
 
 ## Effect on issue 5
 

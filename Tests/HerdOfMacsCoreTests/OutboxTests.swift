@@ -80,13 +80,14 @@ final class OutboxTests: TemporaryTest {
         XCTAssertTrue(sent.contains { $0.contains("Temp Spike") }, "\(sent)")
     }
     func testTheBotWaitsForTheKeyAndStopsForOtherFailures() async throws {
-        var tries = 0
-        let found = try await Credentials.whenUnlocked(every: 0.01, stopping: { false }) {
+        var tries = 0, told = 0
+        let found = try await Credentials.whenUnlocked(every: 0.01, stopping: { false }, waiting: { told += 1 }) {
             tries += 1
             if tries < 3 { throw SecretFailure(reason: "", description: "", isLocked: true) }
             return Credentials(token: "1:a", chatID: "42")
         }
         XCTAssertEqual(found?.chatID, "42"); XCTAssertEqual(tries, 3)
+        XCTAssertEqual(told, 2, "each wait tells the gateway")
         do { _ = try await Credentials.whenUnlocked(stopping: { false }) { throw SecretFailure(reason: "no secret", description: "") }; XCTFail("It waited") } catch {}
         let stopped = try await Credentials.whenUnlocked(stopping: { true }) { throw SecretFailure(reason: "", description: "", isLocked: true) }
         XCTAssertNil(stopped)

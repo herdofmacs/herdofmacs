@@ -17,20 +17,27 @@ struct Outbox {
         // The bot and a job can both try.
         guard let lock = try? JobLock(paths.data.appendingPathComponent("outbox.lock")) else { return }
         defer { withExtendedLifetime(lock) {} }
-        let database = try Database(paths.database)
-        try database.query("DELETE FROM outbox WHERE created < ?", [.number(now.timeIntervalSince1970 - Self.lifetime)])
-        for row in try database.query("SELECT id, created, message FROM outbox ORDER BY id") {
-            if let text = row["message"]?.string, var reply = try? JSONDecoder().decode(BotReply.self, from: Data(text.utf8)) {
-                let created = Date(timeIntervalSince1970: row["created"]?.double ?? 0)
-                if now.timeIntervalSince(created) > Self.lateAfter {
-                    let note = ReportBlock.formatted([.italic("Late: this is from \(stamp(created)), when the GPG key was locked.")])
-                    reply = BotReply(blocks: [note] + (reply.blocks.isEmpty ? [.paragraph(reply.text)] : reply.blocks))
-                }
-                try await send(reply)
-            }
-            try database.query("DELETE FROM outbox WHERE id = ?", [row["id"] ?? .null])
+        for (id, reply) in try pending(now: now) {
+            try await send(reply)
+            try delete(upTo: id)
         }
     }
+    /// The oldest first. A late one says when it was written.
+    func pending(now: Date = Date()) throws -> [(id: Int64, reply: BotReply)] {
+        let database = try Database(paths.database)
+        try database.query("DELETE FROM outbox WHERE created < ?", [.number(now.timeIntervalSince1970 - Self.lifetime)])
+        return try database.query("SELECT id, created, message FROM outbox ORDER BY id").compactMap { row in
+            guard let id = row["id"]?.double, let text = row["message"]?.string,
+                  var reply = try? JSONDecoder().decode(BotReply.self, from: Data(text.utf8)) else { return nil }
+            let created = Date(timeIntervalSince1970: row["created"]?.double ?? 0)
+            if now.timeIntervalSince(created) > Self.lateAfter {
+                let note = ReportBlock.formatted([.italic("Late: this is from \(stamp(created)), when the GPG key was locked.")])
+                reply = BotReply(blocks: [note] + (reply.blocks.isEmpty ? [.paragraph(reply.text)] : reply.blocks))
+            }
+            return (Int64(id), reply)
+        }
+    }
+    func delete(upTo id: Int64) throws { try Database(paths.database).query("DELETE FROM outbox WHERE id <= ?", [.number(Double(id))]) }
 }
 
 struct OutboxMessenger: Messaging {

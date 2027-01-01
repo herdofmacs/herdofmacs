@@ -16,13 +16,15 @@ package final class JobLog: @unchecked Sendable {
     package static let file = path(home: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()))
     /// Until 0.14.0. Every account can read it, and a job that an update did not rewrite still starts with it.
     static let old = "/tmp/herdofmacs.jsonl"
-    /// Finder and launchd do not know the shell's XDG_STATE_HOME, so without it the installed jobs say where the log is.
-    static func path(home: URL, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    /// The installed jobs say where the log is. XDG_STATE_HOME only counts when `installing` or before that, because Finder,
+    /// launchd and an update do not know it.
+    static func path(home: URL, environment: [String: String] = ProcessInfo.processInfo.environment, installing: Bool = false) -> String {
         let name = "/herdofmacs/herdofmacs.jsonl"
-        if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") { return URL(fileURLWithPath: state).path + name }
+        let chosen = environment["XDG_STATE_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0).path + name : nil }
+        if installing, let chosen { return chosen }
         let job = NSDictionary(contentsOf: home.appendingPathComponent("Library/LaunchAgents/\(Paths.label).healthcheck.plist"))
         if let installed = job?["StandardOutPath"] as? String, installed.hasSuffix(name) { return installed }
-        return home.appendingPathComponent(".local/state").path + name
+        return chosen ?? home.appendingPathComponent(".local/state").path + name
     }
     /// Creates the folder if needed, and closes it to other accounts. launchd creates a missing one open to all.
     static func protect(_ folder: URL) throws {

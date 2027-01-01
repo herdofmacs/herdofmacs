@@ -111,6 +111,8 @@ final class JobLogTests: TemporaryTest {
             try atomicWrite(String(decoding: PropertyListSerialization.data(fromPropertyList: ["StandardOutPath": installed], format: .xml, options: 0), as: UTF8.self), to: job)
             XCTAssertEqual(path(), expected)
         }
+        XCTAssertEqual(path(["XDG_STATE_HOME": "/other"]), "/custom/state" + name, "herd get logs reads what the jobs write")
+        XCTAssertEqual(JobLog.path(home: home, environment: ["XDG_STATE_HOME": "/other"], installing: true), "/other" + name)
     }
     func testAJobThatStartsWithTheOldLogMovesToTheNewOne() throws {
         let old = directory.appendingPathComponent("old.jsonl"), file = directory.appendingPathComponent("state/log.jsonl")

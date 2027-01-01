@@ -178,6 +178,8 @@ shell files only bootstrap builds or forward old entry points.
   A `client` receives its commands over `Link` (TCP 47600, TLS with a key derived from the token) and sends to
   Telegram itself. Keep both checks: the shared key, and `Tailnet.owned` for the caller.
   The link carries bot commands only, and a Mac gets none until the owner allows it.
+  `LockedPing` (TCP 47601) has only the second check, because a Mac with a locked GPG key has no shared key. It accepts
+  allowed Macs only, and may never carry a command, token or topic.
 - In the main chat of several Macs, `Machines.everywhere` commands go to every connected Mac and
   `Machines.targeted` ones ask for a Mac. A new command that changes something belongs in `targeted`.
 - Commands expire after 1 hour (`BotLoop.commandLifetime`), on every Mac.
