@@ -145,6 +145,16 @@ shell files only bootstrap builds or forward old entry points.
 - `VERSION` holds the last released version, for the releasetools tools. Set it to
   the new version in the pull request that prepares a release, before tagging. `release.yml`
   fails when it differs from the tag.
+- Every release updates the website, `herdofmacs/website`. Nothing in `release.yml` does it, so do it with the pull
+  request that prepares the release, before tagging:
+  1. List what ships: `git fetch --tags`, then `git log "v$(git show origin/main:VERSION)..origin/main" --oneline`.
+  2. Read each of those pull requests, and compare it with `src/content/docs/guide.mdx` and `index.mdx` on the
+     website's `origin/main`. Search them for every command, option, setting and path that changed or went away.
+  3. Add `## <version>` at the top of `src/content/docs/changelog.md`: what a user can now do, and for a breaking change
+     a caution that links to `.releasetools/mind-the-diff/<version>.md`. Leave out commits that no user notices.
+  4. Open it as one pull request there, link it from the release's, and merge it without waiting for the release.
+     Cloudflare Pages publishes each push to `main`. Then check https://herdofmacs.dev/changelog/ for the version.
+  A release is not done until the site shows it.
 - Sign `herd` with the app's identifier, `com.herdofmacs.app`. Never list the launchd
   jobs under the cask's `uninstall`: Homebrew runs it on updates, which would stop
   the update job midway.
