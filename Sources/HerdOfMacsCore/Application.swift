@@ -16,12 +16,9 @@ public enum Application {
     public static func run(arguments: [String], executableName: String) async throws -> Int32 {
         mv_install_signal_handlers()
         var args = arguments
-        // The job's name alone is what the `herd-<job>` links run, and what launchd and the menu bar app ran up to 0.10.0.
-        // `install --from-update` never rewrites the update job, so these must keep working.
         if executableName == "apple-temps" { args = ["read", "temps"] + args }
-        if let job = Installer.jobs.first(where: { "herd-" + $0 == executableName }) { args.insert(job, at: 0) }
-        if let first = args.first, Installer.jobs.contains(first) { args.insert("run", at: 0) }
-        if args == ["check", "permissions", "--probe"] || args == ["permissions", "--probe"] { print(AppManagement.probe().rawValue); return 0 }
+        if let job = Installer.jobs.first(where: { "herd-" + $0 == executableName }) { args = ["run", job] + args }
+        if args == ["check", "permissions", "--probe"] { print(AppManagement.probe().rawValue); return 0 }
         if args == ["--version"] { args = ["version"] }
         if args.isEmpty || ["help", "--help", "-h"].contains(args[0]) { args = Array(args.dropFirst()) + ["--help"] }
         let wantsHelp = ["--help", "-h"].contains(args[args.count - 1])

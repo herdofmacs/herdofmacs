@@ -36,10 +36,9 @@ shell files only bootstrap builds or forward old entry points.
   has goes on the exceptions list, with its reason, in
   `testTelegramAndTheCLIHaveTheSameCommands` and in the README. Offer inline buttons for every value a
   Telegram user must choose. Incomplete commands print help and never run.
-- The launchd jobs run `herd run <job>`. Up to 0.10.0 they and the menu bar app ran `herd <job>`, and the
-  `herd-<job>` links still do. Keep accepting that, `herd update --app` and `herd permissions --probe`:
-  `install --from-update` never rewrites the update job. The menu bar app does that afterwards, once no
-  update runs (`UpdateFollower`). Issue #72 says when they can go.
+- The launchd jobs run `herd run <job>`, and so do the `herd-<job>` links. `install --from-update` never
+  rewrites the update job. The menu bar app does that afterwards, once no update runs (`UpdateFollower`).
+  So before you remove a command that a job runs, ship a release that stops using it.
 - `Sources/CProcess` is a small C adapter for process groups, timeout cleanup, power
   events and SMC temperatures; keep application logic in Swift. Do not add shell pipelines.
 
