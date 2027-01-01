@@ -23,7 +23,7 @@ struct Settings: Decodable {
     }
     struct Ntfy: Decodable { var topic: String }
     struct Tailscale: Decodable { var auto_restart: Bool? }
-    struct Log: Decodable { var rotate_every: String? }
+    struct Log: Decodable { var rotate_every: String?; var keep: String? }
     var machine_name: String?
     var features: Features?
     var tempwatch: Temperature?
@@ -37,11 +37,11 @@ struct Settings: Decodable {
     var tailscale: Tailscale?
     var log: Log?
     /// Nil when the text is not valid, which `parse` refuses.
-    var logInterval: TimeInterval? {
-        let text = log?.rotate_every ?? "1d"
+    var logInterval: TimeInterval? { Self.duration(log?.rotate_every ?? "1d") }
+    var logKeep: TimeInterval? { Self.duration(log?.keep ?? "8d") }
+    static func duration(_ text: String) -> TimeInterval? {
         guard text.range(of: #"\A[1-9][0-9]{0,2}[hd]\z"#, options: .regularExpression) != nil, let count = Double(text.dropLast()) else { return nil }
-        let interval = count * (text.hasSuffix("d") ? 86400 : 3600)
-        return interval <= LogRotation.keep ? interval : nil
+        return count * (text.hasSuffix("d") ? 86400 : 3600)
     }
     var tailscaleAutoRestart: Bool { tailscale?.auto_restart ?? false }
     var missingMarketplaceSteps: [String] {
@@ -94,8 +94,8 @@ struct Settings: Decodable {
               settings.currency.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw VitalsError("energy.price_per_kwh in config.yaml must be 0 or more, and energy.currency 1 to 8 characters")
         }
-        guard settings.logInterval != nil else {
-            throw VitalsError("log.rotate_every in config.yaml must be a number of hours or days up to 8d, such as 12h or 1d")
+        guard settings.logInterval != nil, settings.logKeep != nil else {
+            throw VitalsError("log.rotate_every and log.keep in config.yaml must be 1 to 999 hours or days, such as 12h or 8d")
         }
         if let role = settings.telegram?.role, TelegramRole(rawValue: role) == nil {
             throw VitalsError("telegram.role in config.yaml must be gateway, client or notifier")

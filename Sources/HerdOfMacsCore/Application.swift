@@ -48,9 +48,15 @@ public enum Application {
             print(try TemperatureSample.read(everything: true).json()); return 0
         }
         if command == "get logs" {
-            guard let limit = Int(given.operands.first ?? "50"), limit > 0 else { throw UsageError(problem: "N must be a whole number above 0", commands: Command.all.filter { $0.name == command }) }
-            let lines = try LogReader().lines(level: given["--level"].flatMap(LogLevel.init), limit: limit, pretty: given.has("--pretty"))
-            if lines.isEmpty { log("No log lines\(given["--level"].map { " of level \($0) or worse" } ?? "") in \(JobLog.file)") } else { print(lines.joined(separator: "\n")) }
+            func fail(_ problem: String) -> UsageError { UsageError(problem: problem, commands: Command.all.filter { $0.name == command }) }
+            var since: Date?
+            if let text = given["--since"] {
+                guard let duration = Settings.duration(text) else { throw fail("--since must be 1 to 999 hours or days, such as 6h or 2d") }
+                since = Date().addingTimeInterval(-duration)
+            }
+            guard let limit = Int(given.operands.first ?? (since == nil ? "50" : "\(Int.max)")), limit > 0 else { throw fail("N must be a whole number above 0") }
+            let lines = try LogReader().lines(level: given["--level"].flatMap(LogLevel.init), since: since, limit: limit, pretty: given.has("--pretty"))
+            if lines.isEmpty { log("No log lines\(given["--level"].map { " of level \($0) or worse" } ?? "")\(given["--since"].map { " from the last \($0)" } ?? "") in \(JobLog.file)") } else { print(lines.joined(separator: "\n")) }
             return 0
         }
         let paths = try Paths()
@@ -230,9 +236,9 @@ public enum Application {
         }
         let skip = skipsNotifications(args)
         if command == "run healthcheck" {
-            if JobLog.current != nil, let interval = settings.logInterval {
+            if JobLog.current != nil, let interval = settings.logInterval, let keep = settings.logKeep {
                 // The window shows what its update adds to the log, so the move waits for an update.
-                do { try LogRotation.standard?.rotate(every: interval, busy: { Updater.running(paths) }) }
+                do { try LogRotation.standard?.rotate(every: interval, keep: keep, busy: { Updater.running(paths) }) }
                 catch { log("Could not rotate the log", error: error) }
             }
             var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)

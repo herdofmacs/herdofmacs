@@ -53,10 +53,14 @@ package final class JobLog: @unchecked Sendable {
             problems[key] = (now, 0)
         }
         fields["job"] = job; fields["message"] = message
-        let time = ISO8601DateFormatter.string(from: now, timeZone: TimeZone(identifier: "UTC")!, formatOptions: [.withInternetDateTime, .withFractionalSeconds])
+        let time = Self.time(now)
         // JSONSerialization cannot put a key first, so these two are written by hand.
         guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return "{\"time\":\"\(time)\",\"level\":\"\(level.rawValue)\"," + String(decoding: data.dropFirst(), as: UTF8.self)
+    }
+    /// All have one length and one time zone, so their order as text is their order in time.
+    static func time(_ date: Date) -> String {
+        ISO8601DateFormatter.string(from: date, timeZone: TimeZone(identifier: "UTC")!, formatOptions: [.withInternetDateTime, .withFractionalSeconds])
     }
     /// What the job `name` said last in `lines`.
     static func last(_ name: String, in lines: String) -> String? {

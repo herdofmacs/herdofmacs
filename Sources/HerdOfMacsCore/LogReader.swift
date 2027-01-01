@@ -26,8 +26,8 @@ struct LogReader {
     }
     private static func fields(_ line: Substring) -> [String: Value]? { try? JSONDecoder().decode([String: Value].self, from: Data(line.utf8)) }
 
-    /// `level` also lets the worse ones through.
-    func lines(level: LogLevel?, limit: Int, pretty: Bool, paint: Application.Paint = { terminalColor($0, $1) }) throws -> [String] {
+    /// `level` also lets the worse ones through. Lines from before `since` are left out.
+    func lines(level: LogLevel?, since: Date? = nil, limit: Int, pretty: Bool, paint: Application.Paint = { terminalColor($0, $1) }) throws -> [String] {
         // Right after a move, the log is missing until the next line.
         let files = (FileManager.default.fileExists(atPath: path) ? [URL(fileURLWithPath: path)] : []) + older
         guard !files.isEmpty else {
@@ -35,20 +35,21 @@ struct LogReader {
         }
         // shortcut: reads whole files, read them from the end when one outgrows memory.
         var found: [String] = []
-        for file in files where found.count < limit {
-            try add(String(decoding: Data(contentsOf: file), as: UTF8.self), to: &found, level, limit, pretty, paint)
+        let start = since.map(JobLog.time)
+        for file in files {
+            let text = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+            for line in text.split(separator: "\n").reversed() {
+                if found.count == limit { return found }
+                let fields = Self.fields(line)
+                // The text of a crash has no time. It is as new as the line before it in the list.
+                if let start, let time = fields?["time"]?.description, time < start { return found }
+                // Only a crash writes plain text to the log.
+                let lineLevel = fields?["level"].flatMap { LogLevel(rawValue: $0.description) } ?? .ERR
+                if let level, lineLevel.severity < level.severity { continue }
+                found.append(pretty ? Self.pretty(fields ?? ["message": .scalar(String(line))], lineLevel, paint) : String(line))
+            }
         }
         return found
-    }
-    private func add(_ text: String, to found: inout [String], _ level: LogLevel?, _ limit: Int, _ pretty: Bool, _ paint: Application.Paint) {
-        for line in text.split(separator: "\n").reversed() {
-            if found.count == limit { break }
-            let fields = Self.fields(line)
-            // Only a crash writes plain text to the log.
-            let lineLevel = fields?["level"].flatMap { LogLevel(rawValue: $0.description) } ?? .ERR
-            if let level, lineLevel.severity < level.severity { continue }
-            found.append(pretty ? Self.pretty(fields ?? ["message": .scalar(String(line))], lineLevel, paint) : String(line))
-        }
     }
     /// The time, level, job and message, then `name=value` for each other field, and the error below them.
     static func pretty(_ fields: [String: Value], _ level: LogLevel, _ paint: Application.Paint) -> String {

@@ -78,9 +78,10 @@ energy:
   currency: €
 
 # The background jobs share one log, /tmp/herdofmacs.jsonl. Older files move to
-# ~/.local/share/herdofmacs/logs and are deleted 8 days after their last line.
+# ~/.local/share/herdofmacs/logs.
 log:
-  rotate_every: 1d  # hours or days, up to 8d: 12h, 1d. Counts from 00:00 UTC
+  rotate_every: 1d  # hours or days, such as 12h or 1d. Counts from 00:00 UTC
+  keep: 8d          # an older file is deleted this long after its last line
 
 update:
   # When the scheduled update runs (launchd StartCalendarInterval).

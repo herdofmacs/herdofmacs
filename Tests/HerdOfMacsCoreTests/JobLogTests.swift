@@ -41,6 +41,8 @@ final class JobLogTests: TemporaryTest {
         XCTAssertEqual(try get(nil), ["Fatal error: crash"] + lines.reversed())
         XCTAssertEqual(try get(.WARN), ["Fatal error: crash", lines[1], lines[0]], "A crash has no level and always shows")
         XCTAssertEqual(try get(.WARN, 2), ["Fatal error: crash", lines[1]], "The limit counts lines that match")
+        XCTAssertEqual(try reader.lines(level: .WARN, since: start, limit: 2, pretty: false), ["Fatal error: crash", lines[1]])
+        XCTAssertEqual(try reader.lines(level: nil, since: start.addingTimeInterval(1), limit: .max, pretty: false), ["Fatal error: crash"], "A crash has no time, and no older line comes after it")
         XCTAssertThrowsError(try LogReader(path: directory.path + "/none", older: []).lines(level: nil, limit: 1, pretty: false)) { XCTAssertTrue("\($0)".contains("herd install")) }
     }
     func testPrettyLogsMarkEachPartAndDropControlCharacters() throws {
@@ -56,31 +58,35 @@ final class JobLogTests: TemporaryTest {
         let file = directory.appendingPathComponent("log.jsonl"), rotation = LogRotation(path: file.path, archive: paths.data)
         let log = JobLog(job: "tempwatch", path: file.path)
         func day(_ number: Int) -> Date { start.addingTimeInterval(Double(number) * 86400) }
-        try rotation.rotate(every: 86400, now: start)
+        try rotation.rotate(every: 86400, keep: 8 * 86400, now: start)
         XCTAssertEqual(rotation.older, [], "No log yet")
         log.write("Fatal error: crash")
         for number in 0..<12 {
-            try rotation.rotate(every: 86400, now: day(number))
+            try rotation.rotate(every: 86400, keep: 8 * 86400, now: day(number))
             // The name holds the first line's time and the age counts from the last line.
             if let newest = rotation.older.first { try FileManager.default.setAttributes([.modificationDate: day(number - 1).addingTimeInterval(86399.5)], ofItemAtPath: newest.path) }
             log.write(try XCTUnwrap(log.line("day \(number)", level: .INFO, fields: [:], now: day(number))))
-            try rotation.rotate(every: 86400, now: day(number).addingTimeInterval(86399))
+            try rotation.rotate(every: 86400, keep: 8 * 86400, now: day(number).addingTimeInterval(86399))
             XCTAssertTrue(readText(file).contains("day \(number)"), "The same UTC day stays in one file")
         }
         XCTAssertEqual(rotation.older.count, 8)
         XCTAssertEqual(rotation.older.last?.lastPathComponent, "herdofmacs-2026-01-04T000000.250Z.jsonl")
         let lines = try LogReader(path: file.path, older: rotation.older).lines(level: nil, limit: 3, pretty: false)
         XCTAssertEqual(lines.map { JobLog.last("tempwatch", in: $0) }, ["day 11", "day 10", "day 9"], "herd get logs goes on in the older files")
-        try rotation.rotate(every: 86400, now: day(12)) { true }
+        let recent = try LogReader(path: file.path, older: rotation.older).lines(level: nil, since: day(9), limit: .max, pretty: false)
+        XCTAssertEqual(recent.map { JobLog.last("tempwatch", in: $0) }, ["day 11", "day 10", "day 9"], "--since stops at its time, also in an older file")
+        try rotation.rotate(every: 86400, keep: 8 * 86400, now: day(12)) { true }
         XCTAssertTrue(readText(file).contains("day 11"), "An update puts the move off")
         XCTAssertEqual(rotation.older.map(\.lastPathComponent).last, "herdofmacs-2026-01-05T000000.250Z.jsonl", "The deletion goes on")
+        try rotation.rotate(every: 86400, keep: 3 * 86400, now: day(12)) { true }
+        XCTAssertEqual(rotation.older.count, 2, "A shorter log.keep deletes more")
     }
     func testAnOpenOutputFollowsTheRotatedLogAndNothingElse() throws {
         let file = directory.appendingPathComponent("log.jsonl"), other = directory.appendingPathComponent("other.txt")
         let rotation = LogRotation(path: file.path, archive: paths.data), log = JobLog(job: "bot", path: file.path)
         log.write(try XCTUnwrap(log.line("old", level: .INFO, fields: [:], now: start)))
         let bot = try XCTUnwrap(JobLog.handle(file.path)), redirected = try XCTUnwrap(JobLog.handle(other.path))
-        try rotation.rotate(every: 3600, now: start.addingTimeInterval(3600))
+        try rotation.rotate(every: 3600, keep: 8 * 86400, now: start.addingTimeInterval(3600))
         bot.write(Data("late\n".utf8))
         for text in ["one\n", "two\n"] {
             rotation.follow([bot.fileDescriptor, redirected.fileDescriptor])
@@ -93,12 +99,16 @@ final class JobLogTests: TemporaryTest {
         rotation.follow([bot.fileDescriptor]); bot.write(Data("three\n".utf8))
         XCTAssertEqual(readText(file), "three\n", "A deleted log comes back")
     }
-    func testTheRotationIntervalIsHoursOrDaysUpToEightDays() throws {
+    func testTheLogSettingsAreHoursOrDays() throws {
         for (text, hours) in ["{}": 24, "log: {rotate_every: 12h}": 12, "log: {rotate_every: 8d}": 192] as [String: Double] {
             XCTAssertEqual(try Settings.parse(text).logInterval, hours * 3600)
         }
-        for text in ["0d", "9d", "1", "1w", "-1d", "200h", "1.5d"] {
-            XCTAssertThrowsError(try Settings.parse("log: {rotate_every: \"\(text)\"}"), text) { XCTAssertTrue("\($0)".contains("log.rotate_every")) }
+        XCTAssertEqual(try Settings.parse("{}").logKeep, 8 * 86400)
+        XCTAssertEqual(try Settings.parse("log: {keep: 30d}").logKeep, 30 * 86400)
+        for text in ["0d", "1", "1w", "-1d", "1000h", "1.5d"] {
+            for name in ["rotate_every", "keep"] {
+                XCTAssertThrowsError(try Settings.parse("log: {\(name): \"\(text)\"}"), text) { XCTAssertTrue("\($0)".contains("log.\(name)")) }
+            }
         }
     }
     func testAChildProcessDoesNotWriteTheJobLog() {
