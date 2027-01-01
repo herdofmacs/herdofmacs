@@ -523,5 +523,21 @@ final class LinkTests: TemporaryTest {
         XCTAssertEqual(texts().last, "🟢 <b>laptop</b> is connected again"); XCTAssertEqual(texts().count, 3)
         XCTAssertTrue(sent.allSatisfy { $0.1["disable_notification"] as? Bool == true })
     }
+    func testIdleAndReturnGoToTheMacsTopic() async throws {
+        let server = try server(UInt16.random(in: 20000...40000)), store = server.machines, start = Date().timeIntervalSince1970
+        func at(_ seconds: Double) async throws { try await server.announce(Date(timeIntervalSince1970: start + seconds)) }
+        try store.contact("a", name: "laptop", now: start); try store.set("a", state: .allowed); try store.set("a", topic: 7)
+        try await at(1); try await at(700)
+        for second in stride(from: 900.0, through: 1050, by: 30) { try store.contact("a", name: "laptop", now: start + second) }
+        try await at(1051)
+        XCTAssertEqual(texts().count, 3)
+        XCTAssertEqual(sent.map { $0.1["message_thread_id"] as? Int64 }, [nil, 7, 7], "joining is for the main chat")
+        XCTAssertTrue(sent.allSatisfy { $0.1["disable_notification"] as? Bool == true })
+        // A deleted topic does not lose the message.
+        missingTopic = 7
+        try await at(1800)
+        XCTAssertEqual(texts().count, 4); XCTAssertTrue(texts()[3].contains("is idle"))
+        XCTAssertNil(sent[3].1["message_thread_id"])
+    }
 }
 #endif

@@ -250,11 +250,13 @@ final class LinkServer {
                 if try machines.machine(machine.id)?.state == .asking { try machines.set(machine.id, state: .waiting) }
             }
             guard machine.state == .allowed else { continue }
+            let chat = machine.topic.map(telegram.copy(inTopic:)) ?? telegram
             if machine.announced != "connected", age <= Machines.contactLimit, machine.announced.isEmpty || now - machine.connectedSince >= Machines.steadyAfter {
-                try await telegram.send(BotReply(naming: machine.name, machine.announced.isEmpty ? "👋 \(machine.name) joined" : "🟢 \(machine.name) is connected again"), silent: true)
+                if machine.announced.isEmpty { try await telegram.send(BotReply(naming: machine.name, "👋 \(machine.name) joined"), silent: true) }
+                else { try await chat.send(BotReply(naming: machine.name, "🟢 \(machine.name) is connected again"), silent: true) }
                 try machines.set(machine.id, announced: "connected")
             } else if machine.announced == "connected", age > Machines.idleAfter, date.timeIntervalSince(heardFor) > Machines.idleAfter {
-                try await telegram.send(BotReply(naming: machine.name, "💤 \(machine.name) is idle, last seen \(Outage.clock(machine.lastSeen))"), silent: true)
+                try await chat.send(BotReply(naming: machine.name, "💤 \(machine.name) is idle, last seen \(Outage.clock(machine.lastSeen))"), silent: true)
                 try machines.set(machine.id, announced: "idle")
             }
         }
