@@ -369,7 +369,7 @@ something prints its help and runs nothing.
 |---|---|
 | `herd read status`, `vitals`, `history [N]`, `cpu`, `load`, `memory`, `swap`, `thermals`, `update-log` | Prints the [report](#commands) that Telegram sends |
 | `herd read temps` | Prints every temperature sensor as JSON |
-| `herd get logs [--level ERR\|WARN\|INFO\|DEBUG] [--pretty] [N]` | Prints the last N lines of the [log](#logs), newest first (default 50) |
+| `herd get logs [--level ERR\|WARN\|INFO\|DEBUG] [--since duration] [--pretty] [N]` | Prints the last N lines of the [log](#logs), newest first (default 50), or all of the last hours or days, such as `--since 6h` |
 | `herd check config`, `credentials`, `permissions` | Tests the settings, the vault access or the [App Management permission](#app-management-permission) |
 | `herd repair config` | Creates or repairs `config.yaml` |
 | `herd unlock credentials` | Unlocks the GPG key that reads the [Telegram secrets](#gpg-availability-and-rotation) |
@@ -1382,15 +1382,16 @@ readings are in the database, not in the log. topgrade's own output stays in `up
 line names the file in `output`.
 
 `herd get logs` prints the newest lines first. `--level` leaves out the less serious ones, and `--pretty` prints
-text for people, in color if the terminal has it. To see only problems:
+text for people, in color if the terminal has it. `--since 6h` or `--since 2d` prints all lines
+of that time, and `N` still limits them. To see the problems of the last six hours:
 
 ```shell
-herd get logs --level WARN --pretty
+herd get logs --level WARN --since 6h --pretty
 ```
 
 Once a day, at 00:00 UTC, the health check moves the log to `~/.local/share/herdofmacs/logs` and a new one starts.
 It deletes each older file 8 days after its last line. During an update, the move waits. `herd get logs` reads the
-older files too. To change how often the log moves, set `log.rotate_every` in `config.yaml` to hours or days, such as `12h`.
+older files too. To change this, set `log.rotate_every` and `log.keep` in `config.yaml` to hours or days, such as `12h`.
 
 Without `--pretty`, each line is JSON, for `jq`. A crash writes plain text, which shows at every level.
 

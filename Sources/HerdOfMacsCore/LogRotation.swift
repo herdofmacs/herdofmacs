@@ -7,7 +7,6 @@ import Darwin
 
 /// The shared log and its older files. Those are in the data folder, because macOS deletes what nobody touched for three days from /tmp.
 struct LogRotation {
-    static let keep: TimeInterval = 8 * 86400
     /// Nil when there is no data folder. Then nothing rotates either.
     static let standard = (try? Paths()).map { LogRotation(archive: $0.data) }
     var path = JobLog.file
@@ -21,12 +20,12 @@ struct LogRotation {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
     /// Moves the log away when its first line is from an earlier interval. Intervals count in UTC, like the log, so a day's file starts at 00:00 UTC.
-    /// A move loses no line: who has the file open goes on writing to it until `follow`. `busy` puts the move off.
-    func rotate(every interval: TimeInterval, now: Date = Date(), busy: () -> Bool = { false }) throws {
+    /// An older file goes `keep` after its last line. A move loses no line: who has the file open goes on writing to it until `follow`. `busy` puts the move off.
+    func rotate(every interval: TimeInterval, keep: TimeInterval, now: Date = Date(), busy: () -> Bool = { false }) throws {
         let fm = FileManager.default
         for file in older {
             guard let written = try fm.attributesOfItem(atPath: file.path)[.modificationDate] as? Date,
-                  now.timeIntervalSince(written) >= Self.keep else { continue }
+                  now.timeIntervalSince(written) >= keep else { continue }
             try fm.removeItem(at: file)
         }
         guard let first = firstTime, let start = Self.date(first) else { return }
