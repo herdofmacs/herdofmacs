@@ -16,7 +16,7 @@ struct LogRotation {
     /// Newest first: a name holds the time of the file's first line.
     var older: [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: archive, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent.hasPrefix("herdofmacs-") && $0.pathExtension == "jsonl" }
+            .filter { $0.lastPathComponent.hasPrefix("herdofmacs-") && $0.pathExtension == "log" }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
     /// Moves the log away when its first line is from an earlier interval. Intervals count in UTC, like the log, so a day's file starts at 00:00 UTC.
@@ -32,7 +32,7 @@ struct LogRotation {
         func period(_ date: Date) -> Double { (date.timeIntervalSince1970 / interval).rounded(.down) }
         guard period(now) > period(start), !busy() else { return }
         try fm.createDirectory(at: archive, withIntermediateDirectories: true)
-        try fm.moveItem(atPath: path, toPath: archive.appendingPathComponent("herdofmacs-\(first.replacingOccurrences(of: ":", with: "")).jsonl").path)
+        try fm.moveItem(atPath: path, toPath: archive.appendingPathComponent("herdofmacs-\(first.replacingOccurrences(of: ":", with: "")).log").path)
     }
     /// Skips the plain text of a crash.
     private var firstTime: String? {

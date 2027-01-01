@@ -70,14 +70,14 @@ final class JobLogTests: TemporaryTest {
             XCTAssertTrue(readText(file).contains("day \(number)"), "The same UTC day stays in one file")
         }
         XCTAssertEqual(rotation.older.count, 8)
-        XCTAssertEqual(rotation.older.last?.lastPathComponent, "herdofmacs-2026-01-04T000000.250Z.jsonl")
+        XCTAssertEqual(rotation.older.last?.lastPathComponent, "herdofmacs-2026-01-04T000000.250Z.log")
         let lines = try LogReader(path: file.path, older: rotation.older).lines(level: nil, limit: 3, pretty: false)
         XCTAssertEqual(lines.map { JobLog.last("tempwatch", in: $0) }, ["day 11", "day 10", "day 9"], "herd get logs goes on in the older files")
         let recent = try LogReader(path: file.path, older: rotation.older).lines(level: nil, since: day(9), limit: .max, pretty: false)
         XCTAssertEqual(recent.map { JobLog.last("tempwatch", in: $0) }, ["day 11", "day 10", "day 9"], "--since stops at its time, also in an older file")
         try rotation.rotate(every: 86400, keep: 8 * 86400, now: day(12)) { true }
         XCTAssertTrue(readText(file).contains("day 11"), "An update puts the move off")
-        XCTAssertEqual(rotation.older.map(\.lastPathComponent).last, "herdofmacs-2026-01-05T000000.250Z.jsonl", "The deletion goes on")
+        XCTAssertEqual(rotation.older.map(\.lastPathComponent).last, "herdofmacs-2026-01-05T000000.250Z.log", "The deletion goes on")
         try rotation.rotate(every: 86400, keep: 3 * 86400, now: day(12)) { true }
         XCTAssertEqual(rotation.older.count, 2, "A shorter log.keep deletes more")
     }
