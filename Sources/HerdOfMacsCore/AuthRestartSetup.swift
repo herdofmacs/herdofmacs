@@ -211,8 +211,7 @@ struct AuthRestartSetup {
         var target = saved
         let login = "\(target.user)@\(target.host)", blob = try rebootKey(target.host)
         // Only the fixed script and the validated public key enter the remote shell command.
-        let arguments = ["-S", "none", authentication == .terminal ? "-t" : "-T"] + RemoteSessions.options
-            + ["--", login, Self.remoteCommand(blob, kind, authentication.rawValue)]
+        let arguments = Self.sshArguments(login, Self.remoteCommand(Self.installScript, [blob, authentication.rawValue, kind.rawValue]), terminal: authentication == .terminal)
         let problem: String?
         if let password, authentication == .stdin {
             var input = Data((password + "\n").utf8)
@@ -251,26 +250,33 @@ struct AuthRestartSetup {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func remoteCommand(_ blob: String, _ kind: AuthRestart.Reboot, _ authentication: String) -> String {
+    /// Runs a fixed script under the setup lock. The words are validated keys and names, or empty.
+    static func remoteCommand(_ script: String, _ words: [String]) -> String {
         let prepare = #"""
         set -eu
         umask 077
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
-        [ "$(/usr/bin/uname -s)" = Darwin ] || { echo 'The target must run macOS' >&2; exit 1; }
         ssh="$HOME/.ssh"
         [ ! -L "$ssh" ] || { echo 'Refusing a symlinked .ssh directory' >&2; exit 1; }
         /bin/mkdir -p "$ssh"
         [ ! -L "$ssh/herdofmacs-authrestart.lock" ] || { echo 'Refusing a symlinked setup lock' >&2; exit 1; }
-        exec /usr/bin/lockf -k -t 0 "$ssh/herdofmacs-authrestart.lock" /bin/sh -c
+        locked() {
+            if [ -x /usr/bin/lockf ]; then exec /usr/bin/lockf -k -t 0 "$@"; else exec /usr/bin/flock -n "$@"; fi
+        }
+        locked "$ssh/herdofmacs-authrestart.lock" /bin/sh -c
         """#
-        let command = prepare + " " + quote(installScript) + #" herdofmacs-authrestart "$1" "# + authentication + " " + kind.rawValue
-        return "/bin/sh -c " + quote(command) + " herdofmacs-authrestart " + blob
+        let command = prepare + " " + quote(script) + #" herdofmacs-authrestart "$@""#
+        return "/bin/sh -c " + quote(command) + " herdofmacs-authrestart " + words.map { $0.isEmpty ? "''" : $0 }.joined(separator: " ")
+    }
+    static func sshArguments(_ login: String, _ command: String, terminal: Bool) -> [String] {
+        ["-S", "none", terminal ? "-t" : "-T"] + RemoteSessions.options + ["--", login, command]
     }
 
     // Stock macOS tools let setup run without a herd binary on the target.
     private static let installScript = #"""
     set -eu
     umask 077
+    [ "$(/usr/bin/uname -s)" = Darwin ] || { echo 'The target must run macOS' >&2; exit 1; }
     user=$(/usr/bin/id -un)
     uid=$(/usr/bin/id -u)
     case "$user" in

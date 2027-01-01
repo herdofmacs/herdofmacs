@@ -6,7 +6,7 @@ struct SavedMachines {
     /// From `session_hosts`, as typed.
     let answered: [String]
 
-    private static func host(_ login: String) -> String { login.components(separatedBy: "@").last!.lowercased() }
+    static func host(_ login: String) -> String { login.components(separatedBy: "@").last!.lowercased() }
 
     /// Reads only what was saved here and the names in the vault: it opens no connection and decrypts nothing.
     func list() throws -> String {

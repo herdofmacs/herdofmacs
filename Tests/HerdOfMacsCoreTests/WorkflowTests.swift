@@ -659,7 +659,7 @@ final class SessionAndInstallTests: TemporaryTest {
     }
     func testLinuxOffersOnlyWhatWorksThere() throws {
         let plain: Application.Paint = { text, _ in text }, hidden = Command.all.filter { command in !Command.linux.contains { $0.name == command.name } }
-        XCTAssertEqual(Command.linux.count, 13)
+        XCTAssertEqual(Command.linux.count, 14)
         let texts = [Application.help(Command.linux, plain), Application.help(for: Command.linux, plain)] + (try ["bash", "zsh", "fish"].map { try Completions.script($0, for: Command.linux) })
         for text in texts {
             for word in ["Telegram", "tempwatch", "thermals", "credentials", "outdated", "Screen Sharing"] { XCTAssertFalse(text.contains(word), "\(word) in \(text)") }
@@ -696,7 +696,7 @@ final class SessionAndInstallTests: TemporaryTest {
             "run command",                                              // Runs these commands in a terminal
             "connect machine", "connect session",                       // Open a window or a terminal
             "list machines",                                            // They are for those two
-            "add machine", "reboot machine",                            // Never in Telegram: a restarted Mac can stop at FileVault
+            "add machine", "reboot machine", "remove machine",           // Never in Telegram: a restarted Mac can stop at FileVault
             "print completions",                                        // For a shell; Telegram has its menu
             "version",                                                  // /read_vitals shows it
         ]

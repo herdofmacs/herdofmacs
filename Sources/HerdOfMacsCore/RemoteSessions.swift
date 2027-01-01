@@ -66,6 +66,11 @@ struct RemoteSessions {
         if let same = saved.firstIndex(where: { Self.machine($0) == Self.machine(host) }) { saved[same] = host } else { saved.append(host) }
         do { try atomicWrite(saved.joined(separator: "\n") + "\n", to: hostsFile) } catch { log("Cannot remember \(host)", error: error) }
     }
+    func forget(_ host: String) {
+        guard let hostsFile else { return }
+        let kept = answered.filter { Self.machine($0) != Self.machine(host) }
+        do { try atomicWrite(kept.map { $0 + "\n" }.joined(), to: hostsFile) } catch { log("Cannot forget \(host)", error: error) }
+    }
     /// herd's sessions first, then the others, each by name.
     static func ordered(_ listing: String) -> [(session: String, agent: String)] {
         // The prefix skips anything the login shell's profile prints.

@@ -159,6 +159,12 @@ func writeSecret(_ reference: String, password: String, home: URL, config: Strin
     try process.send(arguments: (promptRefusal(by: ProcessInfo.processInfo.environment) == nil ? [] : ["--no-pinentry"]) + arguments + ["secret", "store", "--", reference], input: input, home: home, gpgHome: keyring)
 }
 
+func forgetSecret(_ reference: String, home: URL, config: String?, vault: String?, gpgHome: String?,
+                  process: SecretProcess = SecretProcess(timeout: 300)) throws {
+    try process.send(arguments: (promptRefusal() == nil ? [] : ["--no-pinentry"]) + secretArguments(home: home, config: config, vault: vault)
+        + ["secret", "forget", "--ignore-not-found", "--", reference], input: Data(), home: home, gpgHome: credentialPath(gpgHome ?? "~/.gnupg", home: home))
+}
+
 /// dotsecenv lists names when it gets none.
 func secretNames(home: URL, config: String?, vault: String?, gpgHome: String?, process: SecretCapturing) throws -> Set<String> {
     let text = try process.capture(arguments: ["--no-pinentry"] + secretArguments(home: home, config: config, vault: vault) + ["secret", "get"],

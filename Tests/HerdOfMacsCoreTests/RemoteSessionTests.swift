@@ -159,6 +159,8 @@ final class RemoteSessionTests: XCTestCase {
         answers = ["command -v herd": ProcessResult(status: 255, output: "ssh: Could not resolve hostname typo")]
         XCTAssertThrowsError(try sessions.list(host: "typo"))
         XCTAssertEqual(sessions.hosts, ["me@Studio", "attic"])
+        sessions.forget("studio")
+        XCTAssertEqual(sessions.hosts, ["attic"])
     }
     func testListsEveryMachineAndNamesOneThatDoesNotAnswer() throws {
         let sessions = try known("me@studio\nattic\n")
