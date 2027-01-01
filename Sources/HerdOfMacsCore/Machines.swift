@@ -151,6 +151,7 @@ final class Machines {
             let age = now - machine.lastSeen
             if age <= Self.contactLimit { return ("🟢", "connected") }
             let seen = "last seen \(String(stamp(Date(timeIntervalSince1970: machine.lastSeen)).prefix(16)))"
+            if machine.announced == "locked" { return ("🔒", "GPG key locked, \(seen)") }
             return age <= Self.idleAfter ? ("🟡", seen) : ("💤", "idle, \(seen)")
         }
     }

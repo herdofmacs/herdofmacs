@@ -896,8 +896,10 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
 - **Gateway down:** no Mac gets commands until it returns. Alerts still arrive.
 - **Security:** the connection uses TLS with a key made from the bot token, and Tailscale must
   confirm that the caller is your own device. It carries only the bot's commands. The gateway
-  listens on TCP port 47600 of its Tailscale address. A tailnet with its own access rules must
-  allow that port between your Macs.
+  listens on TCP port 47600 of its Tailscale address. On port 47601, a Mac whose GPG key is locked reports that and
+  passes on its alerts. It cannot make the TLS key then, so Tailscale alone encrypts that connection and confirms the
+  caller, which must be a Mac that you allowed. No command passes there. A tailnet with its own access rules must
+  allow both ports between your Macs.
 - **Remove a Mac:** use `/remove_client`. If `herd` still runs there as a client, it asks to join
   again within about a minute: tap **Allow** to add it back, or **Refuse** to keep it out. To
   stop it from asking, set `role: notifier` on it and run `herd install`.
@@ -936,7 +938,8 @@ cache settings alone. See dotsecenv's
 - **Updates** are skipped, and Telegram says so. After the unlock, send `/run_update` or wait for the next
   scheduled one.
 - **A bot that starts** waits for the key, and goes on within 30 seconds after the unlock. Until then, this Mac
-  takes no commands and its alerts wait. The last 50 messages are kept, for 24 hours. One that arrives more than
+  takes no commands and its alerts wait. A `client` tells the gateway, which posts 🔒 in that Mac's topic and passes
+  on its alerts as plain text, without buttons. This needs Tailscale and the same version on both. The last 50 messages are kept, for 24 hours. One that arrives more than
   5 minutes late says when it was written.
 - **`herd install`** changes nothing, so the running bot keeps working.
 

@@ -77,15 +77,18 @@ terminal, costs a command on every Mac for each version and protects nothing mor
 
 ### The ping
 
-- A waiting client connects to TCP 47601 on each of the owner's Macs, every minute. Only a gateway listens there,
+- A waiting client connects to TCP 47601 on each of the owner's Macs, each time it has tried its key. Only a gateway listens there,
   on its Tailscale address. There is no TLS: Tailscale encrypts the connection.
 - The gateway accepts it only if `Tailnet.owned` confirms the device **and** you allowed that device before. The
   device ID comes from Tailscale, not from the message, so a Mac can speak only for itself.
-- It carries the `herd` version and the saved alerts as plain text, at most 4,000 characters each. The gateway
-  writes the 🔒 text itself. It adds no buttons and runs nothing. It answers with the last alert that Telegram accepted.
+- It carries up to 10 saved alerts as plain text, at most 3,800 characters each. The rest follow in the next ping. The gateway
+  writes the 🔒 text itself. It adds no buttons and runs nothing. It answers each alert after Telegram accepted it, and
+  the client then deletes it.
 - The gateway never sends a command, topic or token on this port. A ping cannot add a Mac.
 - It saves `locked` in the existing `announced` column, so a restart of the gateway repeats nothing. An older
   version reads any other value as "not connected".
+- A locked Mac that then goes to sleep gets no idle message; `/list_clients` shows when it was last connected.
+- Another account on one of the owner's Macs could listen on the port and read these alerts. They hold no secrets.
 - A gateway with an older version does not listen there. The Mac then becomes idle, as now.
 - A tailnet with its own access rules must allow the port.
 

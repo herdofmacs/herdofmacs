@@ -7,7 +7,8 @@ import Network
 
 /// One JSON line on the connection between the gateway and a client.
 struct LinkMessage: Codable, Equatable {
-    enum Kind: String, Codable { case hello, welcome, waiting, refused, command, done, alive }
+    /// The last two are only for `LockedPing`.
+    enum Kind: String, Codable { case hello, welcome, waiting, refused, command, done, alive, locked, alert }
     static let version = 1
     var kind: Kind
     var version: Int? = nil, name: String? = nil
@@ -26,7 +27,7 @@ struct LinkMessage: Codable, Equatable {
 final class LinkConnection {
     static let port: UInt16 = 47600
     private static let maximumLine = 64 * 1024
-    private let connection: NWConnection
+    private let connection: NWConnection, inboxLimit: Int
     private let queue = DispatchQueue(label: "herdofmacs.link")
     private let lock = NSLock()
     private var buffer = Data(), inbox: [LinkMessage] = [], closed = false, badKey = false, heard = Date()
@@ -43,8 +44,8 @@ final class LinkConnection {
         tcp.connectionTimeout = 8
         return NWParameters(tls: tls, tcp: tcp)
     }
-    init(_ connection: NWConnection) {
-        self.connection = connection
+    init(_ connection: NWConnection, inboxLimit: Int = 1000) {
+        self.connection = connection; self.inboxLimit = inboxLimit
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .waiting(let error), .failed(let error):
@@ -91,7 +92,7 @@ final class LinkConnection {
         locked {
             buffer.append(data); heard = Date()
             while let end = buffer.firstIndex(of: 10) {
-                guard let message = try? JSONDecoder().decode(LinkMessage.self, from: buffer[buffer.startIndex..<end]), inbox.count < 1000 else { return false }
+                guard let message = try? JSONDecoder().decode(LinkMessage.self, from: buffer[buffer.startIndex..<end]), inbox.count < inboxLimit else { return false }
                 inbox.append(message)
                 buffer = Data(buffer[(end + 1)...])
             }
@@ -119,6 +120,7 @@ final class LinkServer {
     private var telegram: Telegram, listener: NWListener?, address: String?
     /// When this Mac last began to listen without a break.
     private var listeningSince = Date(), lastCheck = Date()
+    private(set) lazy var locked = LockedPingServer(machines: machines) { [unowned self] in current }
     /// This Mac's own name and topic.
     var own: (name: String, topic: TopicFile)?
     init(machines: Machines, tailnet: Tailnet, telegram: Telegram) {
@@ -179,6 +181,8 @@ final class LinkServer {
             if status.state == .running, let host = status.address, needsListener(host) {
                 do { try listen(on: host) } catch { log("Could not open the link for other Macs", error: error) }
             }
+            do { try locked.listen(on: status.state == .running ? status.address : nil, identify: identify) }
+            catch { log("Could not open the port for Macs with a locked key", error: error) }
             do { try await announce() } catch { log("Could not report the other Macs", error: error) }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
@@ -251,6 +255,8 @@ final class LinkServer {
             }
             guard machine.state == .allowed else { continue }
             let chat = machine.topic.map(telegram.copy(inTopic:)) ?? telegram
+            // Its last contact from before a restart is not a return.
+            if machine.announced == "locked", machine.lastSeen <= locked.lastPing(machine.id) { continue }
             if machine.announced != "connected", age <= Machines.contactLimit, machine.announced.isEmpty || now - machine.connectedSince >= Machines.steadyAfter {
                 if machine.announced.isEmpty { try await telegram.send(BotReply(naming: machine.name, "👋 \(machine.name) joined"), silent: true) }
                 else { try await chat.send(BotReply(naming: machine.name, "🟢 \(machine.name) is connected again"), silent: true) }
@@ -341,7 +347,7 @@ final class LinkClient {
         }
         if found.count > 1 { return (nil, [.text("Two Macs say that they are the gateway: ")] + names(found.map(\.0.name), " and ") + [.text(". Set telegram.role to client on one.")], nil) }
         if !wrongKey.isEmpty { return (nil, names(wrongKey, ", ") + [.text(" has a different bot token. Store the same token on both Macs.")], nil) }
-        return (nil, [.text("I can't reach the gateway over Tailscale. Check that it is on and that telegram.role is gateway there.")], nil)
+        return (nil, [.text("I can't reach the gateway over Tailscale. Check that it is on and that telegram.role is gateway there. If it just restarted, run \(Credentials.unlockCommand) there.")], nil)
     }
     /// Runs until the connection ends. Returns whether the gateway accepted this one.
     private func receive(_ link: LinkConnection, first: LinkMessage?) async -> Bool {

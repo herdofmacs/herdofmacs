@@ -190,7 +190,15 @@ public enum Application {
             guard settings.telegramEnabled else { throw VitalsError("Telegram is off: config.yaml sets telegram.enabled to false") }
             signal(SIGHUP, mv_request_reload)
             guard settings.runsBot else { throw VitalsError("config.yaml sets telegram.role to notifier, so this Mac only sends alerts") }
-            guard let credentials = try await Credentials.whenUnlocked({ try Credentials.load(paths, settings: settings) }) else { return 0 }
+            func tellGateway() async {
+                #if os(macOS)
+                let tailnet = Tailnet(runner: runner)
+                guard settings.telegramRole == .client, tailnet.fullyAwake() else { return }
+                do { try await LockedPing.send(to: tailnet.status().macs, outbox: Outbox(paths: paths)) }
+                catch { log("Could not tell the gateway that the GPG key is locked", error: error) }
+                #endif
+            }
+            guard let credentials = try await Credentials.whenUnlocked(waiting: tellGateway, { try Credentials.load(paths, settings: settings) }) else { return 0 }
             let telegram = Telegram(credentials)
             mv_watch_shutdown()
             let power = PowerEvents(machineName: settings.machineName, stateFile: paths.data.appendingPathComponent("last_boot"),
