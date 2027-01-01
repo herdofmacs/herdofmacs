@@ -63,7 +63,7 @@ struct Command {
                 text: "Start an agent session to control from its mobile app. Asks which trusted folder if no directory is given. With --machine, starts it on that Mac over SSH and attaches to it"),
         Command("list", "sessions", [Option(name: "--all"), machine],
                 text: "List running Claude and Codex sessions, here or on another Mac over SSH. With --all, lists them here and on every machine that --machine reached before"),
-        Command("list", "machines", text: "On the gateway: list your Macs and when each was last connected"),
+        Command("list", "clients", text: "On the gateway: list the Macs in the Telegram chat and when each was last connected"),
         Command("list", "directories", text: "List the trusted folders Telegram can start a session in"),
         Command("list", "outdated", text: "List available updates without installing them"),
         Command("connect", "machine", operands: ["[user@]host"], text: "Open Screen Sharing to another Mac"),
@@ -74,7 +74,7 @@ struct Command {
                 text: "Let this machine restart another Mac past FileVault. Deploys a restricted restart key over normal SSH, and asks for an optional password to store, or reads stdin"),
         Command("reboot", "machine", [Option(name: "--password-secret", value: "reference"), dryRun], operands: ["[host]"],
                 text: "Restart another Mac past FileVault once. `herd reboot machine` without a host asks which"),
-        Command("remove", "machine", operands: ["[host]"], text: "On the gateway: remove a Mac from the chat, by its Tailscale name"),
+        Command("remove", "client", operands: ["[host]"], text: "On the gateway: remove a Mac from the Telegram chat, by its Tailscale name"),
         Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
         Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
         Command("print", "completions", operands: ["bash|zsh|fish"], text: "Print a script that completes these commands in your shell"),
@@ -95,7 +95,7 @@ struct Command {
     /// What a verb with several commands is for.
     static let summaries = ["read": "Print a report or a reading", "check": "Test a part of the setup", "run": "Run a job in this terminal",
                             "list": "List what you have", "connect": "Open another Mac's screen, or a session"]
-    private static let spellings = [["session", "sessions", "s"], ["machine", "machines", "m"], ["directories", "directory", "dir", "d"], ["outdated", "o"]]
+    private static let spellings = [["session", "sessions", "s"], ["machine", "machines", "m"], ["client", "clients", "c"], ["directories", "directory", "dir", "d"], ["outdated", "o"]]
 
     var name: String { noun.isEmpty ? verb : "\(verb) \(noun)" }
     var telegramName: String { Self.normalized(name.replacingOccurrences(of: " ", with: "-")).replacingOccurrences(of: "-", with: "_") }

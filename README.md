@@ -377,18 +377,19 @@ something prints its help and runs nothing.
 | `herd run healthcheck`, `tempwatch`, `compact`, `bot` | Runs one background job once, or the bot |
 | `herd run command <name> [arguments]` | Runs a command as Telegram does, such as `herd run command run_update` |
 | `herd new session --agent claude\|codex [--name name] [directory]` | Starts an [agent session](#claude-and-codex-sessions) |
-| `herd list sessions`, `machines`, `directories`, `outdated` | Lists what Telegram lists |
+| `herd list sessions`, `clients`, `directories`, `outdated` | Lists what Telegram lists |
 | `herd connect session [name]` | Opens a running session in this terminal |
 | `herd connect [machine] [user@]host` | Opens Screen Sharing to another Mac |
 | `herd kill session [name]` | Ends an agent session |
 | `herd add [machine] user@host --rebootable` | Sets up [restart access](#remote-authenticated-restart) to another Mac |
 | `herd reboot [machine] host` | Restarts that Mac past FileVault |
-| `herd remove machine [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
+| `herd remove client [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
 | `herd install`, `uninstall` | Installs or removes the links and background jobs |
 | `herd print completions bash\|zsh\|fish` | Prints the [completions](#shell-completions) for your shell |
 | `herd version`, `help` | Prints the version, or the help |
 
 `session`, `sessions` and `s` are the same word. So are `machine`, `machines` and `m`;
+`client`, `clients` and `c`;
 `directories`, `directory`, `dir` and `d`; and `outdated` and `o`. A hyphen or an underscore
 can replace the space after the verb: `herd list-sessions`.
 
@@ -892,7 +893,7 @@ Where you send a command decides which Mac runs it:
 |---|---|---|
 | `/read_status`, `/read_vitals`, `/read_thermals`, `/read_swap`, `/list_outdated` and the other commands that only read | That Mac answers | Every connected Mac answers there, and offline Macs are listed |
 | `/run_update`, `/list_sessions`, `/kill_session`, `/new_session` | That Mac runs it | Shows a button for each Mac. The answer appears in the topic of the one you tap |
-| `/list_machines`, `/remove_machine` | Works only in the gateway's topic | The gateway answers |
+| `/list_clients`, `/remove_client` | Works only in the gateway's topic | The gateway answers |
 
 Update every Mac to the same version. A version from before the verbs does not know `/run_update`; send
 `/update` in that Mac's own topic.
@@ -904,7 +905,7 @@ the first client joins.
 Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later versions ignore.
 [Replace them](.releasetools/mind-the-diff/) before you update.
 
-- **Idle Macs:** `/list_machines` shows the `herd` version of each Mac and when it was last connected. After 10 minutes
+- **Idle Macs:** `/list_clients` shows the `herd` version of each Mac and when it was last connected. After 10 minutes
   without contact a Mac is idle. A silent message in its topic says when it
   becomes idle or returns.
   Clients still announce a boot or shutdown, but a restart of their bot only when its version changed.
@@ -920,14 +921,14 @@ Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later ve
   confirm that the caller is your own device. It carries only the bot's commands. The gateway
   listens on TCP port 47600 of its Tailscale address. A tailnet with its own access rules must
   allow that port between your Macs.
-- **Remove a Mac:** use `/remove_machine`. If `herd` still runs there as a client, it asks to join
+- **Remove a Mac:** use `/remove_client`. If `herd` still runs there as a client, it asks to join
   again within about a minute: tap **Allow** to add it back, or **Refuse** to keep it out. To
   stop it from asking, set `role: notifier` on it and run `herd install`.
-- **Add a refused Mac:** use `/remove_machine` for it, then tap **Allow** when it asks again.
+- **Add a refused Mac:** use `/remove_client` for it, then tap **Allow** when it asks again.
 - **Different versions:** a client with version 0.7.0 or earlier answers commands from the main
   chat in its own topic, and one with version 0.11.0 or earlier shows as `version unknown` in
-  `/list_machines`. Update all your Macs together.
-- **Lost Mac:** remove it from Tailscale and with `/remove_machine`, then
+  `/list_clients`. Update all your Macs together.
+- **Lost Mac:** remove it from Tailscale and with `/remove_client`, then
   [replace the token](#gpg-availability-and-rotation) on every Mac.
 
 ### GPG availability and rotation
@@ -1050,8 +1051,8 @@ new_session - [--agent <agent>] [--name <name>] [<owner>/<repo>] — Start Claud
 list_sessions - List running Claude and Codex sessions
 kill_session - [name] — End a Claude or Codex session; with no name, pick one
 list_directories - Trusted folders in ~/git you can start a session in
-list_machines - Your Macs, their versions and when each was last connected
-remove_machine - Pick a Mac to remove from this chat
+list_clients - The Macs in this chat, their versions and when each was last connected
+remove_client - Pick a Mac to remove from this chat
 help - List all commands
 ```
 
@@ -1080,8 +1081,8 @@ case. A verb alone, such as `/list`, answers with a button for each command that
 | `/list_sessions` | Lists running Claude and Codex sessions |
 | `/list_directories` | Lists the folders under `~/git` each agent trusts, i.e. where a session can start |
 | `/kill_session [name]` | With no name, shows session buttons; selecting one ends it; its conversation stays available to `claude --resume` / `codex resume` |
-| `/list_machines` | On the [gateway](#several-macs-in-one-chat): your Macs, their `herd` versions, and when each was last connected |
-| `/remove_machine` | On the gateway: shows a button for each Mac and removes the one you tap |
+| `/list_clients` | On the [gateway](#several-macs-in-one-chat): the Macs in this chat, their `herd` versions, and when each was last connected |
+| `/remove_client` | On the gateway: shows a button for each Mac and removes the one you tap |
 | `/help` | Lists all commands |
 
 The bot only answers messages from `TELEGRAM_CHAT_ID` that start with `/`, and

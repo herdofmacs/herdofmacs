@@ -208,7 +208,7 @@ final class LinkServer {
                 if Date().timeIntervalSince(alive) >= 30 { alive = Date(); link.send(LinkMessage(kind: .alive)) }
                 guard let machine = try machines.machine(id) else { return }
                 var state = LinkMessage(kind: .waiting)
-                if machine.state == .refused { state.kind = .refused; state.text = "You refused this Mac. Use /remove_machine in the main chat to let it ask again." }
+                if machine.state == .refused { state.kind = .refused; state.text = "You refused this Mac. Use /remove_client in the main chat to let it ask again." }
                 if machine.state == .allowed {
                     if machine.topic == nil, Date().timeIntervalSince(triedTopic) >= 60 {
                         triedTopic = Date()

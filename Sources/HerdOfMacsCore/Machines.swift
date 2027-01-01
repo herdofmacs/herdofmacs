@@ -36,7 +36,8 @@ final class Machines {
         let version: String?
     }
     struct Command: Equatable { let id: Int64, machine: String, text: String, received: Double, mainChat: Bool }
-    static let commands: Set<String> = ["list_machines", "remove_machine", "allow_machine", "refuse_machine"]
+    /// The last two are only in buttons, and keep their names: the question to join is asked once, maybe by the previous version.
+    static let commands: Set<String> = ["list_clients", "remove_client", "allow_machine", "refuse_machine"]
     /// In the main chat, these ask for a Mac.
     static let targeted: Set<String> = ["run_update", "list_sessions", "kill_session", "new_session"]
     /// In the main chat, every connected Mac answers these.
@@ -170,24 +171,24 @@ extension CommandDispatcher {
             return BotReply(text: settings.telegramRole == .client ? "Send this in the main chat: the gateway keeps the list."
                 : "This Mac works alone. To add others, set telegram.role to gateway in config.yaml and restart the bot.")
         }
-        let reads = command.name == "list_machines" || command.arguments.isEmpty
+        let reads = command.name == "list_clients" || command.arguments.isEmpty
         // The bot creates the database at its start.
         guard FileManager.default.fileExists(atPath: paths.database.path) else { return BotReply(text: "No other Macs.") }
         let machines = Machines(try Database(paths.database, readOnly: reads))
-        if command.name == "list_machines" {
+        if command.name == "list_clients" {
             try command.validateArity(0...0)
             return BotReply(blocks: [try machines.list(gateway: settings.machineName, version: Application.release, now: now.timeIntervalSince1970)])
         }
-        if command.name == "remove_machine" && command.arguments.isEmpty {
+        if command.name == "remove_client" && command.arguments.isEmpty {
             let all = try machines.all(), hosts = Tailnet(runner: runner).hosts()
             let buttons = all.map { machine -> [BotReply.Button] in
-                guard let known = hosts[machine.id] else { return [.init(text: machine.name, data: "/remove_machine \(machine.id)")] }
-                let data = "/remove_machine \(known.host)"
+                guard let known = hosts[machine.id] else { return [.init(text: machine.name, data: "/remove_client \(machine.id)")] }
+                let data = "/remove_client \(known.host)"
                 if all.filter({ hosts[$0.id]?.host == known.host }).count == 1, data.utf8.count <= BotReply.maxButtonData {
                     return [.init(text: known.host, data: data)]
                 }
                 // Tailscale keeps the names apart, so this is for a list it no longer matches.
-                return [.init(text: "\(known.host) \(known.address)", data: "/remove_machine \(machine.id)")]
+                return [.init(text: "\(known.host) \(known.address)", data: "/remove_client \(machine.id)")]
             }
             return buttons.isEmpty ? BotReply(text: "No other Macs.") : BotReply(text: "Remove which Mac? It then gets no commands.", buttons: buttons)
         }
@@ -197,7 +198,7 @@ extension CommandDispatcher {
             // A Tailscale name, when exactly one Mac in the list has it.
             let hosts = Tailnet(runner: runner).hosts()
             let named = try machines.all().filter { hosts[$0.id]?.host == command.arguments[0].lowercased() }
-            guard named.count <= 1 else { throw VitalsError("\(named.count) Macs are named \(command.arguments[0]). Run herd remove machine for their IDs.") }
+            guard named.count <= 1 else { throw VitalsError("\(named.count) Macs are named \(command.arguments[0]). Run herd remove client for their IDs.") }
             found = named.first
         }
         guard let machine = found else { throw VitalsError("That Mac is no longer in the list") }
@@ -208,7 +209,7 @@ extension CommandDispatcher {
             return BotReply(naming: machine.name, "\(machine.name) is allowed. Its topic appears when it connects.")
         case "refuse_machine":
             try machines.set(machine.id, state: .refused)
-            return BotReply(naming: machine.name, "\(machine.name) is refused. To let it ask again, use /remove_machine.")
+            return BotReply(naming: machine.name, "\(machine.name) is refused. To let it ask again, use /remove_client.")
         default:
             // A removed Mac may only ask again; it receives nothing until it is allowed.
             try machines.remove(machine.id)
