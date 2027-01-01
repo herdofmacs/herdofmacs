@@ -893,13 +893,15 @@ Update every Mac to the same version. A version from before the verbs does not k
 `/update` in that Mac's own topic.
 
 Each Mac sends its alerts and update reports to its own topic. The main chat says when a Mac
-joins, becomes idle or returns. The gateway gets its topic when the first client joins.
+joins, and that Mac's topic says when it becomes idle or returns. The gateway gets its topic when
+the first client joins.
 
 Version 0.5.0 used `telegram.commands` and `telegram.other_macs`, which later versions ignore.
 [Replace them](.releasetools/mind-the-diff/) before you update.
 
 - **Idle Macs:** `/list_machines` shows the `herd` version of each Mac and when it was last connected. After 10 minutes
-  without contact a Mac is idle. A silent message says when a Mac joins, becomes idle or returns.
+  without contact a Mac is idle. A silent message in its topic says when it
+  becomes idle or returns.
   Clients still announce a boot or shutdown, but a restart of their bot only when its version changed.
 - **Offline Macs:** the gateway keeps a command for 1 hour, then drops it and says so.
 - **Tailscale down:** by default, `herd` leaves Tailscale off. To let it turn Tailscale back on and

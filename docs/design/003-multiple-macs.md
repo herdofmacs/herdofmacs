@@ -90,7 +90,8 @@ the age just before running, so a Mac that sleeps in between is covered too.
 ```
 
 - **Idle** means 10 minutes without contact, the limit that the menu bar already uses.
-- The gateway sends a silent message when a Mac joins, becomes idle and returns.
+- The gateway sends a silent message when a Mac joins, in the main chat, and when it becomes idle
+  or returns, in that Mac's topic.
 - A returning Mac must stay in contact for 2 minutes before the message is sent.
 - A sleeping Mac wakes briefly by itself. It makes contact only when `pmset -g systemstate`
   lists `Graphics`, which should mean that it is fully awake. Brief wake-ups cause no messages.

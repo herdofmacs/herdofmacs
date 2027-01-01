@@ -322,7 +322,8 @@ extension Telegram: BotTransport {
         guard let id = topic?["message_thread_id"] as? Int64 else { throw VitalsError("Telegram returned no topic") }
         return id
     }
-    func inTopic(_ id: Int64) -> BotTransport {
+    func inTopic(_ id: Int64) -> BotTransport { copy(inTopic: id) }
+    func copy(inTopic id: Int64) -> Telegram {
         let copy = Telegram(credentials, session: session)
         copy.topic = { id }; copy.topicLost = topicLost
         return copy
