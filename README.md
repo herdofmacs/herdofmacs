@@ -1387,7 +1387,7 @@ of that time, and `N` still limits them. To see the problems of the last six hou
 herd get logs --level WARN --since 6h --pretty
 ```
 
-Once a day, at 00:00 UTC, the health check moves the log to `~/.local/share/herdofmacs/logs` and a new one starts.
+Once a day, at 00:00 UTC, the health check moves the log to `~/.local/share/herdofmacs/logs/herdofmacs-<date and time>.log` and a new one starts.
 It deletes each older file 8 days after its last line. During an update, the move waits. `herd get logs` reads the
 older files too. To change this, set `log.rotate_every` and `log.keep` in `config.yaml` to hours or days, such as `12h`.
 
