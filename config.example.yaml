@@ -71,7 +71,7 @@ energy:
   price_per_kwh: 0.3623
   currency: €
 
-# The background jobs share one log, ~/.local/state/herdofmacs/herdofmacs.jsonl. Older files move to
+# The background jobs share one log, ~/.local/state/herdofmacs/herdofmacs.log. Older files move to
 # ~/.local/share/herdofmacs/logs.
 log:
   rotate_every: 1d  # hours or days, such as 12h or 1d. Counts from 00:00 UTC
