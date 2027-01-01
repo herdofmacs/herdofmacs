@@ -31,7 +31,7 @@ final class JobLogTests: TemporaryTest {
     private func reader(_ lines: [String]) throws -> LogReader {
         let file = directory.appendingPathComponent("log.jsonl")
         try atomicWrite(lines.map { $0 + "\n" }.joined(), to: file)
-        return LogReader(path: file.path)
+        return LogReader(path: file.path, older: [])
     }
     func testGetLogsPrintsTheNewestLinesFirstAndFiltersByLevel() throws {
         let log = JobLog(job: "bot")
@@ -41,7 +41,7 @@ final class JobLogTests: TemporaryTest {
         XCTAssertEqual(try get(nil), ["Fatal error: crash"] + lines.reversed())
         XCTAssertEqual(try get(.WARN), ["Fatal error: crash", lines[1], lines[0]], "A crash has no level and always shows")
         XCTAssertEqual(try get(.WARN, 2), ["Fatal error: crash", lines[1]], "The limit counts lines that match")
-        XCTAssertThrowsError(try LogReader(path: directory.path + "/none").lines(level: nil, limit: 1, pretty: false)) { XCTAssertTrue("\($0)".contains("herd install")) }
+        XCTAssertThrowsError(try LogReader(path: directory.path + "/none", older: []).lines(level: nil, limit: 1, pretty: false)) { XCTAssertTrue("\($0)".contains("herd install")) }
     }
     func testPrettyLogsMarkEachPartAndDropControlCharacters() throws {
         let line = try XCTUnwrap(JobLog(job: "bot").line("Failed", level: .ERR, fields: ["error": "one\n\u{1B}[2Jtwo", "avg_c": decimal(57.24), "alerted": false, "streak": 1, "issues": ["a", "b"]], now: start))
@@ -51,6 +51,55 @@ final class JobLogTests: TemporaryTest {
         ])
         let colored = try reader.lines(level: nil, limit: 1, pretty: true) { "<\($1)>\($0)</>" }[0]
         for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<1>bot        </>", "<36>streak</>=1", "<31>one"] { XCTAssertTrue(colored.contains(part), colored) }
+    }
+    func testTheLogRotatesOnceADayAndKeepsEightDays() throws {
+        let file = directory.appendingPathComponent("log.jsonl"), rotation = LogRotation(path: file.path, archive: paths.data)
+        let log = JobLog(job: "tempwatch", path: file.path)
+        func day(_ number: Int) -> Date { start.addingTimeInterval(Double(number) * 86400) }
+        try rotation.rotate(every: 86400, now: start)
+        XCTAssertEqual(rotation.older, [], "No log yet")
+        log.write("Fatal error: crash")
+        for number in 0..<12 {
+            try rotation.rotate(every: 86400, now: day(number))
+            // The name holds the first line's time and the age counts from the last line.
+            if let newest = rotation.older.first { try FileManager.default.setAttributes([.modificationDate: day(number - 1).addingTimeInterval(86399.5)], ofItemAtPath: newest.path) }
+            log.write(try XCTUnwrap(log.line("day \(number)", level: .INFO, fields: [:], now: day(number))))
+            try rotation.rotate(every: 86400, now: day(number).addingTimeInterval(86399))
+            XCTAssertTrue(readText(file).contains("day \(number)"), "The same UTC day stays in one file")
+        }
+        XCTAssertEqual(rotation.older.count, 8)
+        XCTAssertEqual(rotation.older.last?.lastPathComponent, "herdofmacs-2026-01-04T000000.250Z.jsonl")
+        let lines = try LogReader(path: file.path, older: rotation.older).lines(level: nil, limit: 3, pretty: false)
+        XCTAssertEqual(lines.map { JobLog.last("tempwatch", in: $0) }, ["day 11", "day 10", "day 9"], "herd get logs goes on in the older files")
+        try rotation.rotate(every: 86400, now: day(12)) { true }
+        XCTAssertTrue(readText(file).contains("day 11"), "An update puts the move off")
+        XCTAssertEqual(rotation.older.map(\.lastPathComponent).last, "herdofmacs-2026-01-05T000000.250Z.jsonl", "The deletion goes on")
+    }
+    func testAnOpenOutputFollowsTheRotatedLogAndNothingElse() throws {
+        let file = directory.appendingPathComponent("log.jsonl"), other = directory.appendingPathComponent("other.txt")
+        let rotation = LogRotation(path: file.path, archive: paths.data), log = JobLog(job: "bot", path: file.path)
+        log.write(try XCTUnwrap(log.line("old", level: .INFO, fields: [:], now: start)))
+        let bot = try XCTUnwrap(JobLog.handle(file.path)), redirected = try XCTUnwrap(JobLog.handle(other.path))
+        try rotation.rotate(every: 3600, now: start.addingTimeInterval(3600))
+        bot.write(Data("late\n".utf8))
+        for text in ["one\n", "two\n"] {
+            rotation.follow([bot.fileDescriptor, redirected.fileDescriptor])
+            bot.write(Data(text.utf8)); redirected.write(Data(text.utf8))
+        }
+        XCTAssertTrue(readText(try XCTUnwrap(rotation.older.first)).hasSuffix("late\n"), "A line between the move and the switch is kept")
+        XCTAssertEqual(readText(file), "one\ntwo\n")
+        XCTAssertEqual(readText(other), "one\ntwo\n")
+        try FileManager.default.removeItem(at: file)
+        rotation.follow([bot.fileDescriptor]); bot.write(Data("three\n".utf8))
+        XCTAssertEqual(readText(file), "three\n", "A deleted log comes back")
+    }
+    func testTheRotationIntervalIsHoursOrDaysUpToEightDays() throws {
+        for (text, hours) in ["{}": 24, "log: {rotate_every: 12h}": 12, "log: {rotate_every: 8d}": 192] as [String: Double] {
+            XCTAssertEqual(try Settings.parse(text).logInterval, hours * 3600)
+        }
+        for text in ["0d", "9d", "1", "1w", "-1d", "200h", "1.5d"] {
+            XCTAssertThrowsError(try Settings.parse("log: {rotate_every: \"\(text)\"}"), text) { XCTAssertTrue("\($0)".contains("log.rotate_every")) }
+        }
     }
     func testAChildProcessDoesNotWriteTheJobLog() {
         XCTAssertNil(ProcessRunner(environment: [JobLog.variable: "update"]).environment[JobLog.variable])

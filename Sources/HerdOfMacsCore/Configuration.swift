@@ -23,6 +23,7 @@ struct Settings: Decodable {
     }
     struct Ntfy: Decodable { var topic: String }
     struct Tailscale: Decodable { var auto_restart: Bool? }
+    struct Log: Decodable { var rotate_every: String? }
     var machine_name: String?
     var features: Features?
     var tempwatch: Temperature?
@@ -34,6 +35,14 @@ struct Settings: Decodable {
     var authrestart: AuthRestart?
     var ntfy: Ntfy?
     var tailscale: Tailscale?
+    var log: Log?
+    /// Nil when the text is not valid, which `parse` refuses.
+    var logInterval: TimeInterval? {
+        let text = log?.rotate_every ?? "1d"
+        guard text.range(of: #"\A[1-9][0-9]{0,2}[hd]\z"#, options: .regularExpression) != nil, let count = Double(text.dropLast()) else { return nil }
+        let interval = count * (text.hasSuffix("d") ? 86400 : 3600)
+        return interval <= LogRotation.keep ? interval : nil
+    }
     var tailscaleAutoRestart: Bool { tailscale?.auto_restart ?? false }
     var missingMarketplaceSteps: [String] {
         guard let tools = update?.tools, !tools.isEmpty else { return [] }
@@ -84,6 +93,9 @@ struct Settings: Decodable {
         guard settings.energyPrice >= 0, settings.energyPrice.isFinite, (1...8).contains(settings.currency.count),
               settings.currency.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw VitalsError("energy.price_per_kwh in config.yaml must be 0 or more, and energy.currency 1 to 8 characters")
+        }
+        guard settings.logInterval != nil else {
+            throw VitalsError("log.rotate_every in config.yaml must be a number of hours or days up to 8d, such as 12h or 1d")
         }
         if let role = settings.telegram?.role, TelegramRole(rawValue: role) == nil {
             throw VitalsError("telegram.role in config.yaml must be gateway, client or notifier")

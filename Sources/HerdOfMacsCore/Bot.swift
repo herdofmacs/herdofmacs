@@ -483,6 +483,8 @@ actor BotLoop {
         }
         defer { farewell.cancel() }
         while mv_cancelled() == 0 && !Task.isCancelled {
+            // A quiet bot logs nothing for days, and a crash must still reach the current log.
+            if JobLog.current != nil { LogRotation.standard?.follow() }
             do { try await poll() }
             catch {
                 if mv_cancelled() != 0 { break }

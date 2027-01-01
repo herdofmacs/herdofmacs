@@ -101,6 +101,8 @@ shell files only bootstrap builds or forward old entry points.
 - Every job and the menu bar app log to `JobLog.file`, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
   (`logResult`), and more only for failures. Use `log(_:error:)` with fields, never `print` or `NSLog`, in code that they run.
   `HERDOFMACS_LOG_JOB` turns this on; `ProcessRunner` removes it, because callers read a child `herd`'s text.
+  The health check moves the log to `logs` in the data folder (`LogRotation`), never /tmp: macOS deletes files there after three days.
+  A process that runs for long must call `LogRotation.follow`, or it goes on writing to the moved file.
 
 ## External commands and installation
 

@@ -34,7 +34,10 @@ package final class JobLog: @unchecked Sendable {
     private var problems: [String: (logged: Date, skipped: Int)] = [:]
     init(job: String, path: String? = nil) { self.job = job; self.path = path }
     /// One write for each line, so that lines of two processes never mix.
-    func write(_ line: String) { (path.flatMap(Self.handle) ?? .standardError).write(Data((line + "\n").utf8)) }
+    func write(_ line: String) {
+        if path == nil { LogRotation.standard?.follow() }
+        (path.flatMap(Self.handle) ?? .standardError).write(Data((line + "\n").utf8))
+    }
 
     /// Nil when the same problem was logged less than an hour ago.
     func line(_ message: String, level: LogLevel, fields: [String: Any], now: Date = Date()) -> String? {
