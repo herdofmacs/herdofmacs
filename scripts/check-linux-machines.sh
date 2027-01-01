@@ -2,7 +2,9 @@
 # Add, reboot and remove this container as a machine, with its real sshd, sudo and visudo. Only shutdown is a stub.
 # It adds a user and replaces /sbin/shutdown, so run it as root in a container that you throw away.
 set -euo pipefail
-[ "$(id -u)" = 0 ] && [ -n "${CI:-}" ] && [ -z "$(command -v shutdown)" ] || { echo "Run this only in a disposable CI container" >&2; exit 1; }
+if [ "$(id -u)" != 0 ] || [ -z "${CI:-}" ] || [ -n "$(command -v shutdown)" ]; then
+    echo "Run this only in a disposable CI container" >&2; exit 1
+fi
 password=synthetic-password
 useradd --create-home --shell /bin/bash --groups sudo tester
 echo "tester:$password" | chpasswd
@@ -36,7 +38,9 @@ expect "accepted" "herd reboot machine localhost"
 [ "$(cat /tmp/rebooted)" = "0 -r now" ] || { echo "shutdown did not run as root" >&2; exit 1; }
 rm /tmp/rebooted
 as_tester "ssh -o IdentitiesOnly=yes -i .ssh/herdofmacs-reboot-localhost -o IdentityFile=none localhost id" > /tmp/shell 2>&1 || true
-[ ! -s /tmp/shell ] && [ ! -e /tmp/rebooted ] || { echo "The reboot key did more than reboot:" >&2; cat /tmp/shell >&2; exit 1; }
+if [ -s /tmp/shell ] || [ -e /tmp/rebooted ]; then
+    echo "The reboot key did more than answer nothing:" >&2; cat /tmp/shell >&2; exit 1
+fi
 expect "needs the password of tester@localhost" "herd remove machine localhost"
 echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/check
 expect "Removed localhost." "herd remove machine localhost"
