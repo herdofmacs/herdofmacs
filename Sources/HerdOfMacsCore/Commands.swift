@@ -89,6 +89,7 @@ struct Command {
         Command("check", "credentials", text: "Verify dotsecenv access without printing values"),
         Command("check", "permissions", text: "Check whether macOS lets herd update other apps"),
         Command("unlock", "credentials", text: "Unlock the GPG key that reads the Telegram secrets. Reads the same vault and keyring as the background jobs, from any folder, and lets GPG ask for the passphrase"),
+        Command("restart", "bot", text: "Restart the Telegram bot, unless the GPG key is locked: it could not read its token then"),
         Command("run", "update", [dryRun, noNotify, Option(name: "--app")],
                 text: "Run topgrade, track results and restart jobs. With --app alone, update only HerdOfMacs.app with Homebrew and restart it"),
         Command("run", "healthcheck", [noNotify], text: "Collect metrics, store a check, send alerts"),
