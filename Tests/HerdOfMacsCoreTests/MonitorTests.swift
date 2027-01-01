@@ -53,6 +53,7 @@ final class MonitorTests: TemporaryTest {
         XCTAssertEqual(state(60, "CRITICAL"), .alert)
         XCTAssertEqual(state(60, "DEGRADED"), .alert)
         XCTAssertEqual(state(60, "HEALTHY", update: false), .ok)
+        XCTAssertEqual(state(60, "BUSY", update: false), .ok, "Work is not a problem")
         XCTAssertEqual(state(60, "HEALTHY"), .update)
     }
     func testOnlyAHigherVersionIsAnUpdate() {

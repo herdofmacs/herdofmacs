@@ -44,6 +44,7 @@ private struct Metric {
 private func light(_ status: String?) -> (color: String, label: String) {
     switch status {
     case "HEALTHY": return ("🟢", "HEALTHY")
+    case "BUSY": return ("🔵", "BUSY")
     case "DEGRADED": return ("🟠", "DEGRADED")
     case "CRITICAL": return ("🔴", "CRITICAL")
     default: return ("⚪", "Unknown")
