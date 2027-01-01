@@ -60,8 +60,8 @@ struct ParsedCommand: Equatable {
 
 /// A bot reply, optionally with inline buttons. A button's data is a
 /// command line, dispatched like a typed command when it is tapped.
-struct BotReply: Equatable {
-    struct Button: Equatable { let text: String; let data: String }
+struct BotReply: Equatable, Codable {
+    struct Button: Equatable, Codable { let text: String; let data: String }
     var text: String
     var buttons: [[Button]] = []
     var blocks: [ReportBlock] = []
@@ -357,6 +357,8 @@ actor BotLoop {
     static let commandLifetime: TimeInterval = 3600
     /// On the gateway: chooses the Macs that run a command.
     let route: ((_ text: String, _ topic: Int64?, _ update: Int64, _ received: Date) throws -> Routing)?
+    /// Messages that jobs saved while they could not read the token.
+    let outbox: Outbox?
     /// Where this Mac's own messages go.
     let home: (BotTransport) -> BotTransport
     let now: () -> Date
@@ -366,10 +368,10 @@ actor BotLoop {
          stopping: @escaping () -> Bool = { mv_cancelled() != 0 },
          reload: (() async throws -> BotTransport)? = nil,
          route: ((_ text: String, _ topic: Int64?, _ update: Int64, _ received: Date) throws -> Routing)? = nil,
-         home: @escaping (BotTransport) -> BotTransport = { $0 },
+         home: @escaping (BotTransport) -> BotTransport = { $0 }, outbox: Outbox? = nil,
          now: @escaping () -> Date = Date.init,
          handler: @escaping (ParsedCommand, Messaging) async throws -> BotReply) throws {
-        self.reload = reload; self.route = route; self.home = home; self.now = now
+        self.reload = reload; self.route = route; self.home = home; self.outbox = outbox; self.now = now
         self.transport = transport; self.offsetFile = offsetFile; self.power = power; self.stopping = stopping; self.handler = handler
         let text = readText(offsetFile).trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.isEmpty || Int64(text) != nil else { throw VitalsError("Invalid bot_offset") }
@@ -476,6 +478,7 @@ actor BotLoop {
             lastPoll = time
         }
     }
+    func sendSaved() async throws { try await outbox?.flush(now: now()) { try await self.home(self.transport).send($0) } }
     func run() async throws {
         let lock = try JobLock(offsetFile.deletingLastPathComponent().appendingPathComponent("bot.lock"))
         defer { withExtendedLifetime(lock) {} }
@@ -490,6 +493,15 @@ actor BotLoop {
             await power?.announceStop(self.home(self.transport))
         }
         defer { farewell.cancel() }
+        let saved = Task {
+            var failed = false
+            while !Task.isCancelled && mv_cancelled() == 0 {
+                do { try await sendSaved(); failed = false }
+                catch { if !failed { log("Cannot send the saved messages", error: error) }; failed = true }
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        defer { saved.cancel() }
         while mv_cancelled() == 0 && !Task.isCancelled {
             // A quiet bot logs nothing for days, and a crash must still reach the current log.
             if JobLog.current != nil { LogRotation.standard?.follow() }

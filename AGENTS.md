@@ -97,6 +97,8 @@ shell files only bootstrap builds or forward old entry points.
 - A health problem is one line: `Name · value · normal: range`. The name before the first
   ` · ` must stay the same between checks, because reports use it to tell how long the
   problem has lasted. Menu bar, alerts and reports all show the stored `issues`.
+- While the GPG key is locked, `Telegram.notifier` returns an `OutboxMessenger`, and the running bot sends what it saved.
+  So a job must never read the secrets only to decide whether to do its work. Only `SecretFailure.isLocked` may wait or save; other failures still fail.
 - Keep file writes atomic and jobs mutually exclusive with JobLock.
 - Every job and the menu bar app log to `JobLog.file`, JSON lines with the UTC time first, then the level (`LogLevel`). A run writes one line with its result
   (`logResult`), and more only for failures. Use `log(_:error:)` with fields, never `print` or `NSLog`, in code that they run.

@@ -267,12 +267,16 @@ struct HealthCheck {
         let saved = readText(heartbeat).split(whereSeparator: \.isWhitespace)
         let last = saved.first.flatMap { Double($0) } ?? 0
         let previous = saved.count > 1 ? String(saved[1]) : "HEALTHY"
-        let interval: TimeInterval = report.status == "HEALTHY" ? 21600 : 300
+        let urgent = report.critical + report.warnings
+        // A locked key stays locked until someone is at the Mac, so it repeats as an outage of Tailscale does.
+        let onlySecrets = !urgent.isEmpty && urgent.allSatisfy { $0.hasPrefix(HealthCollector.secrets) }
+        let interval: TimeInterval = report.status == "HEALTHY" ? 21600 : onlySecrets ? Outage.interval : 300
         if notify && (previous != report.status || now.timeIntervalSince1970 - last >= interval) {
             let sender = try messenger ?? Telegram.notifier(paths, settings: collector.settings)
             let issues = Readings(try database.lastDay(now: now)).issues()
-            try await sender.send(BotReply(blocks: [.health(collector.settings.machineName, report.status, at: stamp(now))]
-                + (issues.isEmpty ? [] : [.paragraph(issues.joined(separator: "\n"))])))
+            let reply = BotReply(blocks: [.health(collector.settings.machineName, report.status, at: stamp(now))]
+                + (issues.isEmpty ? [] : [.paragraph(issues.joined(separator: "\n"))]))
+            if let outbox = sender as? OutboxMessenger { try outbox.save(reply, kind: "health " + report.status) } else { try await sender.send(reply) }
             try atomicWrite("\(Int64(now.timeIntervalSince1970)) \(report.status)\n", to: heartbeat)
         }
         return report

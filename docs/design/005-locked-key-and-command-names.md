@@ -58,6 +58,7 @@ terminal, costs a command on every Mac for each version and protects nothing mor
   accepts it. A crash between the two can repeat an alert; it cannot lose one.
 - A job that can read the key sends them too, because a `notifier` has no bot.
 - The table keeps the newest 50 for 24 hours. A message that is more than 5 minutes late starts with its time.
+- A health report replaces the saved one before it when the status is the same, so a night of repeats is one message.
 - Only text is saved. The log file of a failed update stays on the Mac.
 - While `Telegram secrets` is the only problem, the health check reports it every hour, as the
   reminder about Tailscale does (`Outage.interval`). Other problems keep their 5 minutes.
@@ -92,7 +93,8 @@ terminal, costs a command on every Mac for each version and protects nothing mor
 
 ``Cannot access GPG key FINGERPRINT; run `herd unlock credentials` in a terminal.``
 
-Without a readable fingerprint: ``Cannot access the GPG key; …``. Logs, jobs and the health report use this text.
+Without a readable fingerprint: ``Cannot access the GPG key; …``. Logs and jobs use this text. The health report keeps its shorter
+line, because the menu bar window turns it into a button that copies the command.
 
 ### The log
 
@@ -124,8 +126,9 @@ work until the menu bar app has done that.
 ## Order
 
 1. Command names, with the migration note, README and website guide.
-2. The error, saved alerts, updates, the waiting bot and the log's new place.
-3. The ping, design 003 and the website's [security model](https://herdofmacs.dev/security/).
+2. The error, saved alerts, updates and the waiting bot.
+3. The log's new place.
+4. The ping, design 003 and the website's [security model](https://herdofmacs.dev/security/).
 
 Each is one pull request. The first goes into 0.14.0, the others into 0.15.0.
 
