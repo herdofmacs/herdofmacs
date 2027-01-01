@@ -3,6 +3,22 @@ import CProcess
 @testable import HerdOfMacsCore
 
 final class PasswordPromptTests: XCTestCase {
+    override class func setUp() { super.setUp(); allowPrompts() }
+    func testNothingIsAskedInCIOrWithoutATerminal() throws {
+        var master: Int32 = -1, terminal: Int32 = -1
+        XCTAssertEqual(openpty(&master, &terminal, nil, nil, nil), 0)
+        defer { close(master); close(terminal) }
+        for environment in [[:], ["CI": ""], ["CI": "false"], ["NONINTERACTIVE": "0"], ["DEBIAN_FRONTEND": "dialog"]] { XCTAssertNil(promptRefusal(input: terminal, environment)) }
+        for (name, value) in [("CI", "true"), ("CI", "woodpecker"), ("NONINTERACTIVE", "1"), ("DEBIAN_FRONTEND", "noninteractive")] {
+            XCTAssertTrue(try XCTUnwrap(promptRefusal(input: terminal, [name: value])).hasPrefix(name))
+        }
+        let pipe = Pipe()
+        XCTAssertTrue(try XCTUnwrap(promptRefusal(input: pipe.fileHandleForReading.fileDescriptor, [:])).contains("no terminal"))
+        setenv("CI", "true", 1); defer { unsetenv("CI") }
+        XCTAssertThrowsError(try promptForChoice(["a", "b"], question: "Which?", input: terminal)) { XCTAssertEqual("\($0)", "CI is set, so herd asks nothing. Pass the answer to \"Which?\" in the command. Choices: a, b") }
+        XCTAssertThrowsError(try readSetupPassword(input: terminal)) { XCTAssertTrue("\($0)".contains("CI is set")) }
+    }
+
     func testTerminalColorsStayOutOfRedirectedOutput() {
         let output = Pipe()
         XCTAssertEqual(terminalColor("Restart command", 36, fd: output.fileHandleForWriting.fileDescriptor), "Restart command")

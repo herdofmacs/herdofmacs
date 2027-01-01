@@ -145,11 +145,11 @@ struct AuthRestart {
 }
 
 private func promptRestartPassword(_ destination: String) throws -> String {
-    guard isatty(STDIN_FILENO) == 1 else {
-        throw VitalsError("A terminal is required for the FileVault password. Configure --password-secret for unattended restarts.")
+    // A terminal on stdin is not always one that /dev/tty can open.
+    let refusal = promptRefusal(), terminal = refusal == nil ? open("/dev/tty", O_RDWR | O_CLOEXEC) : -1
+    guard terminal >= 0 else {
+        throw VitalsError((refusal ?? "Cannot open the terminal") + ", and a terminal is required for the FileVault password. Configure --password-secret for unattended restarts.")
     }
-    let terminal = open("/dev/tty", O_RDWR | O_CLOEXEC)
-    guard terminal >= 0 else { throw VitalsError("Cannot open the terminal for the FileVault password") }
     defer { close(terminal) }
     return try readTerminalPassword("\n" + terminalColor("FileVault password", 36, fd: terminal)
         + "\n  Account:  \(destination)\n\n" + terminalColor("Password: ", 36, fd: terminal), from: terminal)
@@ -159,8 +159,8 @@ private func promptRestartPassword(_ destination: String) throws -> String {
 func promptForMachine(_ targets: [AuthRestart.Target], input: Int32 = STDIN_FILENO) throws -> String {
     let targets = targets.sorted { $0.host < $1.host }
     guard !targets.isEmpty else { throw VitalsError("No machines are configured. Run herd add machine user@host --rebootable.") }
-    guard isatty(input) == 1 else {
-        throw VitalsError("Name the machine. Configured: " + targets.map(\.host).joined(separator: ", "))
+    if let refusal = promptRefusal(input: input) {
+        throw VitalsError("\(refusal). Name the machine. Configured: " + targets.map(\.host).joined(separator: ", "))
     }
     let notes = targets.map { $0.lastRestart.map { "  (last request accepted \(stamp($0)))" } ?? "" }
     return targets[try promptForChoice(targets.map(\.host), notes: notes, question: "Reboot which machine?", input: input)].host

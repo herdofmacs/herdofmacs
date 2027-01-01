@@ -1207,13 +1207,14 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertTrue(fm.fileExists(atPath: oldPlist.path))
 
         installer.checkCredentials = { paths, _ in namespaces.append(paths.secretNamespace) }
+        installer.attended = false // Nobody can type a sudo password.
         try installer.run()
         XCTAssertEqual(Set(namespaces), ["herdofmacs"])
         XCTAssertTrue(oldJobs.isEmpty)
         XCTAssertFalse(fm.fileExists(atPath: oldPlist.path))
         XCTAssertTrue(fm.fileExists(atPath: agents.path + "/com.herdofmacs.bot.plist"))
         XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: bin.path + "/macvitals-bot"))
-        XCTAssertTrue(runner.calls.contains { $0.arguments == ["/bin/rm", "-f", directory.path + "/sudoers.d/macvitals"] })
+        XCTAssertTrue(runner.calls.contains { $0.arguments == ["-n", "/bin/rm", "-f", directory.path + "/sudoers.d/macvitals"] })
         for parent in [config, share] {
             XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: parent.path + "/macvitals"), "herdofmacs")
         }

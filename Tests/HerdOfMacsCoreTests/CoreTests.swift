@@ -17,7 +17,11 @@ final class RecordingMessenger: Messaging {
     }
     func document(_ file: URL, caption: String) async throws { documents.append(file) }
 }
+/// CI sets a variable that stops every prompt, also those that a test answers.
+func allowPrompts() { for name in ["CI", "NONINTERACTIVE", "DEBIAN_FRONTEND"] { unsetenv(name) } }
+
 class TemporaryTest: XCTestCase {
+    override class func setUp() { super.setUp(); allowPrompts() }
     var directory: URL!
     var paths: Paths!
     var repository: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }

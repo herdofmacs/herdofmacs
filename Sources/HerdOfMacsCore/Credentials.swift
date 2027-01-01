@@ -156,7 +156,7 @@ func writeSecret(_ reference: String, password: String, home: URL, config: Strin
     }
     var input = Data(password.utf8)
     defer { input.resetBytes(in: input.startIndex..<input.endIndex) }
-    try process.send(arguments: arguments + ["secret", "store", "--", reference], input: input, home: home, gpgHome: keyring)
+    try process.send(arguments: (promptRefusal(by: ProcessInfo.processInfo.environment) == nil ? [] : ["--no-pinentry"]) + arguments + ["secret", "store", "--", reference], input: input, home: home, gpgHome: keyring)
 }
 
 func readSecret(_ reference: String, home: URL, config: String?, vault: String?, gpgHome: String?,

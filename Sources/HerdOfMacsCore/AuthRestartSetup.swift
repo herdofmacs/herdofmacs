@@ -172,6 +172,7 @@ struct AuthRestartSetup {
 
 func readSetupPassword(input: Int32 = STDIN_FILENO) throws -> String? {
     if isatty(input) == 1 {
+        if let refusal = promptRefusal(input: input) { throw VitalsError("\(refusal). Pipe the account password into this command, or use </dev/null to store none.") }
         guard let path = ttyname(input) else { throw VitalsError("Cannot find the setup terminal") }
         let terminal = open(path, O_RDWR | O_CLOEXEC | O_NOCTTY)
         guard terminal >= 0 else { throw VitalsError("Cannot open the setup terminal for password input") }

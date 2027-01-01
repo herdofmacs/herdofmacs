@@ -12,7 +12,7 @@ struct Installer {
         _ = try Credentials.load(paths, settings: settings)
     }
     var sudoers = URL(fileURLWithPath: "/etc/sudoers.d")
-    var attended = isatty(STDIN_FILENO) == 1
+    var attended = promptRefusal() == nil
     var homebrewBin = URL(fileURLWithPath: "/opt/homebrew/bin")
     static let jobs = ["healthcheck", "compact", "tempwatch", "bot", "update"]
     var jobs: [String] { Self.jobs }
@@ -272,8 +272,9 @@ struct Installer {
         return moved
     }
     func sudo(_ arguments: [String]) throws {
-        let result = try runner.run(Invocation(executable: "sudo", arguments: (fromUpdate ? ["-n"] : []) + arguments, timeout: 120, interactive: !fromUpdate))
-        guard result.succeeded else { throw VitalsError("sudo failed (\(result.status)); run herd install interactively") }
+        let asks = attended && !fromUpdate
+        let result = try runner.run(Invocation(executable: "sudo", arguments: (asks ? [] : ["-n"]) + arguments, timeout: 120, interactive: asks))
+        guard result.succeeded else { throw VitalsError("sudo failed (\(result.status)). " + (attended ? "" : (promptRefusal().map { $0 + ", not even the sudo password. " } ?? "")) + "Run herd install in a terminal.") }
     }
     func replaceLink(_ link: URL, destination: URL) throws {
         let fm = FileManager.default
