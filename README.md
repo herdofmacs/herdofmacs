@@ -481,7 +481,7 @@ Used with --machine, not added: build-box
 
 - **login** is `yes` once the machine answered a `--machine` command without asking for a password.
 - **reboot** says whether this machine has a [key that restarts it](#add-a-machine).
-- **password** is the vault on this machine and the name of the secret, or `asked at each reboot`. Macs without FileVault have no such line.
+- **password** is the vault on this machine and the name of the secret, or `asked at each reboot`. Only Macs with FileVault have this line.
 
 The command opens no connection and decrypts nothing. It asks the vault only for its names, to say when a
 password is missing.
@@ -516,7 +516,8 @@ herd add machine admin@macmini.local    # asks nothing
 3. **FileVault.** If the Mac uses it, a reboot continues to the login window, and needs the account's password
    each time. Type it at each reboot, or store it on this machine.
 
-The target needs macOS, Remote Login and an account that may use `sudo`. On a Mac with FileVault, the account
+The target needs macOS with Remote Login, or Linux with an SSH server, and an account other than `root` that may use
+`sudo`. A Linux machine with an encrypted disk stops at its own password prompt after a reboot. On a Mac with FileVault, the account
 must also be allowed to unlock the disk, as described in
 [Apple's FileVault guide](https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac).
 Rebooting reads no SSH settings, so use the machine's real name or IP address, and port 22.
@@ -555,7 +556,7 @@ which are the limits of `sudo`. Saving it may ask for your GPG passphrase. Reboo
 
 ### What changes on the target
 
-A fixed script, run by `/bin/sh` with stock macOS tools, adds one line to `~/.ssh/authorized_keys` and one rule
+A fixed script, run by `/bin/sh` with the system's own tools, adds one line to `~/.ssh/authorized_keys` and one rule
 to `/etc/sudoers.d/herdofmacs-authrestart-UID`. With FileVault:
 
 ```text
@@ -566,7 +567,7 @@ restrict,command="sudo -n /usr/bin/fdesetup authrestart -inputplist" ssh-ed25519
 admin ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/bin/fdesetup authrestart -inputplist
 ```
 
-Without FileVault, the rule allows `/sbin/shutdown -r now` instead, and the key runs it only when the client asks
+Without FileVault, and on Linux, the rule allows `/sbin/shutdown -r now` instead, and the key runs it only when the client asks
 for `herd-reboot`.
 
 This key cannot open a shell, get a terminal or forward connections. Other keys keep their permissions, and a

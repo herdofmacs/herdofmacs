@@ -25,6 +25,7 @@ shell files only bootstrap builds or forward old entry points.
   compiles arm64 sensor code. Hardware validation still needs Apple Silicon.
 - `make linux VERSION=x.y.z` packs `herd` for Linux, where it runs sessions and the SSH commands only.
   `linux.yml` builds it on Debian 12, the oldest supported, and `scripts/check-linux.sh` runs it on plain Debian.
+  `scripts/check-linux-machines.sh` then adds, reboots and removes that container as a machine, over its own `sshd`.
   `Command.linux` names the commands that work there; help and completions on Linux show no others.
   `lib/herdofmacs` in the archive replaces the checkout. A file added to the archive also goes in `Installer.uninstall`.
 - `Sources/HerdOfMacsCore/Application.swift` owns CLI dispatch;
@@ -109,7 +110,7 @@ shell files only bootstrap builds or forward old entry points.
   shell command text. Only explicitly configured update.restart command
   and check strings use `/bin/bash -c`, preserving the user's existing API.
   `herd add machine` sends a fixed `/bin/sh` script with a validated
-  public-key argument. This target installer uses only stock macOS tools;
+  public-key argument. It uses only tools that macOS and Debian ship; on macOS
   its `lockf` lock must remain compatible with `JobLock`.
 - Child jobs run noninteractively with a timeout and isolated process group;
   timeout/cancellation must terminate descendants. Interactive installer sudo

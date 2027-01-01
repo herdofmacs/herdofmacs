@@ -90,6 +90,12 @@ final class AuthRestartSetupTests: TemporaryTest {
         XCTAssertEqual(stored, []); XCTAssertNil(try target?.passwordSecret); XCTAssertEqual(try target?.reboot, .plain)
         XCTAssertTrue(sent[0].arguments.last!.contains(" stdin plain")); XCTAssertTrue(text.contains("  reboot    yes\n")); XCTAssertFalse(text.contains("password "))
     }
+    func testALinuxMachineIsRebootedLikeAMacWithoutFileVault() throws {
+        system = "Linux::free"
+        XCTAssertTrue(try setup().run(destination: "admin@mini.local").contains("  reboot    yes\n")); XCTAssertEqual(try target?.reboot, .plain)
+        _ = try setup().guide()
+        XCTAssertTrue(said.joined().contains("If its disk is encrypted, it stops there")); XCTAssertFalse(questions.contains("Where should it come from?"))
+    }
     func testWithoutQuestionsEachMissingPartIsAnErrorThatSaysWhatToDo() throws {
         func fails(_ expected: String, _ options: AuthRestartSetup.Options = .init()) {
             XCTAssertThrowsError(try setup().run(destination: "admin@mini.local", options: options)) { XCTAssertTrue("\($0)".contains(expected), "\($0)") }
@@ -273,6 +279,12 @@ final class AuthRestartInstallerTests: TemporaryTest {
         return output
     }
 
+    func testALinuxMachineGetsTheSameRuleWithItsOwnInstall() throws {
+        try atomicWrite("", to: remoteHome.appendingPathComponent("linux"))
+        let result = try deploy(plain: true); XCTAssertEqual(result.status, 0, result.output)
+        XCTAssertEqual(readText(remoteHome.appendingPathComponent("installed-rule")), "admin ALL=(root) NOPASSWD: /sbin/shutdown -r now\n")
+        XCTAssertTrue(readText(sudoLog).contains("install -g root -m 0440"))
+    }
     func testAPlainRebootRunsOnlyForItsOwnWordAndReplacesTheOtherKind() throws {
         try atomicWrite(normalKey, to: authorized)
         XCTAssertTrue(try deploy().succeeded)

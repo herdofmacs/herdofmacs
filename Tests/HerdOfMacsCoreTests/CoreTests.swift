@@ -5,7 +5,12 @@ import Yams
 final class RecordingRunner: Running {
     var calls: [Invocation] = []
     var respond: (Invocation) throws -> ProcessResult = { _ in ProcessResult(status: 0, output: "") }
-    func run(_ invocation: Invocation) throws -> ProcessResult { calls.append(invocation); return try respond(invocation) }
+    /// `RemoteSessions.listAll` asks several machines at once.
+    private let lock = NSLock()
+    func run(_ invocation: Invocation) throws -> ProcessResult {
+        lock.withLock { calls.append(invocation) }
+        return try respond(invocation)
+    }
 }
 final class RecordingMessenger: Messaging {
     var messages: [String] = []
