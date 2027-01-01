@@ -17,11 +17,20 @@ struct SecretInputProcess {
 }
 
 struct AuthRestart {
+    /// What the reboot key runs on the target.
+    enum Reboot: String, Codable { case filevault, plain }
     struct Target: Codable {
         var host: String
         var user: String
         var passwordSecret: String?
         var lastRestart: Date?
+        // Optional, because the previous version reads and writes this file too. Its machines use FileVault.
+        var reboot: Reboot?
+        /// Added without a reboot key.
+        var sessionsOnly: Bool?
+        /// The login key that herd put on the target, as `type blob`.
+        var installedKey: String?
+        var canReboot: Bool { sessionsOnly != true }
 
         func validate() throws {
             try AuthRestart.validateHost(host)
@@ -30,6 +39,7 @@ struct AuthRestart {
         }
     }
 
+    static let plainCommand = "herd-reboot"
     static let remoteCommand = "sudo -n /usr/bin/fdesetup authrestart -inputplist"
     let paths: Paths
     let settings: Settings
@@ -63,12 +73,12 @@ struct AuthRestart {
         }
     }
 
+    func newKeyFile(_ host: String) -> URL { paths.home.appendingPathComponent(".ssh/herdofmacs-reboot-" + host.lowercased()) }
+    /// Keys from version 0.13.0 and earlier stay in their folder until the machine is added again.
     func keyFile(_ host: String) -> URL {
-        paths.config.appendingPathComponent("authrestart-keys").appendingPathComponent(host).appendingPathComponent("id_ed25519")
+        let old = paths.config.appendingPathComponent("authrestart-keys").appendingPathComponent(host).appendingPathComponent("id_ed25519"), new = newKeyFile(host)
+        return !FileManager.default.fileExists(atPath: new.path) && FileManager.default.fileExists(atPath: old.path) ? old : new
     }
-
-    /// Without the key, `herd` can log in to the machine but not reboot it.
-    func hasKey(_ host: String) -> Bool { FileManager.default.fileExists(atPath: keyFile(host).path) }
     var vaultName: String {
         let path = credentialPath(vaultPath, home: paths.home), home = paths.home.path + "/"
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
@@ -111,39 +121,39 @@ struct AuthRestart {
         return "vnc://" + (user.map { $0 + "@" } ?? "") + address
     }
 
-    func run(host: String? = nil, passwordSecret: String? = nil, dryRun: Bool = false) throws -> String {
-        let host = try host ?? chooseMachine(targets())
+    func secret(_ reference: String) throws -> String {
+        let config = settings.authrestart
+        return try readSecret(reference, home: paths.home, config: config?.dotsecenv_config, vault: vaultPath, gpgHome: config?.gpg_home, process: secrets)
+    }
+
+    func run(host: String? = nil, dryRun: Bool = false) throws -> String {
+        let host = try host ?? chooseMachine(targets().filter(\.canReboot))
         try Self.validateHost(host)
-        if let passwordSecret { try Settings.validateSecretReference(passwordSecret) }
         let lock = dryRun ? nil : try JobLock(lockFile)
         defer { withExtendedLifetime(lock) {} }
         guard var target = try targets().first(where: { $0.host.lowercased() == host.lowercased() }) else {
-            throw VitalsError("Machine is not configured. Run herd add machine user@host --rebootable.")
+            throw VitalsError("\(host) is not added yet. Run herd add machine user@\(host).")
         }
-        let config = settings.authrestart
-        let reference = passwordSecret ?? target.passwordSecret
+        guard target.canReboot else { throw VitalsError("\(host) was added without rebooting. To allow it, run herd add machine \(target.user)@\(target.host).") }
+        let isPlain = target.reboot == .plain, reference = isPlain ? nil : target.passwordSecret
         if dryRun {
             return "[dry-run] Request one authenticated restart of \(target.user)@\(target.host) using its restricted key. No credentials read or connection opened."
                 + (reference.map { "\nPassword reference: \($0)" } ?? "")
         }
-        let password: String
-        if let reference {
-            password = try readSecret(reference, home: paths.home, config: config?.dotsecenv_config,
-                                      vault: vaultPath,
-                                      gpgHome: config?.gpg_home, process: secrets)
-        } else {
-            password = try promptPassword("\(target.user)@\(target.host)")
-        }
-        try Self.validatePassword(password)
-        var input = try PropertyListSerialization.data(fromPropertyList: ["Username": target.user, "Password": password], format: .xml, options: 0)
+        var input = Data()
         defer { input.resetBytes(in: input.startIndex..<input.endIndex) }
+        if !isPlain {
+            let password = try reference.map(secret) ?? promptPassword("\(target.user)@\(target.host)")
+            try Self.validatePassword(password)
+            input = try PropertyListSerialization.data(fromPropertyList: ["Username": target.user, "Password": password], format: .xml, options: 0)
+        }
         // IdentityFile=none prevents fallback to default keys when the -i file is missing.
         let arguments = ["-F", "/dev/null", "-T", "-S", "none",
                          "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityFile=none",
                          "-o", "PreferredAuthentications=publickey", "-o", "StrictHostKeyChecking=yes",
                          "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=10", "-o", "ConnectionAttempts=1",
                          "-i", keyFile(target.host).path, "-l", target.user,
-                         "--", target.host, Self.remoteCommand]
+                         "--", target.host, isPlain ? Self.plainCommand : Self.remoteCommand]
         let status = send(arguments, input, paths.home)
         guard status == 0 else {
             throw VitalsError("Authenticated restart not confirmed (SSH status \(status)). Check the Mac before retrying; a disconnect can occur after the restart starts. Child output was discarded to protect the password.")
@@ -160,7 +170,7 @@ private func promptRestartPassword(_ destination: String) throws -> String {
     // A terminal on stdin is not always one that /dev/tty can open.
     let refusal = promptRefusal(), terminal = refusal == nil ? open("/dev/tty", O_RDWR | O_CLOEXEC) : -1
     guard terminal >= 0 else {
-        throw VitalsError((refusal ?? "Cannot open the terminal") + ", and a terminal is required for the FileVault password. Configure --password-secret for unattended restarts.")
+        throw VitalsError((refusal ?? "Cannot open the terminal") + ", and a terminal is required for the FileVault password. To store it for the next time, run herd add machine \(destination) --filevault-password.")
     }
     defer { close(terminal) }
     return try readTerminalPassword("\n" + terminalColor("FileVault password", 36, fd: terminal)
@@ -170,7 +180,7 @@ private func promptRestartPassword(_ destination: String) throws -> String {
 /// Asks which configured Mac to reboot. Enter alone cancels.
 func promptForMachine(_ targets: [AuthRestart.Target], input: Int32 = STDIN_FILENO) throws -> String {
     let targets = targets.sorted { $0.host < $1.host }
-    guard !targets.isEmpty else { throw VitalsError("No machines are configured. Run herd add machine user@host --rebootable.") }
+    guard !targets.isEmpty else { throw VitalsError("No machine can be rebooted from here yet. Add one: herd add machine --interactive") }
     if let refusal = promptRefusal(input: input) {
         throw VitalsError("\(refusal). Name the machine. Configured: " + targets.map(\.host).joined(separator: ", "))
     }

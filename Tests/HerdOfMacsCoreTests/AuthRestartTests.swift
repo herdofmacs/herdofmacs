@@ -3,50 +3,14 @@ import CProcess
 @testable import HerdOfMacsCore
 
 final class AuthRestartTests: TemporaryTest {
-    func testExplicitReferenceOverridesSavedChoiceWithoutChangingIt() throws {
-        for saved in [nil, "saved::ACCOUNT"] as [String?] {
-            let secrets = RestartSecrets()
-            var sends = 0
-            let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"), secrets: secrets,
-                promptPassword: { _ in XCTFail("Explicit reference prompted"); return "" },
-                send: { _, input, _ in
-                    sends += 1
-                    let plist = try? PropertyListSerialization.propertyList(from: input, format: nil) as? [String: String]
-                    XCTAssertEqual(plist?["Password"], secrets.password)
-                    return 0
-                })
-            try restart.remember(.init(host: "macmini.local", user: "admin", passwordSecret: saved))
-            _ = try restart.run(host: "macmini.local", passwordSecret: "other::ACCOUNT")
-            XCTAssertEqual(secrets.arguments.last, "other::ACCOUNT")
-            XCTAssertEqual(sends, 1)
-            XCTAssertEqual(try restart.targets().first?.passwordSecret, saved)
-            secrets.fail = true
-            XCTAssertThrowsError(try restart.run(host: "macmini.local", passwordSecret: "other::ACCOUNT"))
-            XCTAssertEqual(sends, 1)
-        }
-    }
-
-    func testInvalidReferenceOverridesHaveNoSideEffects() throws {
-        let secrets = RestartSecrets()
-        let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"), secrets: secrets,
-            promptPassword: { _ in XCTFail("Invalid reference prompted"); return "" },
-            send: { _, _, _ in XCTFail("Invalid reference reached SSH"); return 0 })
-        for reference in ["", "plain password", "$(id)"] {
-            XCTAssertThrowsError(try restart.run(host: "macmini.local", passwordSecret: reference, dryRun: true))
-        }
-        XCTAssertThrowsError(try restart.run(passwordSecret: "other::ACCOUNT"))
-        XCTAssertEqual(secrets.calls, 0)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
-    }
-
-    func testCLIExplicitReferenceWorksForSetupAndRestart() throws {
+    func testCLIDryRunsNameTheReferenceAndChangeNothing() throws {
         let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"))
-        try restart.remember(.init(host: "macmini.local", user: "admin", passwordSecret: nil))
+        try restart.remember(.init(host: "macmini.local", user: "admin", passwordSecret: "other::ACCOUNT"))
         let before = readText(restart.hostsFile)
         let runner = ProcessRunner(environment: ["HOME": directory.path, "HERDOFMACS_DIR": repository.path])
-        for arguments in [["add", "machine", "admin@macmini.local", "--rebootable"], ["reboot", "macmini.local"]] {
+        for arguments in [["add", "machine", "admin@macmini.local", "--filevault-password-ref", "other::ACCOUNT"], ["reboot", "macmini.local"]] {
             let result = try runner.run(Invocation(executable: repository.appendingPathComponent(".build/debug/herd").path,
-                arguments: arguments + ["--password-secret", "other::ACCOUNT", "--dry-run"]))
+                arguments: arguments + ["--dry-run"]))
             XCTAssertEqual(result.status, 0, result.output)
             XCTAssertTrue(result.output.contains("other::ACCOUNT"), result.output)
         }
@@ -80,7 +44,7 @@ final class AuthRestartTests: TemporaryTest {
         let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"), secrets: secrets, send: { _, _, _ in
             XCTFail("Choosing a machine must not connect"); return 0
         })
-        XCTAssertThrowsError(try restart.run()) { XCTAssertTrue(String(describing: $0).contains("No machines are configured")) }
+        XCTAssertThrowsError(try restart.run()) { XCTAssertTrue(String(describing: $0).contains("No machine can be rebooted from here yet")) }
         XCTAssertEqual(secrets.calls, 0)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
     }
@@ -185,7 +149,7 @@ final class AuthRestartTests: TemporaryTest {
         XCTAssertEqual(result.status, 1, result.output)
         XCTAssertFalse(result.timedOut)
         XCTAssertTrue(result.output.contains("terminal is required"), result.output)
-        XCTAssertTrue(result.output.contains("--password-secret"))
+        XCTAssertTrue(result.output.contains("herd add machine admin@macmini.local --filevault-password"))
         XCTAssertNil(try restart.targets().first?.lastRestart)
     }
 
@@ -215,7 +179,7 @@ final class AuthRestartTests: TemporaryTest {
             XCTAssertTrue(args.contains("BatchMode=yes"))
             XCTAssertTrue(args.contains("IdentitiesOnly=yes"))
             XCTAssertTrue(args.contains("PreferredAuthentications=publickey"))
-            XCTAssertTrue(args.contains(self.directory.path + "/.config/herdofmacs/authrestart-keys/macmini.local/id_ed25519"))
+            XCTAssertTrue(args.contains(self.directory.path + "/.ssh/herdofmacs-reboot-macmini.local"))
             XCTAssertFalse(args.joined().contains(secrets.password))
             XCTAssertTrue(JobLock.isHeld(self.paths.config.appendingPathComponent("authrestart.lock")))
             return 0
@@ -253,6 +217,16 @@ final class AuthRestartTests: TemporaryTest {
             XCTAssertEqual(sends, 1)
             XCTAssertEqual(secrets.calls, 1)
         }
+    }
+
+    func testAMacWithoutFileVaultRestartsWithoutAPassword() throws {
+        let secrets = RestartSecrets()
+        let restart = AuthRestart(paths: paths, settings: try Settings.parse("{}"), secrets: secrets, promptPassword: { _ in XCTFail("Asked"); return "" }, send: { arguments, input, _ in
+            XCTAssertEqual(arguments.suffix(2), ["mini.local", "herd-reboot"]); XCTAssertTrue(input.isEmpty); return 0
+        })
+        try restart.remember(.init(host: "mini.local", user: "admin", passwordSecret: nil, reboot: .plain))
+        XCTAssertTrue(try restart.run(host: "mini.local").contains("accepted"))
+        XCTAssertEqual(secrets.calls, 0); XCTAssertNotNil(try restart.targets().first?.lastRestart)
     }
 
     func testInvalidPasswordNeverReachesSSH() throws {
@@ -333,7 +307,7 @@ final class AuthRestartTests: TemporaryTest {
             if let expected { XCTAssertEqual(try promptForMachine(targets, input: terminal), expected) }
             else { XCTAssertThrowsError(try promptForMachine(targets, input: terminal), answer) }
         }
-        XCTAssertThrowsError(try promptForMachine([])) { XCTAssertTrue(String(describing: $0).contains("herd add machine user@host --rebootable")) }
+        XCTAssertThrowsError(try promptForMachine([])) { XCTAssertTrue(String(describing: $0).contains("herd add machine --interactive")) }
         let pipe = Pipe()
         XCTAssertThrowsError(try promptForMachine(targets, input: pipe.fileHandleForReading.fileDescriptor)) {
             XCTAssertTrue(String(describing: $0).contains("Name the machine. Configured: a.local, b.local"))
@@ -345,15 +319,14 @@ final class AuthRestartTests: TemporaryTest {
             guard case .command(let command, let rest) = Command.match(line.components(separatedBy: " ")) else { throw VitalsError(line) }
             return (command.name, try command.parse(rest))
         }
-        let (reboot, given) = try parse("reboot mini.local --password-secret a::B")
+        let (reboot, given) = try parse("reboot mini.local --dry-run")
         XCTAssertEqual(reboot, "reboot machine")
         XCTAssertEqual(given.operands, ["mini.local"])
-        XCTAssertEqual(given["--password-secret"], "a::B")
         XCTAssertEqual(try parse("reboot machine").1.operands, [])
-        XCTAssertEqual(try parse("add machine admin@mini --rebootable --password-secret --dry-run").1["--password-secret"], "")
-        XCTAssertEqual(try parse("add admin@mini --password-secret a::B --rebootable").1["--password-secret"], "a::B")
-        for refused in ["reboot setup admin@mini", "reboot --machine mini", "reboot a b", "reboot mini --password-secret", "reboot mini --force",
-                        "add machine admin@mini", "add machine --rebootable", "add a@b --rebootable --rebootable"] {
+        XCTAssertEqual(try parse("add machine admin@mini --filevault-password-ref --dry-run").1["--filevault-password-ref"], "")
+        XCTAssertEqual(try parse("add admin@mini --filevault-password-ref a::B").1["--filevault-password-ref"], "a::B")
+        for refused in ["reboot setup admin@mini", "reboot --machine mini", "reboot a b", "reboot mini --password-secret a::B", "reboot mini --force",
+                        "add machine admin@mini --rebootable", "add a@b --dry-run --dry-run"] {
             XCTAssertThrowsError(try parse(refused), refused)
         }
     }
@@ -382,7 +355,7 @@ final class AuthRestartTests: TemporaryTest {
         XCTAssertFalse(config.components(separatedBy: "\n").contains { $0.hasPrefix("controlpath ") })
         // A missing -i file must not enable OpenSSH's default identities.
         XCTAssertEqual(config.components(separatedBy: "\n").filter { $0.hasPrefix("identityfile ") }, ["identityfile none"])
-        let key = paths.config.appendingPathComponent("authrestart-keys/macmini.local/id_ed25519")
+        let key = paths.config.appendingPathComponent("../../.ssh/herdofmacs-reboot-macmini.local").standardizedFileURL
         try atomicWrite("synthetic fixture", to: key)
         let configured = try ProcessRunner().output("/usr/bin/ssh", ["-G"] + arguments)
         XCTAssertEqual(configured.components(separatedBy: "\n").filter { $0.hasPrefix("identityfile ") },
@@ -399,7 +372,7 @@ final class SavedMachinesTests: TemporaryTest {
         XCTAssertEqual(try list(["build-box"]), "Used with --machine, not added: build-box")
         for (host, secret) in [("mini.local", "authrestart::MINI.LOCAL"), ("old.local", "authrestart::OLD.LOCAL"), ("asks.local", nil), ("studio.local", nil)] {
             try restart.remember(.init(host: host, user: "admin", passwordSecret: secret, lastRestart: host == "mini.local" ? Date(timeIntervalSince1970: 0) : nil))
-            if host != "studio.local" { try atomicWrite("synthetic", to: restart.keyFile(host)) }
+            if host == "studio.local" { var target = try restart.targets().first { $0.host == host }!; target.sessionsOnly = true; try restart.remember(target) }
         }
         XCTAssertEqual(try list(["Mini.local", "build-box"]), """
             admin@asks.local

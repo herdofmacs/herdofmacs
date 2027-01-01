@@ -60,7 +60,7 @@ struct RemoteSessions {
         let host = try Self.checked(host)
         return host.contains("@") ? host : added.first { Self.machine($0) == host.lowercased() } ?? host
     }
-    private func remember(_ host: String) {
+    func remember(_ host: String) {
         guard let hostsFile, !answered.contains(host) else { return }
         var saved = answered
         if let same = saved.firstIndex(where: { Self.machine($0) == Self.machine(host) }) { saved[same] = host } else { saved.append(host) }

@@ -118,14 +118,32 @@ public enum Application {
             print(remote.listAll(here: Sessions(paths: paths, settings: settings, runner: runner).list().plain)); return 0
         }
         if command == "add machine" {
-            let secret = given["--password-secret"]
-            print(try AuthRestartSetup(paths: paths, settings: settings, runner: runner).run(
-                destination: given.operands[0], passwordSecret: secret == "" ? nil : secret, useHostSecret: secret == "", dryRun: given.has("--dry-run")))
+            func fail(_ problem: String) -> UsageError { UsageError(problem: problem, commands: Command.all.filter { $0.name == command }) }
+            var setup = AuthRestartSetup(paths: paths, settings: settings, runner: runner)
+            setup.remember = remote.remember
+            if given.has("--interactive") {
+                guard given.options.count == 1, given.operands.isEmpty else { throw fail("--interactive asks for everything, so it takes no other argument") }
+                if let refusal = promptRefusal() { throw fail("\(refusal). Use herd add machine user@host") }
+                print(try setup.guide()); return 0
+            }
+            guard !given.has("--filevault-password") || !given.has("--filevault-password-ref") else { throw fail("Use --filevault-password or --filevault-password-ref, not both") }
+            guard !given.has("--disallow-rebooting") || !(given.has("--filevault-password") || given.has("--filevault-password-ref")) else { throw fail("The FileVault password is for rebooting, which --disallow-rebooting leaves out") }
+            if given["--filevault-password-ref"] == "" {
+                let restart = AuthRestart(paths: paths, settings: settings), names = try restart.secretNames().sorted()
+                print(names.isEmpty ? "\(restart.vaultName) has no secrets yet. Store one with --filevault-password." : "Names in \(restart.vaultName):\n" + names.map { "  " + $0 }.joined(separator: "\n")
+                    + "\n\nNothing was changed. Pass one: herd add machine user@host --filevault-password-ref <name>")
+                return 0
+            }
+            guard let destination = given.operands.first else {
+                guard given.options.isEmpty else { throw fail("Missing user@host") }
+                print(help(for: Command.all.filter { $0.name == command })); return 0
+            }
+            print(try setup.run(destination: destination, options: .init(allowsRebooting: !given.has("--disallow-rebooting"), readsPassword: given.has("--filevault-password"),
+                                                                         reference: given["--filevault-password-ref"], dryRun: given.has("--dry-run"))))
             return 0
         }
         if command == "reboot machine" {
-            print(try AuthRestart(paths: paths, settings: settings).run(
-                host: given.operands.first, passwordSecret: given["--password-secret"], dryRun: given.has("--dry-run")))
+            print(try AuthRestart(paths: paths, settings: settings).run(host: given.operands.first, dryRun: given.has("--dry-run")))
             return 0
         }
         if command == "new session" {

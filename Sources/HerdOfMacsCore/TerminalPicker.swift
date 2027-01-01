@@ -21,7 +21,22 @@ func promptForChoice(_ choices: [String], notes: [String] = [], question: String
         throw VitalsError("\(refusal). Pass the answer to \"\(question)\" in the command. Choices: " + choices.joined(separator: ", "))
     }
     let list = choices.enumerated().map { "  \($0.offset + 1)  \($0.element)" + (notes.isEmpty ? "" : notes[$0.offset]) }.joined(separator: "\n")
-    FileHandle.standardError.write(Data("\n\(list)\n\n\(question) Number or name, Enter to cancel: ".utf8))
+    let answer = try readAnswer("\n\(list)\n\n\(question) Number or name, Enter to cancel: ", input: input)
+    if let match = choices.firstIndex(where: { $0.lowercased() == answer.lowercased() }) { return match }
+    guard let number = Int(answer), (1...choices.count).contains(number) else {
+        throw VitalsError("\(answer) is not one of the choices; nothing was done")
+    }
+    return number - 1
+}
+
+/// Asks for one line of text. Enter alone or Ctrl-C cancels.
+func promptForLine(_ question: String, input: Int32 = STDIN_FILENO) throws -> String {
+    if let refusal = promptRefusal(input: input) { throw VitalsError("\(refusal). Pass the answers in the command instead.") }
+    return try readAnswer(question, input: input)
+}
+
+private func readAnswer(_ prompt: String, input: Int32) throws -> String {
+    FileHandle.standardError.write(Data(prompt.utf8))
     // The signal handler can run on another thread, so a blocked read would miss Ctrl-C.
     var ready = pollfd(fd: input, events: Int16(POLLIN), revents: 0)
     while mv_cancelled() == 0, poll(&ready, 1, 100) <= 0 {}
@@ -30,9 +45,5 @@ func promptForChoice(_ choices: [String], notes: [String] = [], question: String
     let count = read(input, &line, line.count)
     let answer = String(decoding: line.prefix(max(0, count)), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     guard !answer.isEmpty else { throw VitalsError("Cancelled; nothing was done") }
-    if let match = choices.firstIndex(where: { $0.lowercased() == answer.lowercased() }) { return match }
-    guard let number = Int(answer), (1...choices.count).contains(number) else {
-        throw VitalsError("\(answer) is not one of the choices; nothing was done")
-    }
-    return number - 1
+    return answer
 }

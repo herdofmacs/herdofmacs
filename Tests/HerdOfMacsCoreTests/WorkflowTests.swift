@@ -675,7 +675,7 @@ final class SessionAndInstallTests: TemporaryTest {
         XCTAssertEqual(status.name, "read status")
     }
     func testApplicationRefusesIncompleteCommandsAndShowsTheirHelp() async throws {
-        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--rebootable"], "Missing user@host"), (["list", "everything"], "list sessions"), (["sessions"], "Run herd help"),
+        for (arguments, expected) in [(["new", "session"], "Missing --agent claude|codex"), (["add", "machine", "--dry-run"], "Missing user@host"), (["list", "everything"], "list sessions"), (["sessions"], "Run herd help"),
                                       (["uninstall", "--force"], "Unknown option: --force"), (["repair", "config", "now"], "Unexpected argument: now")] {
             do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
             catch { XCTAssertTrue(error is UsageError && String(describing: error).contains(expected), "\(error)") }

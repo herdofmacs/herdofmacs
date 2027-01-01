@@ -43,7 +43,7 @@ expect "This command requires macOS" herd run update --help
 for text in "$(herd help)" "$(herd print completions bash)"; do
     case "$text" in *Telegram* | *tempwatch* | *thermals*) printf 'Offers a command that needs a Mac:\n%s\n' "$text" >&2; exit 1 ;; esac
 done
-expect "[dry-run] Create or reuse a restricted restart key" herd add machine admin@mini --rebootable --dry-run
+expect "[dry-run] Check that an SSH key of this machine logs in as admin@mini" herd add machine admin@mini --dry-run
 expect "complete -F _herd" cat "$HOME/.local/share/bash-completion/completions/herd"
 expect "Uninstalled. Kept: $HOME/.config/herdofmacs" herd uninstall
 left="$(find "$HOME/.local" -name '*herd*' ! -path "$HOME/.local/share/herdofmacs*")"

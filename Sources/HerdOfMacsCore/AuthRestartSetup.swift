@@ -1,90 +1,249 @@
 import Foundation
 
+/// `herd add machine`: a login for sessions, and a key that can only reboot the machine.
 struct AuthRestartSetup {
+    struct Options {
+        var allowsRebooting = true
+        /// Read the FileVault password and store it, or use this secret.
+        var readsPassword = false, reference: String?
+        var dryRun = false
+    }
+    /// How `sudo` on the target gets its password.
+    private enum Authentication: String { case stdin, terminal, none }
+    private struct Probe { let kind: AuthRestart.Reboot, sudoIsFree: Bool }
+
     let paths: Paths
     let settings: Settings
     let runner: Running
-    var readPassword: () throws -> String? = { try readSetupPassword() }
+    var secrets: SecretCapturing = SecretProcess()
+    var readPassword: (_ note: String) throws -> String? = { try readSetupPassword(note: $0) }
     var send: ([String], Data, URL) -> Int32 = SecretInputProcess(timeout: 300).send
+    var ask: (String) throws -> String = { try promptForLine($0) }
+    var choose: ([String], [String], String) throws -> Int = { try promptForChoice($0, notes: $1, question: $2) }
+    var say: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+    /// Keeps the login for `--machine` and the session pickers.
+    var remember: (String) -> Void = { _ in }
 
-    func run(destination: String, passwordSecret: String? = nil, useHostSecret: Bool = false, dryRun: Bool = false) throws -> String {
+    private var restart: AuthRestart { AuthRestart(paths: paths, settings: settings, secrets: secrets) }
+    private var ssh: SSHLogin { SSHLogin(runner: runner, home: paths.home) }
+
+    private static func target(_ destination: String) throws -> AuthRestart.Target {
         let parts = destination.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2 else { throw VitalsError("Setup requires user@host") }
-        let host = String(parts[1]).lowercased(), user = String(parts[0])
-        var target = AuthRestart.Target(host: host, user: user, passwordSecret: passwordSecret)
+        guard parts.count == 2 else { throw VitalsError("Name the machine as user@host, such as admin@macmini.local") }
+        let target = AuthRestart.Target(host: String(parts[1]).lowercased(), user: String(parts[0]), sessionsOnly: true)
         try target.validate()
-        if useHostSecret { target.passwordSecret = try Self.hostSecretReference(host) }
-        let referenceDescription = target.passwordSecret.map { "\nPassword reference: \($0)" } ?? ""
-        if dryRun { return "[dry-run] Create or reuse a restricted restart key, deploy its public key over SSH to \(user)@\(host), and install the exact sudoers rule." + referenceDescription }
-
-        let restart = AuthRestart(paths: paths, settings: settings)
-        let lock = try JobLock(restart.lockFile)
-        defer { withExtendedLifetime(lock) {} }
-        let existing = try restart.targets().first { $0.host == host }
-        target.lastRestart = existing?.lastRestart
-        let password = try readPassword()
-        if password != nil, target.passwordSecret == nil { target.passwordSecret = try Self.hostSecretReference(host) }
-        target.passwordSecret = target.passwordSecret ?? (existing?.user == user ? existing?.passwordSecret : nil)
-        let key = restart.keyFile(host), publicKey = URL(fileURLWithPath: restart.keyFile(host).path + ".pub")
-        let fm = FileManager.default
-        for path in [key.deletingLastPathComponent().deletingLastPathComponent(), key.deletingLastPathComponent(), key, publicKey] {
-            try rejectSymlink(path)
-        }
-        let privateExists = fm.fileExists(atPath: key.path), publicExists = fm.fileExists(atPath: publicKey.path)
-        guard privateExists == publicExists else { throw VitalsError("Incomplete restart key pair; restore its missing file before retrying setup") }
-        if !privateExists {
-            try fm.createDirectory(at: key.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            _ = try runner.output("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key.path, "-C", "herdofmacs-authrestart"])
-        }
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
-        let fields = try String(contentsOf: publicKey, encoding: .utf8).split(whereSeparator: \.isWhitespace)
-        guard fields.count >= 2, fields[0] == "ssh-ed25519" else { throw VitalsError("The restart public key must be Ed25519") }
-        let blob = String(fields[1])
-        try validateRestartPublicKey(blob)
-        if password != nil {
-            // The password run is non-interactive, so ask about an unknown host key here first.
-            let trust = Invocation(executable: "/usr/bin/ssh", arguments: [
-                "-F", "/dev/null", "-S", "none", "-T", "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey",
-                "-o", "StrictHostKeyChecking=ask", "--", "\(user)@\(host)", "true"], timeout: 300, interactive: true)
-            guard try runner.run(trust).succeeded else {
-                throw VitalsError("Cannot reach \(user)@\(host) with a trusted host key and your SSH login key; nothing was stored.")
-            }
-        }
-        if let password, let reference = target.passwordSecret {
-            let config = settings.authrestart
-            try writeSecret(reference, password: password, home: paths.home, config: config?.dotsecenv_config,
-                            vault: restart.vaultPath, gpgHome: config?.gpg_home)
-        }
-        var arguments = ["-F", "/dev/null", "-S", "none", "-o", "IdentitiesOnly=yes"]
-        if password != nil { arguments += ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"] }
-        else { arguments += ["-t", "-o", "StrictHostKeyChecking=ask"] }
-        // Only the fixed script and validated public key enter the remote shell command.
-        arguments += ["--", "\(user)@\(host)", Self.remoteCommand(blob, passwordProvided: password != nil)]
-        let succeeded: Bool
-        if let password {
-            var input = Data((password + "\n").utf8)
-            defer { input.resetBytes(in: input.startIndex..<input.endIndex) }
-            succeeded = send(arguments, input, paths.home) == 0
-        } else {
-            succeeded = try runner.run(Invocation(executable: "/usr/bin/ssh", arguments: arguments,
-                                                   timeout: 300, interactive: true)).succeeded
-        }
-        guard succeeded else { throw VitalsError("SSH setup failed; the host was not saved. Password reuse requires working SSH key access, a trusted host key and sudo credential caching. The target must support FileVault authenticated restarts.") }
-        try restart.remember(target)
-        return "\n" + terminalColor("Restart access configured", 32)
-            + "\n  Host:    \(host)"
-            + (target.passwordSecret.map { "\n  Secret:  \($0)" } ?? "")
-            + "\n\n" + terminalColor("Reboot command", 36) + "\n  herd reboot machine \(host)\n"
+        return target
     }
 
-    private static func hostSecretReference(_ host: String) throws -> String {
+    // MARK: Without questions
+
+    func run(destination: String, options: Options = Options()) throws -> String {
+        var target = try Self.target(destination)
+        let login = "\(target.user)@\(target.host)"
+        if let reference = options.reference { try Settings.validateSecretReference(reference) }
+        if options.dryRun { return try plan(target, options) }
+        let lock = try JobLock(restart.lockFile)
+        defer { withExtendedLifetime(lock) {} }
+        if let problem = try ssh.problem(login) {
+            throw VitalsError(problem.text(login) + ". Nothing was changed." + (problem == .refused || problem == .unknownHostKey ? " To set the login up, run herd add machine --interactive in a terminal." : ""))
+        }
+        target = try save(target)
+        guard options.allowsRebooting else { return try report(target) }
+        let probe = try probe(login)
+        try ssh.checkName(user: target.user, host: target.host)
+        var password: String?
+        if let reference = options.reference {
+            password = try restart.secret(reference)
+            if probe.kind == .filevault { target.passwordSecret = reference }
+        } else if options.readsPassword {
+            password = try readPassword(probe.kind == .filevault ? storageNote(try Self.reference(for: target.host)) : "Used once for sudo on \(target.host), and not stored: it does not use FileVault.")
+            guard password != nil else { throw VitalsError("No password was given. \(login) is saved for sessions, without rebooting.") }
+        } else if !probe.sudoIsFree, let stored = target.passwordSecret { password = try restart.secret(stored) }
+        guard password != nil || probe.sudoIsFree else {
+            throw VitalsError("\(login) is saved for sessions, but it cannot be rebooted yet: sudo there needs a password. Add --filevault-password, or run herd add machine --interactive in a terminal. To leave rebooting out, add --disallow-rebooting.")
+        }
+        if options.readsPassword, probe.kind == .filevault, let password { target.passwordSecret = try store(password, for: target.host) }
+        return try report(install(target, probe.kind, password == nil ? .none : .stdin, password))
+    }
+
+    private func plan(_ target: AuthRestart.Target, _ options: Options) throws -> String {
+        let login = "\(target.user)@\(target.host)"
+        var steps = ["Check that an SSH key of this machine logs in as \(login), and save the login for sessions"]
+        if options.allowsRebooting {
+            steps.append("Create \(restart.newKeyFile(target.host).path), which can only reboot \(target.host), or reuse it")
+            steps.append("Add that key and one sudo rule on \(target.host)")
+            if options.readsPassword { steps.append("If it uses FileVault, store its password in \(restart.vaultName) as \(try Self.reference(for: target.host))") }
+            if let reference = options.reference { steps.append("If it uses FileVault, take its password from \(restart.vaultName), \(reference)") }
+        }
+        return steps.map { "[dry-run] " + $0 }.joined(separator: "\n") + "\nNo credentials were read and no connection was opened."
+    }
+
+    // MARK: With questions
+
+    func guide() throws -> String {
+        say("This lets this machine log in to another one, and reboot it. Enter alone cancels a question.\n")
+        var target = try Self.target(ask("Which machine? user@host: "))
+        let login = "\(target.user)@\(target.host)"
+        let lock = try JobLock(restart.lockFile)
+        defer { withExtendedLifetime(lock) {} }
+        var problem = try ssh.problem(login)
+        if problem == .unknownHostKey {
+            try ssh.askToTrust(login)
+            problem = try ssh.problem(login)
+        }
+        if problem == .refused {
+            let key = try chooseKey(login)
+            say("\nInstalling the key. SSH asks for the password of \(login) once.")
+            try ssh.install(key, on: login)
+            target.installedKey = "\(key.type) \(key.blob)"
+            problem = try ssh.problem(login)
+        }
+        if let problem { throw VitalsError(problem.text(login) + (target.installedKey == nil ? ". Nothing was changed." : ". The key was installed there, but the login does not work.")) }
+        target = try save(target)
+        say("\nLogin: \(login) works, and sessions can use it.")
+
+        let probe: Probe
+        do { probe = try self.probe(login); try ssh.checkName(user: target.user, host: target.host) } catch {
+            say("\nRebooting: \(error)")
+            return try report(target)
+        }
+        let past = probe.kind == .filevault
+        say("""
+
+            Rebooting: a new key in ~/.ssh, without a passphrase, can only reboot \(target.host). It opens no shell.
+            One sudo rule there allows that single command.\(past ? " The machine uses FileVault, so a reboot continues to the login\nwindow and does not stop at the locked disk." : "")
+            """)
+        guard try choose(["Yes", "No"], [], "Let this machine reboot \(target.host)?") == 0 else { return try report(target) }
+        var stores = false
+        if past {
+            let reference = try? Self.reference(for: target.host), known = target.passwordSecret ?? reference
+            let kept = known.flatMap { name in (try? restart.secretNames())?.contains(name) == true ? name : nil }
+            say("\nFileVault needs the password of \(login) for each reboot.")
+            if let reference { say(storageNote(reference)) }
+            var answers = [(name: String, act: () -> Void)]()
+            if let kept { answers.append(("Use the stored one, \(kept)", { target.passwordSecret = kept })) }
+            if reference != nil { answers.append(("Store it", { stores = true })) }
+            answers.append(("Ask me at each reboot", { target.passwordSecret = nil }))
+            answers[try choose(answers.map(\.name), [], "Where should it come from?")].act()
+        }
+        say("""
+
+            Here:   \(restart.newKeyFile(target.host).path)\(stores ? "\n        the password, in " + restart.vaultName : "")
+            There:  one line in ~/.ssh/authorized_keys
+                    one rule in /etc/sudoers.d
+            """)
+        guard try choose(["Yes", "No"], [], "Make these changes?") == 0 else { return try report(target) }
+        var password: String?
+        if stores {
+            password = try readPassword(storageNote(try Self.reference(for: target.host)))
+            guard let password else { throw VitalsError("No password was given. \(login) is saved for sessions, without rebooting.") }
+            target.passwordSecret = try store(password, for: target.host)
+        } else if !probe.sudoIsFree { say("\nsudo on \(target.host) asks for the password now.") }
+        return try report(install(target, probe.kind, password != nil ? .stdin : probe.sudoIsFree ? .none : .terminal, password))
+    }
+
+    private func chooseKey(_ login: String) throws -> SSHLogin.Key {
+        // A reboot key must never become a login.
+        let own = Set(try restart.targets().compactMap { SSHLogin.Key(readText(URL(fileURLWithPath: restart.keyFile($0.host).path + ".pub")), source: "")?.blob })
+        let keys = try ssh.keys(except: own), usable = keys.filter { $0.unlock == nil }, locked = keys.filter { $0.unlock != nil }
+        let hint = locked.map { "  \($0.source) has a passphrase. To use it, run: \($0.unlock!)" }.joined(separator: "\n")
+        guard !usable.isEmpty else {
+            throw VitalsError("No SSH key on this machine can log in without a passphrase. Nothing was changed.\n" + (hint.isEmpty ? "  Create one: ssh-keygen -t ed25519" : hint))
+        }
+        say("\nLogin: \(login) accepts none of this machine's keys yet. The one you choose can then open a shell there.")
+        if !hint.isEmpty { say(hint) }
+        return usable[try choose(usable.map(\.label), usable.map { "  (\($0.source))" }, "Which key?")]
+    }
+
+    // MARK: Parts
+
+    private func storageNote(_ reference: String) -> String {
+        "A stored password stays on this machine, encrypted with your GPG key: \(restart.vaultName), \(reference)."
+    }
+    /// Keeps what an earlier run saved for the same account.
+    private func save(_ new: AuthRestart.Target) throws -> AuthRestart.Target {
+        var target = new
+        if let existing = try restart.targets().first(where: { $0.host.lowercased() == new.host }), existing.user == new.user {
+            target = existing
+            target.installedKey = new.installedKey ?? existing.installedKey
+        }
+        try restart.remember(target)
+        remember("\(target.user)@\(target.host)")
+        return target
+    }
+    private func probe(_ login: String) throws -> Probe {
+        let script = #"/bin/sh -c 'printf "herd:%s:%s:%s\n" "$(uname -s)" "$(/usr/bin/fdesetup isactive 2>/dev/null)" "$(sudo -n true 2>/dev/null && echo free)"'"#
+        let result = try runner.run(Invocation(executable: "ssh", arguments: RemoteSessions.options + ["--", login, script], timeout: 30))
+        // The prefix skips anything the login shell's profile prints.
+        guard let fields = result.output.components(separatedBy: "\n").last(where: { $0.hasPrefix("herd:") })?.components(separatedBy: ":"), fields.count == 4 else {
+            throw VitalsError("Cannot tell which system \(login) runs. It is saved for sessions.")
+        }
+        guard fields[1] == "Darwin" else { throw VitalsError("herd reboots only Macs, and \(login) runs \(fields[1]). It is saved for sessions.") }
+        return Probe(kind: fields[2] == "true" ? .filevault : .plain, sudoIsFree: fields[3] == "free")
+    }
+    private func store(_ password: String, for host: String) throws -> String {
+        let reference = try Self.reference(for: host), config = settings.authrestart
+        try writeSecret(reference, password: password, home: paths.home, config: config?.dotsecenv_config, vault: restart.vaultPath, gpgHome: config?.gpg_home)
+        return reference
+    }
+    /// The key pair without a passphrase. One in the folder of earlier versions moves to ~/.ssh.
+    private func rebootKey(_ host: String) throws -> String {
+        let fm = FileManager.default, key = restart.newKeyFile(host), old = restart.keyFile(host), folder = key.deletingLastPathComponent()
+        func publicFile(_ key: URL) -> URL { URL(fileURLWithPath: key.path + ".pub") }
+        for path in [key, publicFile(key), old, publicFile(old)] { try rejectSymlink(path) }
+        let found = [old, publicFile(old)].filter { fm.fileExists(atPath: $0.path) }
+        guard found.count != 1 else { throw VitalsError("Incomplete reboot key pair: only \(found[0].path) exists. Restore the other file or delete this one, then try again.") }
+        if !fm.fileExists(atPath: folder.path) { try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
+        if found.isEmpty {
+            _ = try runner.output("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key.path, "-C", "herdofmacs-authrestart"])
+        } else if old != key {
+            try fm.copyItem(at: publicFile(old), to: publicFile(key))
+            try fm.moveItem(at: old, to: key)
+            try? fm.removeItem(at: old.deletingLastPathComponent())
+        }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
+        let fields = try String(contentsOf: publicFile(key), encoding: .utf8).split(whereSeparator: \.isWhitespace)
+        guard fields.count >= 2, fields[0] == "ssh-ed25519" else { throw VitalsError("The reboot key must be Ed25519") }
+        try validateRestartPublicKey(String(fields[1]))
+        return String(fields[1])
+    }
+    private func install(_ saved: AuthRestart.Target, _ kind: AuthRestart.Reboot, _ authentication: Authentication, _ password: String?) throws -> AuthRestart.Target {
+        var target = saved
+        let login = "\(target.user)@\(target.host)", blob = try rebootKey(target.host)
+        // Only the fixed script and the validated public key enter the remote shell command.
+        let arguments = ["-S", "none", authentication == .terminal ? "-t" : "-T"] + RemoteSessions.options
+            + ["--", login, Self.remoteCommand(blob, kind, authentication.rawValue)]
+        let problem: String?
+        if let password, authentication == .stdin {
+            var input = Data((password + "\n").utf8)
+            defer { input.resetBytes(in: input.startIndex..<input.endIndex) }
+            let status = send(arguments, input, paths.home)
+            problem = status == 0 ? nil : "status \(status). Is the password right, and may \(target.user) use sudo?"
+        } else {
+            let result = try runner.run(Invocation(executable: "ssh", arguments: arguments, timeout: 300, interactive: authentication == .terminal))
+            problem = result.succeeded ? nil : "status \(result.status)" + (result.output.isEmpty ? "" : ": \(result.output.suffix(500))")
+        }
+        if let problem { throw VitalsError("\(login) is saved for sessions, but rebooting could not be set up: \(problem)") }
+        target.sessionsOnly = nil; target.reboot = kind
+        if kind == .plain { target.passwordSecret = nil }
+        try restart.remember(target)
+        return target
+    }
+    private func report(_ target: AuthRestart.Target) throws -> String {
+        "\n" + terminalColor("Machine added", 32) + "\n\n" + SavedMachines(restart: restart, answered: [target.host]).describe(target) + "\n\n"
+            + terminalColor("Use it", 36) + "\n  herd new session --machine \(target.host) --agent claude" + (target.canReboot ? "\n  herd reboot machine \(target.host)" : "") + "\n"
+    }
+
+    /// The same host always gets the same name, so nobody has to remember one.
+    static func reference(for host: String) throws -> String {
         let hostname = host.hasSuffix(".") ? String(host.dropLast()) : host
-        let name = hostname.uppercased().replacingOccurrences(of: "-", with: "_")
+        let isAddress = hostname.contains(":") || hostname.allSatisfy { $0.isNumber || $0 == "." }
+        let name = isAddress ? "IP_" + hostname.uppercased().replacingOccurrences(of: "[.:]", with: "_", options: .regularExpression)
+            : hostname.uppercased().replacingOccurrences(of: "-", with: "_")
         let reference = "authrestart::" + name
-        let invalid = VitalsError("Cannot derive a dotsecenv key for this host. Pass --password-secret reference explicitly.")
+        let invalid = VitalsError("herd cannot make a vault name from \(host). Store the password in the vault yourself, and pass its name with --filevault-password-ref.")
         guard !name.contains("___"), !name.contains(".."), !name.hasSuffix("_"), !name.hasSuffix(".") else { throw invalid }
-        do { try Settings.validateSecretReference(reference) }
-        catch { throw invalid }
+        do { try Settings.validateSecretReference(reference) } catch { throw invalid }
         return reference
     }
 
@@ -92,7 +251,7 @@ struct AuthRestartSetup {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func remoteCommand(_ blob: String, passwordProvided: Bool) -> String {
+    private static func remoteCommand(_ blob: String, _ kind: AuthRestart.Reboot, _ authentication: String) -> String {
         let prepare = #"""
         set -eu
         umask 077
@@ -104,7 +263,7 @@ struct AuthRestartSetup {
         [ ! -L "$ssh/herdofmacs-authrestart.lock" ] || { echo 'Refusing a symlinked setup lock' >&2; exit 1; }
         exec /usr/bin/lockf -k -t 0 "$ssh/herdofmacs-authrestart.lock" /bin/sh -c
         """#
-        let command = prepare + " " + quote(installScript) + #" herdofmacs-authrestart "$1" "# + (passwordProvided ? "stdin" : "terminal")
+        let command = prepare + " " + quote(installScript) + #" herdofmacs-authrestart "$1" "# + authentication + " " + kind.rawValue
         return "/bin/sh -c " + quote(command) + " herdofmacs-authrestart " + blob
     }
 
@@ -125,13 +284,16 @@ struct AuthRestartSetup {
     if [ -e "$authorized" ] && [ ! -f "$authorized" ]; then
         echo 'authorized_keys must be a regular file' >&2; exit 1
     fi
-    line='restrict,command="\#(AuthRestart.remoteCommand)" ssh-ed25519 '"$1"' herdofmacs-authrestart'
+    filevault='restrict,command="\#(AuthRestart.remoteCommand)" ssh-ed25519 '"$1"' herdofmacs-authrestart'
+    # Any login with this key runs its command, so a plain reboot also needs the word.
+    plain="restrict,command=\"/bin/sh -c 'case \$SSH_ORIGINAL_COMMAND in \#(AuthRestart.plainCommand)) exec sudo -n /sbin/shutdown -r now;; esac'\" ssh-ed25519 $1 herdofmacs-authrestart"
+    if [ "$3" = filevault ]; then line=$filevault other=$plain; else line=$plain other=$filevault; fi
     temporary=$(/usr/bin/mktemp -d "$ssh/.herdofmacs-authrestart.XXXXXX")
     trap '/bin/rm -rf "$temporary"' 0
     trap 'exit 1' HUP INT TERM
-    # Drop the line written before the rename from macvitals; the new one replaces it.
+    # Drop this key's line for the other kind of reboot, and the one from before the rename from macvitals.
     if [ -f "$authorized" ]; then
-        /usr/bin/grep -aFvx "${line% *} macvitals-authrestart" "$authorized" > "$temporary/authorized_keys" || [ $? -eq 1 ]
+        /usr/bin/grep -aFvx -e "$other" -e "${filevault% *} macvitals-authrestart" "$authorized" > "$temporary/authorized_keys" || [ $? -eq 1 ]
     else : > "$temporary/authorized_keys"; fi
     /bin/chmod 600 "$temporary/authorized_keys"
     /usr/bin/awk -v key="$1" -v expected="$line" '
@@ -139,16 +301,21 @@ struct AuthRestartSetup {
     ' "$temporary/authorized_keys" || {
         echo 'This key already has different SSH permissions; use the dedicated restart key' >&2; exit 1
     }
-    for check in isactive supportsauthrestart; do
-        supported=$(/usr/bin/fdesetup "$check")
-        [ "$supported" = true ] || {
-            echo 'The target must have FileVault enabled and support authenticated restarts' >&2; exit 1
-        }
-    done
-    printf '%s ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/bin/fdesetup authrestart -inputplist\n' "$user" > "$temporary/sudoers"
+    if [ "$3" = filevault ]; then
+        for check in isactive supportsauthrestart; do
+            supported=$(/usr/bin/fdesetup "$check")
+            [ "$supported" = true ] || {
+                echo 'The target must have FileVault enabled and support authenticated restarts' >&2; exit 1
+            }
+        done
+        rule='NOLOG_INPUT: NOLOG_OUTPUT: /usr/bin/fdesetup authrestart -inputplist'
+    else rule='/sbin/shutdown -r now'; fi
+    printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$rule" > "$temporary/sudoers"
     if [ "$2" = stdin ]; then
         /usr/bin/sudo -S -p '' -v
         exec </dev/null
+        set -- -n
+    elif [ "$2" = none ]; then
         set -- -n
     else
         set --
@@ -157,7 +324,7 @@ struct AuthRestartSetup {
     /usr/bin/sudo "$@" /usr/bin/install -S -m 0440 -o root -g wheel "$temporary/sudoers" "/etc/sudoers.d/herdofmacs-authrestart-$uid"
     /usr/bin/sudo "$@" /bin/rm -f "/etc/sudoers.d/macvitals-authrestart-$uid"
     /usr/bin/sudo "$@" /usr/sbin/visudo -c
-    if ! /usr/bin/grep -Fqx "$line" "$temporary/authorized_keys"; then
+    if ! /usr/bin/grep -Fqx -e "$line" "$temporary/authorized_keys"; then
         if [ -s "$temporary/authorized_keys" ] && [ -n "$(/usr/bin/tail -c 1 "$temporary/authorized_keys")" ]; then
             printf '\n' >> "$temporary/authorized_keys"
         fi
@@ -170,15 +337,15 @@ struct AuthRestartSetup {
     """#
 }
 
-func readSetupPassword(input: Int32 = STDIN_FILENO) throws -> String? {
+func readSetupPassword(note: String = "", input: Int32 = STDIN_FILENO) throws -> String? {
     if isatty(input) == 1 {
-        if let refusal = promptRefusal(input: input) { throw VitalsError("\(refusal). Pipe the account password into this command, or use </dev/null to store none.") }
+        if let refusal = promptRefusal(input: input) { throw VitalsError("\(refusal). Pipe the account password into this command, such as with herd add machine user@host --filevault-password <file.") }
         guard let path = ttyname(input) else { throw VitalsError("Cannot find the setup terminal") }
         let terminal = open(path, O_RDWR | O_CLOEXEC | O_NOCTTY)
         guard terminal >= 0 else { throw VitalsError("Cannot open the setup terminal for password input") }
         defer { close(terminal) }
         let prompt = "\n" + terminalColor("Account password", 36, fd: terminal)
-            + "\nSaved in the vault for sudo and FileVault restarts.\nPress Enter to skip saving a password.\n\n"
+            + "\n" + note + "\nPress Enter to cancel.\n\n"
             + terminalColor("Password: ", 36, fd: terminal)
         let password = try readTerminalPassword(prompt, from: terminal)
         guard !password.isEmpty else { return nil }
