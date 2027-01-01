@@ -233,6 +233,11 @@ public enum Application {
         }
         let skip = skipsNotifications(args)
         if command == "run healthcheck" {
+            if JobLog.current != nil, let interval = settings.logInterval {
+                // The window shows what its update adds to the log, so the move waits for an update.
+                do { try LogRotation.standard?.rotate(every: interval, busy: { Updater.running(paths) }) }
+                catch { log("Could not rotate the log", error: error) }
+            }
             var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
             if !skip { collector.telegramProblem = telegramProblem }
             let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)

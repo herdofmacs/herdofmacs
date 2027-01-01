@@ -1,8 +1,10 @@
 import Foundation
 
-/// `herd get logs`: the shared log, newest line first.
+/// `herd get logs`: the shared log and its older files, newest line first.
 struct LogReader {
     var path = JobLog.file
+    /// Newest first.
+    var older: [URL] = LogRotation.standard?.older ?? []
     /// A field's value, printed as in the log but without quotes.
     enum Value: Decodable, CustomStringConvertible {
         case scalar(String), list([Value])
@@ -26,12 +28,19 @@ struct LogReader {
 
     /// `level` also lets the worse ones through.
     func lines(level: LogLevel?, limit: Int, pretty: Bool, paint: Application.Paint = { terminalColor($0, $1) }) throws -> [String] {
-        guard FileManager.default.fileExists(atPath: path) else {
+        // Right after a move, the log is missing until the next line.
+        let files = (FileManager.default.fileExists(atPath: path) ? [URL(fileURLWithPath: path)] : []) + older
+        guard !files.isEmpty else {
             throw VitalsError("There is no log yet: \(path). The background jobs write it. To start them, run herd install on this Mac.")
         }
-        // shortcut: reads the whole file, read it from the end when it outgrows memory.
-        let text = String(decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self)
+        // shortcut: reads whole files, read them from the end when one outgrows memory.
         var found: [String] = []
+        for file in files where found.count < limit {
+            try add(String(decoding: Data(contentsOf: file), as: UTF8.self), to: &found, level, limit, pretty, paint)
+        }
+        return found
+    }
+    private func add(_ text: String, to found: inout [String], _ level: LogLevel?, _ limit: Int, _ pretty: Bool, _ paint: Application.Paint) {
         for line in text.split(separator: "\n").reversed() {
             if found.count == limit { break }
             let fields = Self.fields(line)
@@ -40,7 +49,6 @@ struct LogReader {
             if let level, lineLevel.severity < level.severity { continue }
             found.append(pretty ? Self.pretty(fields ?? ["message": .scalar(String(line))], lineLevel, paint) : String(line))
         }
-        return found
     }
     /// The time, level, job and message, then `name=value` for each other field, and the error below them.
     static func pretty(_ fields: [String: Value], _ level: LogLevel, _ paint: Application.Paint) -> String {

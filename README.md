@@ -1364,7 +1364,7 @@ The health check warns when fewer than 30 days remain.
 | `launchd/` | Templates rendered to `~/Library/LaunchAgents/com.herdofmacs.*.plist`, invoking the CLI directly |
 | `topgrade.toml` | topgrade config, also linked to `~/.config/topgrade.toml` |
 
-Data lives in `~/.local/share/herdofmacs/` (`herdofmacs.db`, update logs,
+Data lives in `~/.local/share/herdofmacs/` (`herdofmacs.db`, update logs, older logs,
 bot offset, last announced boot, last ntfy push, a copy of the previous app).
 
 ### Logs
@@ -1387,6 +1387,10 @@ text for people, in color if the terminal has it. To see only problems:
 ```shell
 herd get logs --level WARN --pretty
 ```
+
+Once a day, at 00:00 UTC, the health check moves the log to `~/.local/share/herdofmacs/logs` and a new one starts.
+It deletes each older file 8 days after its last line. During an update, the move waits. `herd get logs` reads the
+older files too. To change how often the log moves, set `log.rotate_every` in `config.yaml` to hours or days, such as `12h`.
 
 Without `--pretty`, each line is JSON, for `jq`. A crash writes plain text, which shows at every level.
 

@@ -77,6 +77,11 @@ energy:
   price_per_kwh: 0.3623
   currency: €
 
+# The background jobs share one log, /tmp/herdofmacs.jsonl. Older files move to
+# ~/.local/share/herdofmacs/logs and are deleted 8 days after their last line.
+log:
+  rotate_every: 1d  # hours or days, up to 8d: 12h, 1d. Counts from 00:00 UTC
+
 update:
   # When the scheduled update runs (launchd StartCalendarInterval).
   # /run_update in Telegram runs it on demand.
