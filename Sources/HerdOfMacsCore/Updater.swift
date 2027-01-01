@@ -108,15 +108,26 @@ struct Updater {
         defer {
             if !completed { _ = try? database.query("UPDATE update_runs SET status='ERROR',finished_at=? WHERE id=?", [.text(stamp()), id]) }
         }
-        if !dryRun && paths.app != nil {
+        if !dryRun {
+            var reason: String?
+            if messenger is OutboxMessenger {
+                reason = """
+                    Skipped the update: the GPG key is locked, so HerdOfMacs could not restart after it.
+                    To unlock the key, run \(Credentials.unlockCommand) in a terminal on this Mac. Then send /run_update.
+                    """
+            }
             var blocked = false
-            do { blocked = try AppManagement(paths: paths, runner: runner).blocksUpdate() } catch { log("App Management check failed", error: error) }
+            if reason == nil && paths.app != nil {
+                do { blocked = try AppManagement(paths: paths, runner: runner).blocksUpdate() } catch { log("App Management check failed", error: error) }
+            }
             if blocked {
-                let reason = """
+                reason = """
                     Skipped the update: App Management is off, so Homebrew cannot replace apps.
                     To turn it on, run herd check permissions on this Mac and turn on HerdOfMacs in System Settings. Then send /run_update.
                     Or run herd run update over SSH.
                     """
+            }
+            if let reason {
                 try atomicWrite(reason + "\n", to: logFile)
                 try database.query("UPDATE update_runs SET finished_at=?,status='SKIPPED' WHERE id=?", [.text(stamp()), id])
                 completed = true

@@ -218,6 +218,24 @@ final class HealthTests: TemporaryTest {
         XCTAssertEqual(try report(["tdie1": 95, "tdie2": 40], last: 95).critical, ["Chip temperature · 95 °C · normal: below 95"])
         XCTAssertEqual(try report(["tdie1": 95, "tdie2": 80]).warnings, ["Chip average temperature · 87 °C · normal: below 85"])
     }
+    func testALockedKeyAloneRepeatsHourlyAndWithAnotherProblemEveryFiveMinutes() async throws {
+        let messenger = RecordingMessenger()
+        var collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("{}"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })
+        collector.telegramProblem = { "GPG key is locked or missing · unlock: herd unlock credentials" }
+        func sent(at second: Double) async throws -> Int {
+            _ = try await HealthCheck(paths: paths, collector: collector, messenger: messenger).run(now: Date(timeIntervalSince1970: 200000 + second))
+            return messenger.messages.count
+        }
+        let first = try await sent(at: 0), confirmed = try await sent(at: 60)
+        XCTAssertEqual(confirmed, first + 1)
+        XCTAssertTrue(messenger.messages.last!.contains("herd unlock credentials"), messenger.messages.last!)
+        for minute in stride(from: 5.0, through: 60, by: 5) { let count = try await sent(at: minute * 60); XCTAssertEqual(count, confirmed, "\(minute)") }
+        let hourly = try await sent(at: 3660)
+        XCTAssertEqual(hourly, confirmed + 1)
+        collector.sensor = { try TemperatureSample(sensors: ["tdie1": 90, "tdie2": 80]) }
+        let second = try await sent(at: 3960), third = try await sent(at: 4260)
+        XCTAssertEqual([second, third], [hourly + 1, hourly + 2])
+    }
     func testCriticalTemperatureAndHeartbeatCadence() async throws {
         let messenger = RecordingMessenger()
         let collector = HealthCollector(runner: healthyRunner(), settings: try Settings.parse("machine_name: Mac Mini"), sensor: { try TemperatureSample(sensors: ["tdie": 42]) })

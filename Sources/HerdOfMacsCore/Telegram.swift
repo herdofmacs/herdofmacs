@@ -30,10 +30,12 @@ final class Telegram: Messaging {
     var topicLost: (Int64) -> Void = { _ in }
     /// Named in messages to the main chat, which several Macs share.
     var machine: String?
-    /// Where jobs send notifications: their log when Telegram is off.
-    static func notifier(_ paths: Paths, settings: Settings) throws -> Messaging {
+    /// Where jobs send notifications: their log when Telegram is off, and the outbox while the GPG key is locked.
+    static func notifier(_ paths: Paths, settings: Settings, process: SecretCapturing = SecretProcess()) throws -> Messaging {
         guard settings.telegramEnabled else { return ConsoleMessenger(tag: "Telegram is off") }
-        let telegram = Telegram(try Credentials.load(paths, settings: settings))
+        let telegram: Telegram
+        do { telegram = Telegram(try Credentials.load(paths, settings: settings, process: process)) }
+        catch let failure as SecretFailure where failure.isLocked { return OutboxMessenger(outbox: Outbox(paths: paths)) }
         switch settings.telegramRole {
         case .client: TopicFile(paths).attach(to: telegram, machine: settings.machineName)
         case .gateway: TopicFile(paths).attach(to: telegram)
@@ -153,8 +155,8 @@ final class Telegram: Messaging {
     }
 }
 
-enum ReportBlock: Equatable {
-    enum Span: Equatable {
+enum ReportBlock: Equatable, Codable {
+    enum Span: Equatable, Codable {
         /// Telegram copies `code` when it is tapped, and never turns a path in it into a command.
         case text(String), bold(String), italic(String), code(String)
 

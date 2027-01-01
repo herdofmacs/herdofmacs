@@ -244,7 +244,8 @@ created, migrated, nor deleted. Users transfer values with dotsecenv's stdin-bas
 without printing values or contacting Telegram. Installation runs the same check
 before any mutation; dry runs skip it. No vault is needed for help/menu, tests,
 local commands, or `--no-notify`. Missing dotsecenv/config/secret, denied access,
-invalid vault data or locked GPG keys fail closed; there is no weaker fallback.
+invalid vault data or locked GPG keys fail closed; there is no weaker fallback. While the key is locked,
+messages wait in the `outbox` table, as [design 005](005-locked-key-and-command-names.md) describes.
 
 `--no-pinentry` prevents unattended jobs from opening a dialog or hanging for a
 passphrase. `herd unlock credentials` runs the jobs' own lookups without that option,

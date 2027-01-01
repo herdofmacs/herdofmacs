@@ -926,13 +926,21 @@ passphrase. Then it checks that the jobs can read both secrets without a prompt.
 every folder. `dotsecenv secret get` does not: when `~/.config/dotsecenv/config` lists a vault with a
 relative path, the current folder decides which vault it reads and which key it unlocks.
 
-GPG cache expiry or a reboot can make
-later scheduled jobs fail until the key is available again. Choose an unattended
+GPG cache expiry or a reboot locks the key again. Choose an unattended
 key-access policy appropriate for this Mac. `herd` leaves passphrases and GPG
 cache settings alone. See dotsecenv's
-[GPG agent guide](https://dotsecenv.com/guides/gpg-agent/). The running bot keeps
-its loaded credentials in memory. The health job saves readings before it
-loads credentials for a notification. Compaction requires no credentials.
+[GPG agent guide](https://dotsecenv.com/guides/gpg-agent/). Then:
+
+- **Alerts** are saved, and the running bot sends them within seconds, because it keeps the token in memory.
+  A locked key is reported like any other problem, but only once an hour.
+- **Updates** are skipped, and Telegram says so. After the unlock, send `/run_update` or wait for the next
+  scheduled one.
+- **A bot that starts** waits for the key, and goes on within 30 seconds after the unlock. Until then, this Mac
+  takes no commands and its alerts wait. The last 50 messages are kept, for 24 hours. One that arrives more than
+  5 minutes late says when it was written.
+- **`herd install`** changes nothing, so the running bot keeps working.
+
+The log of a failed update is not sent later. It stays in the data folder, under `update-logs`.
 
 With Telegram on, the health job reads both secrets every minute. If it cannot, for example because
 the key is locked, the second failed check turns on the orange dot in the menu bar. The window gives the

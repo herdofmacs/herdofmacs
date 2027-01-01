@@ -11,6 +11,8 @@ protocol SecretCapturing {
 struct SecretFailure: Error, CustomStringConvertible {
     let reason: String
     let description: String
+    /// The GPG key is locked or missing, so the same read can work after the user unlocks it.
+    var isLocked = false
 }
 
 struct SecretProcess: SecretCapturing {
@@ -66,7 +68,7 @@ struct SecretProcess: SecretCapturing {
             }
             // Never interpolate dotsecenv's output, arguments, or errors here.
             throw SecretFailure(reason: status == 4 ? "GPG key is locked or missing" : "dotsecenv: \(reason)", description: "dotsecenv: \(reason). Check your dotsecenv config, vault and GPG agent, then retry the command."
-                + (noPinentry ? " No passphrase prompt was allowed." : ""))
+                + (noPinentry ? " No passphrase prompt was allowed." : ""), isLocked: status == 4)
         }
     }
 }
@@ -94,6 +96,19 @@ struct Credentials {
         if let terminal = ttyname(STDIN_FILENO) { process.environment["GPG_TTY"] = String(cString: terminal) }
         _ = try load(paths, settings: settings, process: process, pinentry: true)
     }
+    /// Waits while the key is locked, so that the bot goes on by itself after the unlock. Returns nil when the job must stop.
+    static func whenUnlocked(every seconds: Double = 30, stopping: () -> Bool = { mv_cancelled() != 0 }, _ load: () throws -> Credentials) async throws -> Credentials? {
+        var told = false
+        while !stopping() {
+            do { return try load() } catch let failure as SecretFailure where failure.isLocked {
+                if !told { told = true; log("The bot waits until it can read its Telegram token", error: failure, level: .WARN) }
+            }
+            if JobLog.current != nil { LogRotation.standard?.follow() }
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end && !stopping() { try await Task.sleep(nanoseconds: UInt64(min(seconds, 0.25) * 1e9)) }
+        }
+        return nil
+    }
     /// Where `load` reads, to compare with what the passphrase prompt says.
     static func sources(_ paths: Paths, settings: Settings) -> String {
         let config = settings.telegram, path = { credentialPath($0, home: paths.home) }, secrets = references(paths, settings)
@@ -117,9 +132,10 @@ struct Credentials {
             do {
                 return try readSecret(reference, home: paths.home, config: config?.dotsecenv_config,
                                       vault: config?.dotsecenv_vault, gpgHome: config?.gpg_home, process: process, pinentry: pinentry)
-            } catch let failure as SecretFailure where failure.reason.hasPrefix("GPG key") && !pinentry {
+            } catch let failure as SecretFailure where failure.isLocked && !pinentry {
+                let key = CredentialKey(home: paths.home, settings: settings, runner: ProcessRunner()).fingerprint()
                 throw SecretFailure(reason: failure.reason + unlockHint,
-                                    description: "\(failure.reason), so herd cannot read the Telegram secrets. To unlock it, run this in a terminal on this Mac: \(unlockCommand)")
+                                    description: "Cannot access \(key.map { "GPG key " + $0 } ?? "the GPG key"); run `\(unlockCommand)` in a terminal.", isLocked: true)
             }
         }
         let token = try get(secrets.token), chatID = try get(secrets.chatID)

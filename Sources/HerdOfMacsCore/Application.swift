@@ -190,7 +190,8 @@ public enum Application {
             guard settings.telegramEnabled else { throw VitalsError("Telegram is off: config.yaml sets telegram.enabled to false") }
             signal(SIGHUP, mv_request_reload)
             guard settings.runsBot else { throw VitalsError("config.yaml sets telegram.role to notifier, so this Mac only sends alerts") }
-            let telegram = try Telegram(Credentials.load(paths, settings: settings))
+            guard let credentials = try await Credentials.whenUnlocked({ try Credentials.load(paths, settings: settings) }) else { return 0 }
+            let telegram = Telegram(credentials)
             mv_watch_shutdown()
             let power = PowerEvents(machineName: settings.machineName, stateFile: paths.data.appendingPathComponent("last_boot"),
                                     telegramEnabled: { (try? Settings.load(paths).telegramEnabled) ?? true })
@@ -243,7 +244,7 @@ public enum Application {
             let bot = try BotLoop(transport: transport, offsetFile: offsetFile, power: power,
                                   reload: { [session = telegram.session, botID = telegram.credentials.botID, reloaded] in
                 reloaded(try await Telegram.reloaded(paths, botID: botID, session: session))
-            }, route: route, home: home) { command, messenger in
+            }, route: route, home: home, outbox: Outbox(paths: paths)) { command, messenger in
                 // The bot is long-lived; changes to session/update settings
                 // should apply to the next command without restarting it.
                 let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.load(paths), runner: runner)
@@ -275,6 +276,10 @@ public enum Application {
             var collector = HealthCollector(runner: runner, settings: settings, home: paths.home)
             if !skip { collector.telegramProblem = telegramProblem }
             let report = try await HealthCheck(paths: paths, collector: collector).run(notify: !skip)
+            // Without a bot, nothing else sends what was saved while the key was locked.
+            if !skip, !settings.runsBot, let telegram = try? Telegram.notifier(paths, settings: settings), !(telegram is OutboxMessenger) {
+                do { try await Outbox(paths: paths).flush { try await telegram.send($0) } } catch { log("Cannot send the saved messages", error: error) }
+            }
             // The database holds the readings.
             logResult("Health check", level: report.logLevel, ["status": report.status, "issues": report.issues], terminal: report.text)
             return 0
