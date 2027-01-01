@@ -48,6 +48,8 @@ shell files only bootstrap builds or forward old entry points.
 - When GitHub has no free Mac, run `make ci-local` on a pushed branch with an open pull request.
   It runs the macOS job on this Mac and adds the label `ci-passed-locally`, and GitHub then runs
   only Linux for that commit. Never add the label by hand. A later push runs macOS again.
+  Before you tag a release, wait until GitHub's own macOS job has passed on that commit of `main`. This Mac can have a
+  newer Xcode, which accepts code that GitHub's rejects: that stopped 0.15.0.
 - Use `macos-latest` for this repository's macOS CI so it follows GitHub's
   latest stable hosted image. Keep the explicit arm64 sensor build.
 - Verified 2026-11-15 against GitHub's [hosted-runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)

@@ -51,8 +51,8 @@ final class LockedPingServer {
 
     /// Without an address, it stops.
     func listen(on host: String?, port: UInt16 = LockedPing.port, identify: @escaping (String) -> String?) throws {
-        guard locked({ host == nil || listener == nil || address != host }) else { return }
-        locked { listener?.cancel(); listener = nil }
+        guard locked({ host == nil || self.listener == nil || address != host }) else { return }
+        locked { self.listener?.cancel(); self.listener = nil }
         guard let host else { return }
         let parameters = LockedPing.parameters
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
