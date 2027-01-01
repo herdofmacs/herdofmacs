@@ -413,8 +413,6 @@ These commands work only in a terminal:
 | `version` | `/read_vitals` shows it |
 | `--all`, `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
 
-`herd healthcheck`, `compact`, `tempwatch`, `bot` and `update` also work without `run`, because background
-jobs that version 0.10.0 or earlier installed start that way. An update rewrites them, and so does `herd install`.
 Installed `herd-healthcheck`, `herd-compact`, `herd-tempwatch`, `herd-update`,
 `herd-bot`, and `apple-temps` are aliases of the same executable.
 The old `scripts/*.sh` paths forward to it for existing installations.

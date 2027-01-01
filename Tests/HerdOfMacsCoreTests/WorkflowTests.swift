@@ -973,14 +973,17 @@ final class SessionAndInstallTests: TemporaryTest {
             XCTAssertEqual(Array(launch.arguments[codex...].dropFirst().prefix(4)), ["-C", folder.path, "--worktree", ";"], mode)
         }
     }
-    func testJobsStillStartWithoutRun() async throws {
+    func testJobsNeedRunButTheirLinksDoNot() async throws {
         #if os(macOS)
         for job in Installer.jobs {
-            let direct = try await Application.run(arguments: [job, "--help"], executableName: "herd")
-            let link = try await Application.run(arguments: ["--help"], executableName: "herd-" + job)
-            XCTAssertEqual([direct, link], [0, 0], job)
+            let status = try await Application.run(arguments: ["--help"], executableName: "herd-" + job)
+            XCTAssertEqual(status, 0, job)
         }
         #endif
+        for arguments in Installer.jobs.map({ [$0, "--help"] }) + [["permissions", "--probe"]] {
+            do { _ = try await Application.run(arguments: arguments, executableName: "herd"); XCTFail("\(arguments)") }
+            catch { XCTAssertTrue(error is UsageError && "\(error)".contains("Unknown command: \(arguments[0])"), "\(error)") }
+        }
     }
     func testPlistsUseNativeCLIAndKeepSchedules() throws {
         let installer = Installer(paths: paths, settings: try Settings.parse("update: {schedule: {weekday: 3, hour: 2, minute: 15}}"), runner: RecordingRunner(), dryRun: true)
