@@ -28,10 +28,36 @@ struct Command {
     let operands: [String]
     /// The first sentence stands alone in `herd help`.
     let text: String
-    init(_ verb: String, _ noun: String = "", _ options: [Option] = [], operands: [String] = [], text: String) {
-        self.verb = verb; self.noun = noun; self.options = options; self.operands = operands; self.text = text
+    /// Printed below the command in its own help, as it is.
+    let details: String
+    init(_ verb: String, _ noun: String = "", _ options: [Option] = [], operands: [String] = [], text: String, details: String = "") {
+        self.verb = verb; self.noun = noun; self.options = options; self.operands = operands; self.text = text; self.details = details
     }
 
+    private static let addMachine = """
+          herd add machine --interactive   Asks for everything, step by step
+          herd add machine user@host       Asks nothing; one of your SSH keys must
+                                           already log in there
+
+        It sets up:
+          1. Login. One of this machine's SSH keys logs in as that user. Sessions use
+             it. The key needs no passphrase, or is in the SSH agent.
+          2. Rebooting. A new key in ~/.ssh, without a passphrase, that can only
+             reboot that machine: no shell and no other command. Adds one sudo rule
+             there, so sudo needs the password once.
+          3. FileVault, if that Mac uses it. A reboot then continues to the login
+             window and does not stop at the locked disk. It needs the account's
+             password each time. You can type it, or store it on this machine,
+             encrypted with your GPG key in a dotsecenv vault. herd list machines
+             shows the vault and the name.
+
+          --disallow-rebooting             Only 1: no reboot key and no sudo rule
+          --filevault-password             Store the password for 3. Reads stdin, or
+                                           asks for it in a terminal
+          --filevault-password-ref [name]  Use a password that is in the vault
+                                           already. Without a name, lists the names
+          --dry-run                        Show what would change, here and there
+        """
     private static let dryRun = Option(name: "--dry-run"), noNotify = Option(name: "--no-notify")
     private static let machine = Option(name: "--machine", value: "host")
     static let all: [Command] = [
@@ -71,10 +97,11 @@ struct Command {
         Command("connect", "session", [machine], operands: ["[name]"],
                 text: "Open a running tmux session in this terminal. Asks which if no name is given, and first on which machine once herd knows another. With --machine, opens one on another Mac over SSH and reconnects after sleep or network loss"),
         Command("kill", "session", operands: ["[name]"], text: "End an agent session"),
-        Command("add", "machine", [Option(name: "--rebootable", required: true), Option(name: "--password-secret", value: "reference", valueIsOptional: true), dryRun], operands: ["user@host"],
-                text: "Let this machine restart another Mac past FileVault. Deploys a restricted restart key over normal SSH, and asks for an optional password to store, or reads stdin"),
-        Command("reboot", "machine", [Option(name: "--password-secret", value: "reference"), dryRun], operands: ["[host]"],
-                text: "Restart another Mac past FileVault once. `herd reboot machine` without a host asks which"),
+        Command("add", "machine", [Option(name: "--interactive"), Option(name: "--disallow-rebooting"), Option(name: "--filevault-password"),
+                                   Option(name: "--filevault-password-ref", value: "name", valueIsOptional: true), dryRun], operands: ["[user@host]"],
+                text: "Let this machine log in to another one, and reboot it", details: addMachine),
+        Command("reboot", "machine", [dryRun], operands: ["[host]"],
+                text: "Restart a machine that you added. A Mac with FileVault continues to the login window. `herd reboot machine` without a host asks which"),
         Command("remove", "client", operands: ["[host]"], text: "On the gateway: remove a Mac from the Telegram chat, by its Tailscale name"),
         Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
         Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
@@ -231,7 +258,8 @@ extension Application {
         let spellings = commands.filter { $0.nounSpellings.count > 1 }.map { command in
             "\(command.noun) can also be written \(command.nounSpellings.filter { $0 != command.noun }.joined(separator: " or "))."
         }
-        return "\(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint))\n\n" + rows.joined(separator: "\n")
+        let details = commands.count == 1 && !commands[0].details.isEmpty ? "\n\n" + commands[0].details : ""
+        return "\(paint("Usage:", bold)) herd \(syntax("<command>", cyan, paint))\n\n" + rows.joined(separator: "\n") + details
             + (spellings.isEmpty ? "" : "\n\n" + spellings.joined(separator: "\n"))
     }
     public static func report(_ error: Error) {

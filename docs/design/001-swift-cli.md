@@ -97,7 +97,7 @@ restart cannot terminate an update in progress.
 | `herd new session --agent claude\|codex [--name name] [directory]` | Start a session in any directory, or pick one of the folders that agent trusts |
 | `herd list outdated`, `list sessions`, `list directories`, `kill session` | Run the matching bot command locally |
 | `herd run command <name> [arguments]` | Execute any bot command locally using the same dispatcher |
-| `herd connect [machine] [user@]host` | Open Screen Sharing to a host, with the account saved by `herd add machine --rebootable` unless one is given |
+| `herd connect [machine] [user@]host` | Open Screen Sharing to a host, with the account saved by `herd add machine` unless one is given |
 | `herd install [--dry-run] [--from-update]` | Install or refresh local integration, or print the plan |
 | `herd version`, `--version` | Print the release, or `git describe` for a build from a checkout |
 | `herd help`, `--help`, `-h` | Print CLI help. Subcommands also accept `--help` |

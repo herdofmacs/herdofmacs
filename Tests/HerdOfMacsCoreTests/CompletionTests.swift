@@ -14,7 +14,7 @@ final class CompletionTests: XCTestCase {
         ("new session --agent c", ["claude", "codex"]),
         ("new sessions --a", ["--agent"]),
         ("reboot mini --d", ["--dry-run"]),
-        ("add machine admin@mini --re", ["--rebootable"]),
+        ("add machine admin@mini --dis", ["--disallow-rebooting"]),
         ("install --d", ["--dry-run"]),
         ("run command run_", ["run_update"]),
         ("print completions ", ["bash", "zsh", "fish"]),

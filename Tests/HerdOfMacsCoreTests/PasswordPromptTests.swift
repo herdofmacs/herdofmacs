@@ -39,7 +39,7 @@ final class PasswordPromptTests: XCTestCase {
                 defer { answered.fulfill() }
                 // The terminal passes the prompt on in pieces, so one read can return only its start.
                 var prompt = Data()
-                while !String(decoding: prompt, as: UTF8.self).contains("Enter to skip") {
+                while !String(decoding: prompt, as: UTF8.self).contains("Enter to cancel") {
                     var ready = pollfd(fd: master, events: Int16(POLLIN), revents: 0), piece = [UInt8](repeating: 0, count: 256)
                     let readyCount = poll(&ready, 1, 2000)
                     XCTAssertEqual(readyCount, 1)

@@ -108,7 +108,7 @@ shell files only bootstrap builds or forward old entry points.
 - ProcessRunner passes argument arrays; never interpolate user input into
   shell command text. Only explicitly configured update.restart command
   and check strings use `/bin/bash -c`, preserving the user's existing API.
-  `herd add machine --rebootable` sends a fixed `/bin/sh` script with a validated
+  `herd add machine` sends a fixed `/bin/sh` script with a validated
   public-key argument. This target installer uses only stock macOS tools;
   its `lockf` lock must remain compatible with `JobLock`.
 - Child jobs run noninteractively with a timeout and isolated process group;

@@ -309,7 +309,7 @@ once `config.yaml` and your dotsecenv configuration use the new paths. Until you
 run the installer, `herd` keeps using the old folders and secret names, and a
 weekly self-update reports that installation failed.
 
-Restart access on other Macs keeps working. Running `herd add machine --rebootable`
+Restart access on other Macs keeps working. Running `herd add machine user@host`
 again replaces the old key line and sudoers file on the target.
 
 ## Linux
@@ -382,8 +382,9 @@ something prints its help and runs nothing.
 | `herd connect session [name]` | Opens a running session in this terminal |
 | `herd connect [machine] [user@]host` | Opens Screen Sharing to another Mac |
 | `herd kill session [name]` | Ends an agent session |
-| `herd add [machine] user@host --rebootable` | Sets up [restart access](#remote-authenticated-restart) to another Mac |
-| `herd reboot [machine] host` | Restarts that Mac past FileVault |
+| `herd add machine --interactive` | [Adds a machine](#add-a-machine): login, rebooting and FileVault, step by step |
+| `herd add [machine] user@host` | The same without questions |
+| `herd reboot [machine] host` | Restarts that machine, past FileVault if it is on |
 | `herd remove client [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
 | `herd install`, `uninstall` | Installs or removes the links and background jobs |
 | `herd print completions bash\|zsh\|fish` | Prints the [completions](#shell-completions) for your shell |
@@ -424,7 +425,7 @@ this terminal and reconnects after sleep or network loss. See
 [Sessions on another Mac](#sessions-on-another-mac).
 
 `herd connect macmini.local` opens Screen Sharing to another Mac. It fills in the
-account saved by `herd add machine --rebootable`; pass `user@host` to choose another.
+account saved by `herd add machine`; pass `user@host` to choose another.
 macOS asks for the password. Screen Sharing must be on at the target.
 
 #### Shell completions
@@ -477,8 +478,8 @@ Used with --machine, not added: build-box
 ```
 
 - **login** is `yes` once the machine answered a `--machine` command without asking for a password.
-- **reboot** says whether this machine has a [key that restarts it](#remote-authenticated-restart).
-- **password** is the vault on this machine and the name of the secret, or `asked at each reboot`.
+- **reboot** says whether this machine has a [key that restarts it](#add-a-machine).
+- **password** is the vault on this machine and the name of the secret, or `asked at each reboot`. Macs without FileVault have no such line.
 
 The command opens no connection and decrypts nothing. It asks the vault only for its names, to say when a
 password is missing.
@@ -496,166 +497,101 @@ never enters command arguments or environment variables. During a restart,
 The Telegram bot cannot restart a Mac. A Mac that stops at the FileVault screen
 runs no bot, and unlocking it needs a computer.
 
-### Set up access from the trigger
-
-Install herdofmacs on the trigger machine. The target needs only the tools that
-ship with macOS, with Remote Login enabled and normal SSH access to an account
-with sudo permission. Setup checks that FileVault is active and authenticated
-restart is supported. Run setup from a terminal so SSH trust and sudo prompts
-are visible.
-
-For manual restarts, setup needs no password reference:
+### Add a machine
 
 ```bash
-bin/herd add machine admin@macmini.local --rebootable
+herd add machine --interactive          # asks for everything, step by step
+herd add machine admin@macmini.local    # asks nothing
 ```
 
-For unattended restarts, use the trigger's dotsecenv identity, following
-[secret setup](#setup) if needed. Append `~/.config/herdofmacs/vault` to the
-existing `vault` list in `~/.config/dotsecenv/config`, preserving the other entries.
-Dotsecenv 0.13 requires that registration when reading an explicit vault path.
-Initialize the restart vault once, then
-enter the account password at the setup prompt.
+`herd add machine` alone explains what the command sets up:
+
+1. **Login.** One of this machine's SSH keys logs in as that user, and sessions use it. The key has no
+   passphrase, or is in the SSH agent. The guide shows the host key's fingerprint if it is new, lists the keys
+   you can use, and installs the one you choose with `ssh-copy-id`. Without the guide, a key must work already.
+2. **Rebooting.** A new key, `~/.ssh/herdofmacs-reboot-HOST`, can only reboot that machine. It has no passphrase,
+   and its file has mode `0600`. `--disallow-rebooting` leaves this part out.
+3. **FileVault.** If the Mac uses it, a reboot continues to the login window, and needs the account's password
+   each time. Type it at each reboot, or store it on this machine.
+
+The target needs macOS, Remote Login and an account that may use `sudo`. On a Mac with FileVault, the account
+must also be allowed to unlock the disk, as described in
+[Apple's FileVault guide](https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac).
+Rebooting reads no SSH settings, so use the machine's real name or IP address, and port 22.
+
+| Option | Effect |
+| --- | --- |
+| `--interactive` | Starts the guide. Takes no other argument |
+| `--disallow-rebooting` | Only sets up the login: no reboot key and no `sudo` rule |
+| `--filevault-password` | Stores the password. Reads stdin, or asks in a terminal |
+| `--filevault-password-ref [name]` | Uses a password that is in the vault already. Without a name, lists the names |
+| `--dry-run` | Shows what would change. Opens no connection and reads no credentials |
+
+Without the guide and without a password, `sudo` on the target must work without one. Otherwise the command
+saves the login, says what is missing and fails. You can run it again at any time: it reuses the key and keeps
+a stored password.
+
+### Where the password is stored
+
+The password is encrypted with your GPG key in a dotsecenv vault on the machine that runs `herd`, never on the
+target. The vault is `~/.config/herdofmacs/vault`, or `$HERDOFMACS_CONFIG_DIR/vault` when that is set. To use
+another one, set `authrestart.dotsecenv_vault` in `config.yaml`; see [config.example.yaml](config.example.yaml).
+
+`herd` makes the secret's name from the host: `authrestart::MY_MAC_MINI.EXAMPLE.TS.NET` for
+`my-mac-mini.example.ts.net`, and `authrestart::IP_192_0_2_1` for an IP address. `herd list machines` shows both.
+
+Before you store the first password, follow [secret setup](#setup) if needed. Then add
+`~/.config/herdofmacs/vault` to the `vault` list in `~/.config/dotsecenv/config`, keep the other entries, and run:
 
 ```bash
 dotsecenv --vault ~/.config/herdofmacs/vault init vault
-bin/herd add machine admin@macmini.local --rebootable
 ```
 
-`--password-secret` without a value chooses `authrestart::<HOST>`: the full DNS
-hostname in uppercase, with hyphens changed to underscores and a final dot
-removed. Other dots stay in place. For example, `my-mac-mini.example.ts.net`
-uses `authrestart::MY_MAC_MINI.EXAMPLE.TS.NET`. Setup prints the reference.
-Pass `--password-secret reference` to choose another name. IP addresses and names
-that cannot form a valid dotsecenv key require an explicit reference.
+One final newline of piped input is removed. The password can have at most 1,023 UTF-8 bytes, without CR or LF,
+which are the limits of `sudo`. Saving it may ask for your GPG passphrase. Reboots never do, so
+[unlock the key](#setup) first.
 
-Setup prompts for an account password with echo disabled, or reads a password
-piped through stdin. Press Enter at the setup prompt to skip password storage.
-Setup first connects once with your SSH login key, asking you to confirm the
-host key if it is new, then stores the password in the restart vault.
-Before storing, setup checks vault access through dotsecenv's read command.
-An unavailable vault stops setup with the vault and config paths to check.
-It saves the host's reference after SSH setup succeeds. An explicit
-`--password-secret reference` selects the key; without
-an explicit reference, setup uses `authrestart::<HOST>`. An empty stdin leaves
-the vault unchanged. Setup removes one final newline from piped input and
-accepts at most 1,023 UTF-8 bytes without CR or LF, matching sudo's input limits.
-It preserves other whitespace. A failed vault write stops setup before the
-connection that installs the key and the sudoers rule. A failed SSH setup saves
-no host record; the key pair and the encrypted secret stay on the trigger.
+### What changes on the target
 
-With a supplied password, setup uses SSH key authentication. An unknown host
-key gets the usual SSH fingerprint prompt; check the fingerprint against the
-target before accepting it. A changed host key still fails. Setup then sends the account password over SSH to authenticate sudo,
-then closes that input before running privileged commands. Sudo credential
-caching must be enabled. Skipping password storage keeps interactive SSH and
-sudo authentication. Passwords entered at those programs' prompts are not saved.
-
-Use the target account's Mac login password. That account must be enabled to
-unlock FileVault, as described in [Apple's FileVault guide](https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac).
-
-Setup creates or reuses a dedicated Ed25519 pair under
-`~/.config/herdofmacs/authrestart-keys/macmini.local/`. The pair has no passphrase;
-its private file has mode `0600`. A separate pair lets your normal login key
-keep shell access while the restart key has only one permitted command. Repeating
-setup without a new password or reference preserves a saved reference for the
-same account.
-
-Setup sends a fixed shell script and the validated public key over SSH. The
-script runs through `/bin/sh` on the target and installs the restart-only key
-and sudoers rule using stock macOS tools. The private key stays on the trigger.
-Setup uses SSH's default identity filenames for the existing login. Skipping
-password storage also permits SSH password authentication. Setup excludes
-unrelated agent keys so a previously loaded restart key cannot be selected for
-deployment.
-SSH config aliases are not used; pass `user@hostname` or `user@IP`, on port 22.
-Verify any new host-key fingerprint against the target before accepting it.
-
-The setup script appends this restriction to `~/.ssh/authorized_keys`:
+A fixed script, run by `/bin/sh` with stock macOS tools, adds one line to `~/.ssh/authorized_keys` and one rule
+to `/etc/sudoers.d/herdofmacs-authrestart-UID`. With FileVault:
 
 ```text
 restrict,command="sudo -n /usr/bin/fdesetup authrestart -inputplist" ssh-ed25519 PUBLIC_KEY herdofmacs-authrestart
 ```
 
-This key cannot open a shell, allocate a PTY or forward connections. Even a client
-request for another command runs the forced restart command. Other authorized
-keys keep their existing permissions. Repeated setup reuses the pair and does
-not append duplicate entries. Setup refuses a public key that already appears
-with different permissions; it does not rewrite a normal login key.
-
-The setup script validates and installs an exact sudoers rule under
-`/etc/sudoers.d/herdofmacs-authrestart-UID`, owned by `root:wheel` with mode `0440`:
-
 ```sudoers
 admin ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/bin/fdesetup authrestart -inputplist
 ```
 
-The account name and UID come from the target session. `NOLOG_INPUT` and
-`NOLOG_OUTPUT` disable sudo I/O recording for the password-bearing command.
-The setup script validates the complete sudoers configuration before authorizing
-the new key. A file lock excludes concurrent setup on the target; temporary
-files are removed when the script exits. No file edits or separate key-copy
-commands are required.
+Without FileVault, the rule allows `/sbin/shutdown -r now` instead, and the key runs it only when the client asks
+for `herd-reboot`.
 
-Setup stores everything under the host name it was given. The trigger keeps
-the key pair in `~/.config/herdofmacs/authrestart-keys/HOST/`, one record in
-`~/.config/herdofmacs/authrestart-hosts.json` and, when a password was stored, one
-secret in the restart vault. The target keeps the `herdofmacs-authrestart` line in
-`~/.ssh/authorized_keys`, the sudoers file and an empty
-`~/.ssh/herdofmacs-authrestart.lock`. Setup under a second name for the same Mac
-creates a second key pair and record, appends a second `authorized_keys` line
-and, with the default reference, stores a second secret. No `herd` command
-removes these. To revoke access, delete them by hand;
-`dotsecenv --vault ~/.config/herdofmacs/vault secret forget REFERENCE` marks the
-secret as deleted.
+This key cannot open a shell, get a terminal or forward connections. Other keys keep their permissions, and a
+key that is already there with other permissions is refused. The script checks the complete `sudo`
+configuration before it authorizes the key. `NOLOG_INPUT` and `NOLOG_OUTPUT` keep the password out of `sudo`'s
+I/O logs. A given password reaches `sudo` through SSH's stdin, so `sudo` there must cache credentials.
 
-### Restart and list hosts
+A second name for the same Mac is a second machine, with its own key, line and secret. To take the access away,
+delete the line and the rule on the target by hand, and the key and the secret here:
+`dotsecenv --vault ~/.config/herdofmacs/vault secret forget NAME`.
+
+### Reboot it
 
 ```bash
-bin/herd add machine admin@macmini.local --rebootable --password-secret --dry-run
-bin/herd reboot macmini.local --dry-run
-bin/herd reboot macmini.local
-bin/herd reboot machine                  # asks which machine
+herd reboot macmini.local --dry-run
+herd reboot macmini.local
+herd reboot machine                  # asks which machine
 ```
 
-To save a custom reference during setup or use one for a single restart:
+Without a stored password, a Mac with FileVault asks for it in the terminal, and the password stays in memory. An
+unattended call then fails before it connects. A vault that cannot be read is an error, and `herd` does not ask
+instead. Accounts, secret names and the time of the last accepted request are in
+`~/.config/herdofmacs/authrestart-hosts.json`; passwords are not.
 
-```bash
-bin/herd add machine admin@macmini.local --rebootable --password-secret machines::MINI_ACCOUNT
-bin/herd reboot macmini.local --password-secret machines::MINI_ACCOUNT
-```
-
-The restart flag overrides the saved reference for that call. It does not
-change the saved choice. Without a supplied or saved reference, restart prompts
-for the FileVault account password
-on the local terminal with echo disabled. The password stays in memory. An
-unattended call fails before SSH; configure `--password-secret` for that use.
-SSH key authentication does not supply the FileVault password. A failed vault
-lookup returns an error without prompting.
-
-Without `--machine`, the command lists every configured machine, with the time of its
-last accepted request, and asks for a number or name. Press Enter to cancel. Outside
-a terminal it fails and names the configured machines. Account names, vault references and acceptance times are stored in
-`~/.config/herdofmacs/authrestart-hosts.json`; no passwords are stored there.
-`HERDOFMACS_CONFIG_DIR` also relocates these records and the dedicated key pairs.
-
-The restart vault defaults to `~/.config/herdofmacs/vault`, or
-`$HERDOFMACS_CONFIG_DIR/vault` when that override is set. To use a vault elsewhere,
-set `authrestart.dotsecenv_vault` in `config.yaml`. Other dotsecenv paths use the
-optional `authrestart` block in [config.example.yaml](config.example.yaml).
-Setup permits GPG pinentry when saving the password. Restart lookups use
-`--no-pinentry`; unlock the trigger's GPG key separately when needed.
-`--dry-run` reads no credentials, creates no files and opens no connection.
-Terminal output uses colors unless `NO_COLOR` is set or `TERM=dumb`. Redirected
-output stays plain. Commands and secret references appear without trailing punctuation.
-
-Restarts use only the selected host's dedicated identity. Unknown or changed
-host keys fail closed. SSH config files and shared connections are disabled.
-Each request makes one SSH invocation, with a 10-second connection timeout and a
-60-second SSH timeout. Concurrent setup/restart commands sharing a configuration
-directory are rejected. A disconnect or timeout returns an error because the
-restart may already have started. Check the target before retrying. Such requests
-are not recorded as successful in the host list.
+A reboot uses only that machine's own key. Unknown or changed host keys fail. Each request makes one SSH
+connection, with a 10-second connection timeout and a 60-second limit, and only one runs at a time. A disconnect
+or timeout is an error, because the restart may have started: check the machine before you try again.
 
 Validate the first restart with local access available. Check that the target
 reaches the login window, reconnect using a normal SSH key, and inspect

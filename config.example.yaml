@@ -28,14 +28,8 @@ telegram:
 # Name used in Telegram messages (default: the Mac's ComputerName)
 # machine_name: Mac Mini
 
-# Optional overrides for the machine that triggers remote restarts.
-# `herd add machine user@host --rebootable [--password-secret [reference]]`
-# saves target accounts and optional references in authrestart-hosts.json.
-# Bare --password-secret uses authrestart::<HOST>, with uppercase DNS names
-# and hyphens changed to underscores. An explicit reference overrides that name.
-# Without a saved reference, restart asks for the password on the local terminal.
-# Setup stores its prompted or piped password under the explicit reference or authrestart::<HOST>.
-# `herd reboot host --password-secret reference` overrides the saved choice for one restart.
+# Optional overrides for the vault with the FileVault passwords of other Macs.
+# `herd add machine` stores them, and `herd list machines` shows the vault and the names.
 # The default vault follows HERDOFMACS_CONFIG_DIR when that override is set.
 # authrestart:
 #   dotsecenv_config: ~/.config/dotsecenv/config
