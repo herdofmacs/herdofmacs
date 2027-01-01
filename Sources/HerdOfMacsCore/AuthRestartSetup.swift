@@ -10,7 +10,7 @@ struct AuthRestartSetup {
     }
     /// How `sudo` on the target gets its password.
     private enum Authentication: String { case stdin, terminal, none }
-    private struct Probe { let kind: AuthRestart.Reboot, sudoIsFree: Bool }
+    private struct Probe { let kind: AuthRestart.Reboot, sudoIsFree: Bool, isLinux: Bool }
 
     let paths: Paths
     let settings: Settings
@@ -111,7 +111,7 @@ struct AuthRestartSetup {
         say("""
 
             Rebooting: a new key in ~/.ssh, without a passphrase, can only reboot \(target.host). It opens no shell.
-            One sudo rule there allows that single command.\(past ? " The machine uses FileVault, so a reboot continues to the login\nwindow and does not stop at the locked disk." : "")
+            One sudo rule there allows that single command.\(past ? " The machine uses FileVault, so a reboot continues to the login\nwindow and does not stop at the locked disk." : probe.isLinux ? " If its disk is encrypted, it stops there until someone\nunlocks it." : "")
             """)
         guard try choose(["Yes", "No"], [], "Let this machine reboot \(target.host)?") == 0 else { return try report(target) }
         var stores = false
@@ -178,8 +178,8 @@ struct AuthRestartSetup {
         guard let fields = result.output.components(separatedBy: "\n").last(where: { $0.hasPrefix("herd:") })?.components(separatedBy: ":"), fields.count == 4 else {
             throw VitalsError("Cannot tell which system \(login) runs. It is saved for sessions.")
         }
-        guard fields[1] == "Darwin" else { throw VitalsError("herd reboots only Macs, and \(login) runs \(fields[1]). It is saved for sessions.") }
-        return Probe(kind: fields[2] == "true" ? .filevault : .plain, sudoIsFree: fields[3] == "free")
+        guard ["Darwin", "Linux"].contains(fields[1]) else { throw VitalsError("herd reboots only Macs and Linux machines, and \(login) runs \(fields[1]). It is saved for sessions.") }
+        return Probe(kind: fields[2] == "true" ? .filevault : .plain, sudoIsFree: fields[3] == "free", isLinux: fields[1] == "Linux")
     }
     private func store(_ password: String, for host: String) throws -> String {
         let reference = try Self.reference(for: host), config = settings.authrestart
@@ -276,7 +276,12 @@ struct AuthRestartSetup {
     private static let installScript = #"""
     set -eu
     umask 077
-    [ "$(/usr/bin/uname -s)" = Darwin ] || { echo 'The target must run macOS' >&2; exit 1; }
+    # Apple's install copies safely only with -S. GNU's always does, and reads -S as a backup suffix.
+    case "$(/usr/bin/uname -s)" in
+        Darwin) options='-S -g wheel';;
+        Linux) options='-g root';;
+        *) echo 'The target must run macOS or Linux' >&2; exit 1;;
+    esac
     user=$(/usr/bin/id -un)
     uid=$(/usr/bin/id -u)
     case "$user" in
@@ -327,7 +332,7 @@ struct AuthRestartSetup {
         set --
     fi
     /usr/bin/sudo "$@" /usr/sbin/visudo -cf "$temporary/sudoers"
-    /usr/bin/sudo "$@" /usr/bin/install -S -m 0440 -o root -g wheel "$temporary/sudoers" "/etc/sudoers.d/herdofmacs-authrestart-$uid"
+    /usr/bin/sudo "$@" /usr/bin/install $options -m 0440 -o root "$temporary/sudoers" "/etc/sudoers.d/herdofmacs-authrestart-$uid"
     /usr/bin/sudo "$@" /bin/rm -f "/etc/sudoers.d/macvitals-authrestart-$uid"
     /usr/bin/sudo "$@" /usr/sbin/visudo -c
     if ! /usr/bin/grep -Fqx -e "$line" "$temporary/authorized_keys"; then

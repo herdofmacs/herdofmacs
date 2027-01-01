@@ -52,3 +52,7 @@ jobs:
       - run: apt-get update && apt-get install -y --no-install-recommends curl tmux openssh-client
       - run: scripts/check-linux.sh herd-linux-x86_64.tar.gz "${TAG#v}"
         shell: bash
+      # Later than the check above, which must pass without them.
+      - run: apt-get install -y --no-install-recommends openssh-server sudo
+      - run: scripts/check-linux-machines.sh herd-linux-x86_64.tar.gz
+        shell: bash

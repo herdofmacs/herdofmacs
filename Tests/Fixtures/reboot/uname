@@ -1,3 +1,3 @@
 #!/bin/sh
 set -eu
-echo Darwin
+if [ -f "$HOME/linux" ]; then echo Linux; else echo Darwin; fi

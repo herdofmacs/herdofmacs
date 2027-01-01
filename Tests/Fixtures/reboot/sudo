@@ -20,7 +20,8 @@ if [ "$1" = -n ]; then
 fi
 case "$*" in
   '/usr/sbin/visudo -cf '*) /bin/cp "$3" "$HOME/checked-rule";;
-  '/usr/bin/install -S -m 0440 -o root -g wheel '*) /bin/cp "$9" "$HOME/installed-rule";;
+  '/usr/bin/install -g root -m 0440 -o root '*) /bin/cp "$8" "$HOME/installed-rule";;
+  '/usr/bin/install -S -g wheel -m 0440 -o root '*) /bin/cp "$9" "$HOME/installed-rule";;
   '/bin/rm -f '*/sudoers.d/herdofmacs-authrestart-501) "$@";;
   '/usr/sbin/visudo -c'|'/bin/rm -f /etc/sudoers.d/macvitals-authrestart-501') ;;
   *) exit 1;;
