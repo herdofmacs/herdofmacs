@@ -91,7 +91,7 @@ healthcheck tempwatch bot update: build ## Run one herd job
 	bin/herd run $@ $(ARGS)
 
 temps: build ## Print every temperature as JSON
-	bin/herd read temps
+	bin/herd get temps
 
 commands: build ## List the Telegram commands
 	bin/herd run bot --print-commands

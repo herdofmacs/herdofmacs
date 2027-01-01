@@ -51,7 +51,7 @@ struct Settings: Decodable {
     var marketplaceWarning: String? {
         let missing = missingMarketplaceSteps
         guard !missing.isEmpty else { return nil }
-        return "update.tools excludes marketplace steps: \(missing.joined(separator: ", ")). Run herd repair config to enable them."
+        return "update.tools excludes marketplace steps: \(missing.joined(separator: ", ")). Run herd check config --repair to enable them."
     }
     var warnAverage: Double { tempwatch?.warn_avg ?? 85 }
     var consecutive: Int { tempwatch?.consecutive ?? 2 }

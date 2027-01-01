@@ -16,7 +16,7 @@ public enum Application {
     public static func run(arguments: [String], executableName: String) async throws -> Int32 {
         mv_install_signal_handlers()
         var args = arguments
-        if executableName == "apple-temps" { args = ["read", "temps"] + args }
+        if executableName == "apple-temps" { args = ["get", "temps"] + args }
         if let job = Installer.jobs.first(where: { "herd-" + $0 == executableName }) { args = ["run", job] + args }
         if args == ["check", "permissions", "--probe"] { print(AppManagement.probe().rawValue); return 0 }
         if args == ["--version"] { args = ["version"] }
@@ -24,7 +24,7 @@ public enum Application {
         let wantsHelp = ["--help", "-h"].contains(args[args.count - 1])
         if wantsHelp { args.removeLast() }
         if args.isEmpty { print(help()); return 0 }
-        let command: String, given: Command.Arguments
+        let command: String, telegramName: String, given: Command.Arguments
         switch Command.match(args) {
         case .verb(let commands):
             if commands.isEmpty { try platformCheck() }
@@ -34,7 +34,7 @@ public enum Application {
             // Its help would explain a command that cannot run here.
             if !Command.offered.contains(where: { $0.name == found.name }), wantsHelp || (try? found.parse(rest)) == nil { try platformCheck() }
             if wantsHelp { print(help(for: [found])); return 0 }
-            command = found.name; args = rest; given = try found.parse(rest)
+            command = found.name; telegramName = found.telegramName; args = rest; given = try found.parse(rest)
         }
         if command == "version" {
             print(version)
@@ -42,9 +42,9 @@ public enum Application {
             if isatty(STDOUT_FILENO) != 0, let paths = try? Paths(), let note = botNote(paths, ProcessRunner()) { print(note) }
             return 0
         }
-        if command == "print completions" { print(try Completions.script(given.operands[0]), terminator: ""); return 0 }
+        if command == "completions" { print(try Completions.script(given.operands[0]), terminator: ""); return 0 }
         if command == "run bot" && given.has("--print-commands") { print(BotCommand.all.map(\.menu).joined(separator: "\n")); return 0 }
-        if command == "read temps" {
+        if command == "get temps" {
             print(try TemperatureSample.read(everything: true).json()); return 0
         }
         if command == "get logs" {
@@ -77,13 +77,13 @@ public enum Application {
             log("Compacted the database")
             return 0
         }
-        if command == "check config" || command == "repair config" {
+        if command == "check config" {
             let file = paths.config.appendingPathComponent("config.yaml")
             // First, so that errors show it too.
             print("Configuration file: \(file.path)")
-            if command == "repair config" { print(try Installer.repairConfiguration(paths)); return 0 }
+            if given.has("--repair") { print(try Installer.repairConfiguration(paths)); return 0 }
             guard FileManager.default.fileExists(atPath: file.path) else {
-                throw VitalsError("Configuration not found: \(file.path). Run herd repair config to create it.")
+                throw VitalsError("Configuration not found: \(file.path). Run herd check config --repair to create it.")
             }
             if let warning = try Settings.load(paths).marketplaceWarning { throw VitalsError(warning) }
             print("Configuration is valid and permits marketplace updates.")
@@ -177,9 +177,9 @@ public enum Application {
         if command == "install" {
             try Installer(paths: paths, settings: settings, runner: runner, dryRun: given.has("--dry-run"), fromUpdate: given.has("--from-update")).run(); return 0
         }
-        let asTelegram = command == "run command" ? ParsedCommand(given.operands.joined(separator: " ")) : ParsedCommand(command: command, args)
+        let asTelegram = command == "run command" ? ParsedCommand(given.operands.joined(separator: " ")) : ParsedCommand(command: telegramName, args)
         if command == "run command" || asTelegram.isSameInTerminal {
-            if !["help", "read_history", "read_cpu", "read_load", "read_memory", "read_swap", "read_thermals", "read_update_log",
+            if !["help", "history", "cpu", "load", "memory", "swap", "thermals", "update_log",
                  "list_directories", "list_sessions", "kill_session", "list_clients", "remove_client"].contains(asTelegram.name) { try platformCheck() }
             let dispatcher = CommandDispatcher(paths: paths, settings: settings, runner: runner)
             print(try await dispatcher.reply(asTelegram, ack: { log($0) }).plain); return 0

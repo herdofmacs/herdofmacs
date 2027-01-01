@@ -6,8 +6,8 @@ import XCTest
 final class CompletionTests: XCTestCase {
     /// Words before the last one are complete; the last one is being typed.
     private let cases: [(line: String, expected: [String])] = [
-        ("re", ["read", "repair", "reboot", "remove"]),
-        ("read t", ["thermals", "temps"]),
+        ("re", ["reboot", "remove"]),
+        ("get t", ["thermals", "temps"]),
         ("list ", ["sessions", "machines", "clients", "directories", "outdated"]),
         ("list s --m", ["--machine"]),
         ("new session --agent ", ["claude", "codex"]),
@@ -17,9 +17,10 @@ final class CompletionTests: XCTestCase {
         ("add machine admin@mini --dis", ["--disallow-rebooting"]),
         ("install --d", ["--dry-run"]),
         ("run command run_", ["run_update"]),
-        ("print completions ", ["bash", "zsh", "fish"]),
-        ("help rep", ["repair"]),
-        ("read status ", []),
+        ("completions ", ["bash", "zsh", "fish"]),
+        ("help comp", ["completions"]),
+        ("check config --r", ["--repair"]),
+        ("get status ", []),
         ("new session /usr/sha", ["/usr/share"]),
     ]
     private func output(_ shell: String, _ arguments: [String]) throws -> String {
@@ -66,11 +67,11 @@ final class CompletionTests: XCTestCase {
         XCTAssertEqual(try offered("list s --m"), ["s:2", "--all", "--machine:host: "])
         XCTAssertEqual(try offered("new session --agent "), ["session:3", "--agent:claude|codex:(claude codex)", "--name:name: ", "--machine:host: ", ":directory:_directories"])
         XCTAssertEqual(try offered("install --d"), ["install:2", "--dry-run", "--from-update"])
-        XCTAssertEqual(try offered("print completions "), ["completions:2", ":bash|zsh|fish:(bash zsh fish)"])
+        XCTAssertEqual(try offered("completions "), ["completions:2", ":bash|zsh|fish:(bash zsh fish)"])
     }
     func testAnUnknownShellIsRefused() {
         XCTAssertThrowsError(try Completions.script("tcsh"))
-        guard case .command(let command, let rest) = Command.match(["print", "completions", "tcsh"]) else { return XCTFail() }
+        guard case .command(let command, let rest) = Command.match(["completions", "tcsh"]) else { return XCTFail() }
         XCTAssertThrowsError(try command.parse(rest)) { XCTAssertTrue(String(describing: $0).contains("must be bash or zsh or fish")) }
     }
 }

@@ -15,9 +15,9 @@ cp "$products/herd" "$contents/Helpers/herd"
 cp -R config.example.yaml topgrade.toml launchd app/AppIcon.icns app/*.png "$contents/Resources/"
 # The cask links these. macOS drops what the copy inside the bundle writes into the bundle on its
 # first run, without an error, so this runs the one outside.
-"$products/herd" print completions bash > "$contents/Resources/completions/herd.bash"
-"$products/herd" print completions fish > "$contents/Resources/completions/herd.fish"
-"$products/herd" print completions zsh > "$contents/Resources/completions/_herd"
+"$products/herd" completions bash > "$contents/Resources/completions/herd.bash"
+"$products/herd" completions fish > "$contents/Resources/completions/herd.fish"
+"$products/herd" completions zsh > "$contents/Resources/completions/_herd"
 for file in "$contents"/Resources/completions/*; do
     [ -s "$file" ] || { echo "$file is empty" >&2; exit 1; }
 done

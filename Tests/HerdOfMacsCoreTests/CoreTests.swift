@@ -99,7 +99,7 @@ final class ConfigurationTests: TemporaryTest {
         }
         let settings = try Settings.parse("update: {tools: [brew_formula, claude_code_plugins]}")
         XCTAssertEqual(settings.missingMarketplaceSteps, ["custom_commands"])
-        XCTAssertTrue(settings.marketplaceWarning?.contains("herd repair config") == true)
+        XCTAssertTrue(settings.marketplaceWarning?.contains("herd check config --repair") == true)
     }
     func testRepairBacksUpSettingsAndPreservesValuesPermissionsAndSymlink() throws {
         let file = paths.config.appendingPathComponent("config.yaml")
@@ -175,7 +175,7 @@ final class ConfigurationTests: TemporaryTest {
         XCTAssertTrue(missing.output.contains("claude_code_plugins"), missing.output)
         XCTAssertTrue(missing.output.contains("custom_commands"), missing.output)
         XCTAssertEqual(readText(file), original)
-        let repair = try runner.run(Invocation(executable: executable, arguments: ["repair", "config"]))
+        let repair = try runner.run(Invocation(executable: executable, arguments: ["check", "config", "--repair"]))
         XCTAssertEqual(repair.status, 0, repair.output)
         let checked = try runner.run(Invocation(executable: executable, arguments: ["check", "config"]))
         XCTAssertEqual(checked.status, 0, checked.output)

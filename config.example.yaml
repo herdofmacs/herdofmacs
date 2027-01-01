@@ -65,7 +65,7 @@ swap:
   degraded_gib: 16
   critical_gib: 32  # default: twice degraded_gib
 
-# Cost of the chip's energy in /read_status. The currency is printed before the
+# Cost of the chip's energy in /status. The currency is printed before the
 # amount, so quote one that needs a space: "CHF ".
 energy:
   price_per_kwh: 0.3623

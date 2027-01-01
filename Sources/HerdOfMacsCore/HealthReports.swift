@@ -51,7 +51,7 @@ private func light(_ status: String?) -> (color: String, label: String) {
 }
 
 extension ReportBlock {
-    /// The first lines of alerts, /read_status and /read_vitals.
+    /// The first lines of alerts, /status and /vitals.
     static func health(_ name: String, _ status: String?, at time: String) -> ReportBlock {
         let (color, label) = light(status)
         return .formatted([.text("\(color) "), .bold(name), .text(" · \(label)\n"), .italic(time)])
@@ -60,7 +60,7 @@ extension ReportBlock {
 
 extension CommandDispatcher {
     func healthReply(_ command: ParsedCommand, now: Date = Date(), map: SensorMap = .current) throws -> BotReply {
-        let report = command.name.replacingOccurrences(of: "read_", with: "")
+        let report = command.name
         try command.validateArity(report == "history" ? 0...1 : 0...0)
         guard let count = Int(command.arguments.first ?? "5"), count > 0 else {
             throw VitalsError("History count must be a positive integer")

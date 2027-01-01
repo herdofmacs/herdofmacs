@@ -1,7 +1,7 @@
 import Foundation
 
 /// One command of `herd`: a verb and, for most, what it acts on. The help and the argument check read
-/// this table. Telegram has the same names, joined with `_`; see `BotCommand.all`.
+/// this table. Telegram has the same names, joined with `_`, and leaves `get` out; see `BotCommand.all`.
 struct Command {
     struct Option {
         let name: String
@@ -72,22 +72,22 @@ struct Command {
     private static let dryRun = Option(name: "--dry-run"), noNotify = Option(name: "--no-notify")
     private static let machine = Option(name: "--machine", value: "host")
     static let all: [Command] = [
-        Command("read", "status", text: "Show health now, what is wrong or unusual, and sign-ins"),
-        Command("read", "vitals", text: "Show sensor readings, power use, network addresses and the version"),
-        Command("read", "history", operands: ["[N]"], text: "Show the last N checks and how now compares (default 5, max 20)"),
-        Command("read", "cpu", text: "Show CPU and load trends over 24 hours"),
-        Command("read", "load", text: "Show load now and its trend over 24 hours"),
-        Command("read", "memory", text: "Show memory and swap trends over 24 hours"),
-        Command("read", "swap", text: "Show swap usage over 24 hours"),
-        Command("read", "thermals", text: "Show every named temperature sensor, and 24-hour trends"),
-        Command("read", "temps", text: "Print every temperature sensor as JSON"),
-        Command("read", "update-log", text: "Show progress or result of the last update"),
+        Command("get", "status", text: "Show health now, what is wrong or unusual, and sign-ins"),
+        Command("get", "vitals", text: "Show sensor readings, power use, network addresses and the version"),
+        Command("get", "history", operands: ["[N]"], text: "Show the last N checks and how now compares (default 5, max 20)"),
+        Command("get", "cpu", text: "Show CPU and load trends over 24 hours"),
+        Command("get", "load", text: "Show load now and its trend over 24 hours"),
+        Command("get", "memory", text: "Show memory and swap trends over 24 hours"),
+        Command("get", "swap", text: "Show swap usage over 24 hours"),
+        Command("get", "thermals", text: "Show every named temperature sensor, and 24-hour trends"),
+        Command("get", "temps", text: "Print every temperature sensor as JSON"),
+        Command("get", "update-log", text: "Show progress or result of the last update"),
         Command("get", "logs", [Option(name: "--level", value: LogLevel.allCases.map(\.rawValue).joined(separator: "|")), Option(name: "--since", value: "duration"), Option(name: "--pretty")], operands: ["[N]"],
                 text: "Print the last N log lines, newest first (default 50). With --level, leaves out the less serious ones. With --since, prints all lines of the last hours or days, such as 6h or 2d, or the last N of them. With --pretty, prints text for people instead of JSON, in color if the terminal has it"),
-        Command("check", "config", text: "Validate the settings and report excluded marketplace steps"),
+        Command("check", "config", [Option(name: "--repair")],
+                text: "Validate the settings, and that updates include the plugins of Claude Code and Codex. With --repair, backs up the settings and adds what is missing, or creates the settings file"),
         Command("check", "credentials", text: "Verify dotsecenv access without printing values"),
         Command("check", "permissions", text: "Check whether macOS lets herd update other apps"),
-        Command("repair", "config", text: "Back up the settings and enable missing marketplace steps. Creates the settings file if there is none"),
         Command("unlock", "credentials", text: "Unlock the GPG key that reads the Telegram secrets. Reads the same vault and keyring as the background jobs, from any folder, and lets GPG ask for the passphrase"),
         Command("run", "update", [dryRun, noNotify, Option(name: "--app")],
                 text: "Run topgrade, track results and restart jobs. With --app alone, update only HerdOfMacs.app with Homebrew and restart it"),
@@ -118,14 +118,14 @@ struct Command {
         Command("remove", "client", operands: ["[host]"], text: "On the gateway: remove a Mac from the Telegram chat, by its Tailscale name"),
         Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
         Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
-        Command("print", "completions", operands: ["bash|zsh|fish"], text: "Print a script that completes these commands in your shell"),
+        Command("completions", operands: ["bash|zsh|fish"], text: "Print a script that completes these commands in your shell"),
         Command("version", text: "Show the version"),
         Command("help", operands: ["[arguments]"], text: "Show this help, or the help of one command"),
     ]
     /// Linux has no monitoring, updates or bot, so help and completions leave out their commands there.
     static let linux: [Command] = {
-        let names: Set = ["check config", "repair config", "new session", "list sessions", "list machines", "connect session", "kill session",
-                          "add machine", "reboot machine", "remove machine", "uninstall", "print completions", "version", "help"]
+        let names: Set = ["check config", "new session", "list sessions", "list machines", "connect session", "kill session",
+                          "add machine", "reboot machine", "remove machine", "uninstall", "completions", "version", "help"]
         return all.filter { names.contains($0.name) }
     }()
     #if os(Linux)
@@ -134,12 +134,13 @@ struct Command {
     static let offered = all
     #endif
     /// What a verb with several commands is for.
-    static let summaries = ["read": "Print a report or a reading", "check": "Test a part of the setup", "run": "Run a job in this terminal",
+    static let summaries = ["get": "Print a report, a reading or the log", "check": "Test a part of the setup", "run": "Run a job in this terminal",
                             "list": "List what you have", "connect": "Open another Mac's screen, or a session"]
     private static let spellings = [["session", "sessions", "s"], ["machine", "machines", "m"], ["client", "clients", "c"], ["directories", "directory", "dir", "d"], ["outdated", "o"]]
 
     var name: String { noun.isEmpty ? verb : "\(verb) \(noun)" }
-    var telegramName: String { Self.normalized(name.replacingOccurrences(of: " ", with: "-")).replacingOccurrences(of: "-", with: "_") }
+    /// `get status` is `/status`.
+    var telegramName: String { Self.normalized((verb == "get" ? noun : name).replacingOccurrences(of: " ", with: "-")).replacingOccurrences(of: "-", with: "_") }
     var nounSpellings: [String] { Self.spellings.first { $0.contains(noun) } ?? [noun] }
     /// `herd reboot mini` is `herd reboot machine mini`.
     var nounIsOptional: Bool { ["add", "connect", "reboot"].contains(verb) && noun == "machine" }
@@ -148,6 +149,9 @@ struct Command {
     var summary: String { text.components(separatedBy: ". ")[0] }
     static func isRequired(_ operand: String) -> Bool { !(operand.hasPrefix("[") && operand.hasSuffix("]")) }
     private static func normalized(_ word: String) -> String { word.lowercased().replacingOccurrences(of: "_", with: "-") }
+
+    /// Verbs until 0.13.0: what to type now, and the verb or command that explains it.
+    private static let renamed = ["read": ("herd get", "get"), "print": ("herd completions", "completions"), "repair": ("herd check config --repair", "check config")]
 
     enum Match {
         case command(Command, rest: [String])
@@ -162,6 +166,10 @@ struct Command {
         // Keeps an empty first part, so that `--uninstall` is no verb.
         let parts = normalized(words.first ?? "").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map(String.init), rest = Array(words.dropFirst())
         let commands = all.filter { $0.verb == parts.first }
+        if let (now, name) = renamed[parts[0]] {
+            let noun = parts.count == 2 ? parts[1] : rest.first.map(normalized), named = all.filter { $0.name == name || $0.name == "\(name) \(noun ?? "")" }
+            return .unknown("This command is now \(name == "get" && !named.isEmpty ? "herd \(named[0].name)" : now)", suggestions: fit(named.isEmpty ? all.filter { $0.verb == name } : named))
+        }
         guard let first = commands.first else { return .unknown("Unknown command: \(words.first ?? "")", suggestions: []) }
         if first.noun.isEmpty { return parts.count == 1 ? .command(first, rest: rest) : .unknown("Unknown command: \(words[0])", suggestions: [first]) }
         if parts.count == 1 && rest.isEmpty { return .verb(fit(commands)) }
@@ -190,7 +198,7 @@ struct Command {
         guard found.operands.count >= required.count else { throw fail("Missing \(required[found.operands.count])") }
         guard takesRest || found.operands.count <= operands.count else { throw fail("Unexpected argument: \(found.operands[operands.count])") }
         for (operand, value) in zip(operands, found.operands) where !Self.choices(operand).isEmpty && !Self.choices(operand).contains(value) {
-            throw fail("\(noun) must be \(Self.choices(operand).joined(separator: " or "))")
+            throw fail("\(noun.isEmpty ? verb : noun) must be \(Self.choices(operand).joined(separator: " or "))")
         }
         return found
     }
@@ -251,7 +259,7 @@ extension Application {
 
         \(rows.joined(separator: "\n"))
 
-        A verb alone, such as `herd list`, explains its commands.\(hasBot ? " Telegram has the same\nnames with underscores, such as /list_sessions." : "")
+        A verb alone, such as `herd list`, explains its commands.\(hasBot ? " Telegram has the same\nnames with underscores, such as /list_sessions, and /status for get status." : "")
 
         \(paint("Configuration:", bold)) ~/.config/herdofmacs/config.yaml\(hasBot ? "; Telegram secrets in dotsecenv" : "")
         \(paint("Data:", bold))          ~/.local/share/herdofmacs\(hasBot ? "/herdofmacs.db" : "")

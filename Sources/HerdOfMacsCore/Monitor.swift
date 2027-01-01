@@ -83,7 +83,7 @@ package final class Monitor: @unchecked Sendable {
         switch state {
         case .ok: (title, detail) = ("All good", checked)
         case .update: (title, detail) = ("All good, update ready", checked)
-        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd read status in Terminal for the reasons" : problems.joined(separator: "\n").replacingOccurrences(of: Credentials.unlockHint, with: ""))
+        case .alert: (title, detail) = ("This Mac needs attention", problems.isEmpty ? "Run herd get status in Terminal for the reasons" : problems.joined(separator: "\n").replacingOccurrences(of: Credentials.unlockHint, with: ""))
         case .stopped: (title, detail) = ("Background jobs stopped", checked)
         }
         func isShown(_ text: String) -> Bool { state == .alert && problems.contains { $0.contains(text) } }

@@ -5,18 +5,18 @@ struct BotCommand {
     let group: String, name: String, arguments: String, description: String
     var menu: String { "\(name) - \(arguments.isEmpty ? "" : arguments + " — ")\(description)" }
     static let healthNames = Set(all.filter { $0.group == "Health" }.map(\.name))
-    /// The same names as `herd`'s, with `_` for a space. A test lists what only one side has.
+    /// The same names as `herd`'s, with `_` for a space and without `get`. A test lists what only one side has.
     static let all: [BotCommand] = """
-    Health|read_status||Health now, what is wrong or unusual, and sign-ins
-    Health|read_vitals||Sensor readings, power use and network addresses
-    Health|read_history|[N]|Last N checks and how now compares (default 5, max 20)
-    Health|read_cpu||CPU and load trends over 24 hours
-    Health|read_load||Load now and its trend over 24 hours
-    Health|read_memory||Memory and swap trends over 24 hours
-    Health|read_swap||Swap usage in GiB over 24 hours
-    Health|read_thermals||Every named temperature sensor, and 24-hour trends
+    Health|status||Health now, what is wrong or unusual, and sign-ins
+    Health|vitals||Sensor readings, power use and network addresses
+    Health|history|[N]|Last N checks and how now compares (default 5, max 20)
+    Health|cpu||CPU and load trends over 24 hours
+    Health|load||Load now and its trend over 24 hours
+    Health|memory||Memory and swap trends over 24 hours
+    Health|swap||Swap usage in GiB over 24 hours
+    Health|thermals||Every named temperature sensor, and 24-hour trends
     Updates|run_update||Update software now and report the result when done
-    Updates|read_update_log||Progress or result of the last update
+    Updates|update_log||Progress or result of the last update
     Updates|list_outdated||List available updates without installing them
     Agent sessions|new_session|[--agent <agent>] [--name <name>] [<owner>/<repo>]|Start Claude or Codex in a trusted folder
     Agent sessions|list_sessions||List running Claude and Codex sessions
@@ -42,7 +42,7 @@ struct ParsedCommand: Equatable {
         var words = text.split(whereSeparator: \.isWhitespace).map { $0.hasPrefix("—") ? "--" + $0.dropFirst() : String($0) }
         let command = (words.first ?? "").split(separator: "@", maxSplits: 1).first.map(String.init) ?? ""
         words = [command.hasPrefix("/") ? String(command.dropFirst()) : command] + words.dropFirst()
-        if case .command(let found, let rest) = Command.match(words) { self.init(command: found.name, rest); return }
+        if case .command(let found, let rest) = Command.match(words) { self.init(command: found.telegramName, rest); return }
         self.init(command: words[0], Array(words.dropFirst()))
     }
     init(command: String, _ arguments: [String]) {
@@ -164,7 +164,7 @@ struct CommandDispatcher {
             try command.validateArity(1...1); return BotReply(text: try sessions.kill(command.arguments[0]))
         case "list_sessions": try command.validateArity(0...0); return sessions.list()
         case "list_directories": try command.validateArity(0...0); return try sessions.directories()
-        case "run_update", "list_outdated", "read_update_log": return BotReply(text: try await run(command, ack: ack))
+        case "run_update", "list_outdated", "update_log": return BotReply(text: try await run(command, ack: ack))
         default: return incomplete(command)
         }
     }
@@ -173,8 +173,13 @@ struct CommandDispatcher {
     private func incomplete(_ command: ParsedCommand) -> BotReply {
         // Their names until 0.13.0.
         if let client = ["list_machines": "list_clients", "remove_machine": "remove_client"][command.name] { return BotReply(text: "For the Macs in this chat, send /\(client).") }
+        if command.name == "read" || command.name.hasPrefix("read_") {
+            let report = command.name == "read" ? command.arguments.first ?? "" : String(command.name.dropFirst(5))
+            let names = Command.all.filter { $0.verb == "get" }.map(\.telegramName).filter { name in BotCommand.all.contains { $0.name == name } }
+            return BotReply(text: names.contains(report) ? "This command is now /\(report)." : "The reports have shorter names now: " + names.map { "/" + $0 }.joined(separator: ", "))
+        }
         if let terminal = command.inTerminal { return BotReply(text: "This works only in a terminal on the Mac: herd \(terminal.name)") }
-        let matches = BotCommand.all.filter { $0.name.hasPrefix(command.name + "_") }
+        let matches = BotCommand.all.filter { ParsedCommand(command: $0.name, []).inTerminal?.verb == command.name }
         guard !matches.isEmpty else { return BotReply(text: "Unknown command. Send /help for available commands.") }
         return BotReply(text: "/\(command.name) is not a full command. These are:\n" + matches.map { "/\($0.name) — \($0.description)" }.joined(separator: "\n"),
                         buttons: !command.arguments.isEmpty ? [] : matches.map { [.init(text: $0.name.replacingOccurrences(of: "_", with: " "), data: "/" + $0.name)] })
@@ -183,12 +188,12 @@ struct CommandDispatcher {
         switch command.name {
         case "run_update":
             try command.validateArity(0...0)
-            if Updater.running(paths) { return "An update is already running. /read_update_log shows progress." }
+            if Updater.running(paths) { return "An update is already running. /update_log shows progress." }
             _ = try runner.output("launchctl", ["kickstart", "gui/\(getuid())/\(Paths.label).update"])
-            return "Update requested. See /read_update_log for progress."
+            return "Update requested. See /update_log for progress."
         case "list_outdated":
             try command.validateArity(0...0)
-            if Updater.running(paths) { return "An update is running. Use /read_update_log." }
+            if Updater.running(paths) { return "An update is running. Use /update_log." }
             try await ack("Checking for available updates…")
             _ = try? runner.output("brew", ["update", "--quiet"], timeout: 120)
             var result = ["Available updates"]
@@ -235,7 +240,7 @@ struct CommandDispatcher {
         }
         return Self.updateHeader(row, status: status) + "\n\(body)"
     }
-    /// Header of /read_update_log: status (marking dry runs), start time and step
+    /// Header of /update_log: status (marking dry runs), start time and step
     /// counts. Failed steps are listed only when there are any.
     static func updateHeader(_ row: [String: SQLValue], status: String) -> String {
         let dryRun = row["dry_run"]?.double == 1 ? " (dry run)" : ""

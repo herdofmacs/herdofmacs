@@ -127,7 +127,7 @@ struct Updater {
         }
         do {
             try await messenger.send(BotReply(blocks: [Self.title(dryRun ? "▶️ Dry run of the update started" : "▶️ Update started", settings.machineName),
-                                                       .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /read_update_log for progress.")]))
+                                                       .paragraph("Looking for new versions of your tools and apps. A report follows when this finishes. See /update_log for progress.")]))
         } catch { log("Cannot announce the update", error: error) }
         let restarts = settings.update?.restart ?? []
         let before = restarts.map { item -> String? in
@@ -215,7 +215,7 @@ struct Updater {
     }
 
     static func title(_ text: String, _ name: String) -> ReportBlock { .formatted([.text("\(text) · "), .bold(name)]) }
-    /// What an update did, in the style of /read_status: the outcome, then errors, new versions and restarts.
+    /// What an update did, in the style of /status: the outcome, then errors, new versions and restarts.
     static func report(name: String, status: String, dryRun: Bool, seconds: Double, summary: UpdateSummary, restarted: [String], notes: [String]) -> BotReply {
         func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
         let run = dryRun ? "Dry run" : "Update"
