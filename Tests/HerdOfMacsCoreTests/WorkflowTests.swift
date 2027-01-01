@@ -689,12 +689,26 @@ final class SessionAndInstallTests: TemporaryTest {
         }
     }
     /// Telegram and the CLI have the same commands and options, apart from the ones listed here.
+    func testRestartBotLeavesTheBotAloneWhileItsKeyIsLocked() throws {
+        let runner = RecordingRunner(), settings = try Settings.parse("{}"), job = "gui/\(getuid())/com.herdofmacs.bot"
+        func restart(_ settings: Settings, readSecrets: () throws -> Void = {}) throws -> String { try Application.restartBot(settings, runner, readSecrets: readSecrets) }
+        XCTAssertThrowsError(try restart(settings) { throw VitalsError("Cannot access GPG key A; run `herd unlock credentials` in a terminal.") }) {
+            XCTAssertEqual("\($0)", "The bot was not restarted. Cannot access GPG key A; run `herd unlock credentials` in a terminal.")
+        }
+        XCTAssertThrowsError(try restart(try Settings.parse("telegram: {role: notifier}"))) { XCTAssertTrue("\($0)".contains("runs no bot"), "\($0)") }
+        XCTAssertTrue(runner.calls.isEmpty, "\(runner.calls)")
+        XCTAssertTrue(try restart(settings).contains("The bot restarts"))
+        XCTAssertEqual(runner.calls.map(\.arguments), [["print", job], ["kickstart", "-k", job]])
+        runner.respond = { _ in ProcessResult(status: 113, output: "Could not find service") }
+        XCTAssertThrowsError(try restart(settings)) { XCTAssertTrue("\($0)".contains("herd install"), "\($0)") }
+    }
     func testTelegramAndTheCLIHaveTheSameCommands() throws {
         let terminalOnly: Set = [
             "get temps",                                               // JSON for scripts
             "get logs",                                                 // For a terminal; alerts and /status tell what is wrong
             "check config", "check credentials", "check permissions", "install", "uninstall", // Setup, and the bot needs it to work
             "unlock credentials",                                       // GPG asks for the passphrase on the Mac
+            "restart bot",                                              // A bot that does not come back cannot say why
             "run healthcheck", "run tempwatch", "run compact", "run bot", // Jobs that launchd runs
             "run command",                                              // Runs these commands in a terminal
             "connect machine", "connect session",                       // Open a window or a terminal

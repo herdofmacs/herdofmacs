@@ -6,7 +6,7 @@ import XCTest
 final class CompletionTests: XCTestCase {
     /// Words before the last one are complete; the last one is being typed.
     private let cases: [(line: String, expected: [String])] = [
-        ("re", ["reboot", "remove"]),
+        ("re", ["reboot", "remove", "restart"]),
         ("get t", ["thermals", "temps"]),
         ("list ", ["sessions", "machines", "clients", "directories", "outdated"]),
         ("list s --m", ["--machine"]),

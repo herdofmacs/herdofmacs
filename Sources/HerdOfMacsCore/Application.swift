@@ -164,6 +164,10 @@ public enum Application {
                                            requestedName: given["--name"], attended: true, ack: { log($0) }).plain)
             return 0
         }
+        if command == "restart bot" {
+            print(try restartBot(settings, runner) { _ = try Credentials.load(paths, settings: settings) })
+            return 0
+        }
         if command == "check credentials" || command == "unlock credentials" {
             if command == "unlock credentials" {
                 if let refusal = promptRefusal() { throw VitalsError("\(refusal), and GPG must ask for the passphrase. Run herd unlock credentials in a terminal on this machine.") }
@@ -306,5 +310,17 @@ public enum Application {
             return try await updater.run(dryRun: given.has("--dry-run"))
         default: throw VitalsError("Unknown command")
         }
+    }
+}
+
+extension Application {
+    /// The running bot keeps its token in memory, so it must not stop before a new one can read it.
+    static func restartBot(_ settings: Settings, _ runner: Running, readSecrets: () throws -> Void) throws -> String {
+        guard settings.runsBot else { throw VitalsError("This Mac runs no bot: config.yaml turns Telegram off or sets telegram.role to notifier.") }
+        do { try readSecrets() } catch { throw VitalsError("The bot was not restarted. \(error)") }
+        let job = "gui/\(getuid())/\(Paths.label).bot"
+        do { _ = try runner.output("launchctl", ["print", job]) } catch { throw VitalsError("The bot's job is not installed. To install and start it, run herd install on this Mac.") }
+        do { _ = try runner.output("launchctl", ["kickstart", "-k", job]) } catch { throw VitalsError("The bot did not restart: \(error)\nTo install the job again, run herd install on this Mac.") }
+        return terminalColor("The bot restarts", 32) + ". Its messages are in herd get logs --pretty."
     }
 }

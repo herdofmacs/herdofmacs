@@ -373,6 +373,7 @@ something prints its help and runs nothing.
 | `herd check config`, `credentials`, `permissions` | Tests the settings, the vault access or the [App Management permission](#app-management-permission) |
 | `herd check config --repair` | Creates `config.yaml`, or adds the missing plugin updates to it |
 | `herd unlock credentials` | Unlocks the GPG key that reads the [Telegram secrets](#gpg-availability-and-rotation) |
+| `herd restart bot` | Restarts the Telegram bot. It refuses while the GPG key is locked, because the new bot could not read its token |
 | `herd run update [--dry-run] [--no-notify]` | Runs the update in this terminal |
 | `herd run healthcheck`, `tempwatch`, `compact`, `bot` | Runs one background job once, or the bot |
 | `herd run command <name> [arguments]` | Runs a command as Telegram does, such as `herd run command run_update` |
@@ -409,6 +410,7 @@ These commands work only in a terminal:
 | `get logs` | It is for a terminal. Alerts and `/status` tell what is wrong |
 | `check config`, `credentials`, `permissions`, `install`, `uninstall` | They set `herd` up, and the bot answers only after that |
 | `unlock credentials` | GPG asks for the passphrase on the Mac |
+| `restart bot` | The bot could not say what went wrong if it does not come back |
 | `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
 | `run command` | It is the way to run Telegram's commands in a terminal |
 | `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
