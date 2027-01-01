@@ -101,11 +101,22 @@ struct AuthRestart {
 
     func remember(_ target: Target) throws {
         try target.validate()
-        var saved = try targets().filter { $0.host.lowercased() != target.host.lowercased() }
-        saved.append(target)
+        try save(targets().filter { $0.host.lowercased() != target.host.lowercased() } + [target])
+    }
+    private func save(_ saved: [Target]) throws {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try atomicWrite(String(decoding: encoder.encode(saved.sorted { $0.host < $1.host }), as: UTF8.self) + "\n", to: hostsFile)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: hostsFile.path)
+    }
+
+    /// Deletes the machine's reboot key and its record.
+    func forget(_ host: String) throws {
+        // Twice, because a key from an earlier version can be there too.
+        for _ in 0..<2 {
+            let key = keyFile(host)
+            for path in [key.path, key.path + ".pub"] where FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
+        }
+        try save(targets().filter { $0.host.lowercased() != host.lowercased() })
     }
 
     /// Screen Sharing address for `herd connect machine`; a bare host uses its saved account.

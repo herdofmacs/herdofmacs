@@ -1,7 +1,7 @@
 import XCTest
 @testable import HerdOfMacsCore
 
-private let publicBlob = Data([0, 0, 0, 11] + Array("ssh-ed25519".utf8) + [0, 0, 0, 32] + Array(repeating: UInt8(0), count: 32)).base64EncodedString()
+let publicBlob = Data([0, 0, 0, 11] + Array("ssh-ed25519".utf8) + [0, 0, 0, 32] + Array(repeating: UInt8(0), count: 32)).base64EncodedString()
 
 final class AuthRestartSetupTests: TemporaryTest {
     /// What the other machine answers, by a part of the command.

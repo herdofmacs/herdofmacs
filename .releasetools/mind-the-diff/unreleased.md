@@ -10,6 +10,9 @@ that you reach over SSH.
 | `/list_machines`, `herd list machines` | `/list_clients`, `herd list clients` |
 | `/remove_machine`, `herd remove machine` | `/remove_client`, `herd remove client` |
 
+`herd remove machine` still exists, but now takes this machine's SSH access to another one away. It fails for a Mac
+that is only in the chat.
+
 An open question whether a Mac may join still works: its **Allow** and **Refuse** buttons did not change.
 
 ### Where

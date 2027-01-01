@@ -330,7 +330,7 @@ again. `herd uninstall` removes the program and keeps your settings.
 
 | On Linux | Commands |
 |---|---|
-| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `list machines`; `add machine`; `reboot machine`; `check config`; `repair config` |
+| Works | `new session`, `list sessions`, `connect session` and `kill session`, here or with `--machine` on a Mac; `list machines`; `add machine`; `reboot machine`; `remove machine`; `check config`; `repair config` |
 | Needs a Mac | Codex sessions, health checks and temperatures, alerts, updates, the Telegram bot, `install`, Screen Sharing |
 
 Help and shell completions on Linux leave out the commands that need a Mac.
@@ -385,6 +385,7 @@ something prints its help and runs nothing.
 | `herd add machine --interactive` | [Adds a machine](#add-a-machine): login, rebooting and FileVault, step by step |
 | `herd add [machine] user@host` | The same without questions |
 | `herd reboot [machine] host` | Restarts that machine, past FileVault if it is on |
+| `herd remove machine [host]` | [Takes this machine's access away](#remove-a-machine), there and here |
 | `herd remove client [host]` | On the [gateway](#several-macs-in-one-chat): removes a Mac from the chat |
 | `herd install`, `uninstall` | Installs or removes the links and background jobs |
 | `herd print completions bash\|zsh\|fish` | Prints the [completions](#shell-completions) for your shell |
@@ -411,8 +412,9 @@ These commands work only in a terminal:
 | `run healthcheck`, `tempwatch`, `compact`, `bot` | macOS runs these jobs in the background |
 | `run command` | It is the way to run Telegram's commands in a terminal |
 | `connect machine`, `connect session` | They open a window or a terminal on the machine you use |
-| `list machines` | It is for the two below |
-| `add machine`, `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
+| `list machines` | It is for the three below |
+| `add machine`, `remove machine` | They ask for passwords in a terminal |
+| `reboot machine` | A Mac that stops at FileVault runs no bot, so a restart needs a computer nearby |
 | `print completions` | They are for a shell. Telegram has its own menu |
 | `version` | `/read_vitals` shows it |
 | `--all`, `--machine`, `--dry-run`, `--no-notify`, `--app` | In Telegram, the topic or a button chooses the Mac. The others are for tests and the menu bar app |
@@ -572,9 +574,7 @@ key that is already there with other permissions is refused. The script checks t
 configuration before it authorizes the key. `NOLOG_INPUT` and `NOLOG_OUTPUT` keep the password out of `sudo`'s
 I/O logs. A given password reaches `sudo` through SSH's stdin, so `sudo` there must cache credentials.
 
-A second name for the same Mac is a second machine, with its own key, line and secret. To take the access away,
-delete the line and the rule on the target by hand, and the key and the secret here:
-`dotsecenv --vault ~/.config/herdofmacs/vault secret forget NAME`.
+A second name for the same Mac is a second machine, with its own key, line and secret.
 
 ### Reboot it
 
@@ -598,6 +598,23 @@ reaches the login window, reconnect using a normal SSH key, and inspect
 `gitlab-runner` and each herdofmacs job. The LaunchAgents run in the user's GUI domain.
 Check that the user has logged in after disk unlock. A compromised target can observe credentials
 delivered to it. Review any session-recording policy beyond sudo's I/O logging.
+
+### Remove a machine
+
+`herd remove machine macmini.local` shows what it will remove and asks. Without a terminal, naming the host is enough.
+
+- **There:** this machine's reboot key, and the login key if `herd` installed it. A key that worked before is
+  yours and stays. The `sudo` rule goes only when no other machine has a reboot key for that account, because they
+  share it. That needs the account's password: the stored one, or `sudo` asks for it.
+- **Here:** the reboot key, the saved machine and the stored password. A secret that you named with
+  `--filevault-password-ref` stays in the vault.
+
+Nothing is removed here until the other side is done. If `herd` cannot log in, it asks what happened:
+
+- **Offline** keeps everything, so you can run it again when the machine is back.
+- **Wiped or gone** forgets the machine here. If it was only offline, its keys still work.
+
+Without a terminal it stops with an error instead, and `--force` chooses the second answer.
 
 ### FileVault recovery alternatives
 

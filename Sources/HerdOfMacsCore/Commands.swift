@@ -58,6 +58,17 @@ struct Command {
                                            already. Without a name, lists the names
           --dry-run                        Show what would change, here and there
         """
+    private static let removeMachine = """
+        It removes:
+          There  This machine's reboot key, the login key if herd installed it, and the
+                 sudo rule if no other machine uses it. Your own SSH key stays.
+          Here   The saved machine, its reboot key and the stored password.
+
+        If it cannot log in there, it asks whether that machine is offline (keeps
+        everything) or was wiped (forgets it here).
+
+          --force    Forget it here when it cannot log in, without asking
+        """
     private static let dryRun = Option(name: "--dry-run"), noNotify = Option(name: "--no-notify")
     private static let machine = Option(name: "--machine", value: "host")
     static let all: [Command] = [
@@ -102,6 +113,8 @@ struct Command {
                 text: "Let this machine log in to another one, and reboot it", details: addMachine),
         Command("reboot", "machine", [dryRun], operands: ["[host]"],
                 text: "Restart a machine that you added. A Mac with FileVault continues to the login window. `herd reboot machine` without a host asks which"),
+        Command("remove", "machine", [Option(name: "--force")], operands: ["[host]"],
+                text: "Take this machine's access to another one away, there and here", details: removeMachine),
         Command("remove", "client", operands: ["[host]"], text: "On the gateway: remove a Mac from the Telegram chat, by its Tailscale name"),
         Command("install", "", [dryRun, Option(name: "--from-update")], text: "Install links, configuration and jobs"),
         Command("uninstall", "", [dryRun], text: "Remove the jobs and links; keep settings, secrets and history"),
@@ -112,7 +125,7 @@ struct Command {
     /// Linux has no monitoring, updates or bot, so help and completions leave out their commands there.
     static let linux: [Command] = {
         let names: Set = ["check config", "repair config", "new session", "list sessions", "list machines", "connect session", "kill session",
-                          "add machine", "reboot machine", "uninstall", "print completions", "version", "help"]
+                          "add machine", "reboot machine", "remove machine", "uninstall", "print completions", "version", "help"]
         return all.filter { names.contains($0.name) }
     }()
     #if os(Linux)

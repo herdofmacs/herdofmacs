@@ -142,6 +142,11 @@ public enum Application {
                                                                          reference: given["--filevault-password-ref"], dryRun: given.has("--dry-run"))))
             return 0
         }
+        if command == "remove machine" {
+            var removal = MachineRemoval(paths: paths, settings: settings, runner: runner)
+            removal.answered = remote.answered; removal.forget = remote.forget
+            print(try removal.run(host: given.operands.first, force: given.has("--force"))); return 0
+        }
         if command == "reboot machine" {
             print(try AuthRestart(paths: paths, settings: settings).run(host: given.operands.first, dryRun: given.has("--dry-run")))
             return 0
