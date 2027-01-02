@@ -52,7 +52,7 @@ final class JobLogTests: TemporaryTest {
             "2026-01-01T00:00:00.250Z ERR   bot         Failed alerted=false avg_c=57.24 streak=1\n    a\n    b\n    one\n    [2Jtwo"
         ])
         let colored = try reader.lines(level: nil, limit: 1, pretty: true) { "<\($1)>\($0)</>" }[0]
-        for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<1>bot        </>", "<36>streak</>=1", "\n    one"] { XCTAssertTrue(colored.contains(part), colored) }
+        for part in ["<90>2026-01-01T00:00:00.250Z</>", "<31>ERR  </>", "<90>bot        </>", "<36>streak</>=1", "\n    one"] { XCTAssertTrue(colored.contains(part), colored) }
     }
     func testTheLogRotatesOnceADayAndKeepsEightDays() throws {
         let file = directory.appendingPathComponent("log.jsonl"), rotation = LogRotation(path: file.path, archive: paths.data)

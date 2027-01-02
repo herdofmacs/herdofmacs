@@ -153,7 +153,7 @@ struct RemoteSessions {
     }
 
     private func choose(_ found: [(session: String, agent: String)], _ question: String) throws -> String {
-        found[try choose(found.map(\.session), found.map { $0.agent.isEmpty ? "" : "  (\($0.agent))" }, question)].session
+        found[try choose(found.map(\.session), found.map { "  (\($0.agent.isEmpty ? "tmux" : $0.agent))" }, question)].session
     }
     private func attachHere(_ name: String?) throws -> Int32 {
         // tmux fails when no server runs, which means no sessions.

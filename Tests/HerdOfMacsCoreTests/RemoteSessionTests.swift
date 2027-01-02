@@ -56,6 +56,14 @@ final class RemoteSessionTests: XCTestCase {
         XCTAssertTrue(attachCalls[0].arguments.contains("admin@mini.local"))
         XCTAssertEqual(sessions.answered, ["studio", "build-box", "admin@mini.local"])
     }
+    func testThePickerMarksSessionsThatHerdDidNotStart() throws {
+        answers = ["list-sessions": ProcessResult(status: 0, output: "herd:pantheon|\nherd:api-claude|claude\n")]
+        var offered: [String] = [], sessions = remote()
+        sessions.choose = { names, notes, _ in offered = zip(names, notes).map { $0 + $1 }; return 0 }
+        attaches = [0]
+        XCTAssertEqual(try sessions.attach(host: "studio", name: nil), 0)
+        XCTAssertEqual(offered, ["api-claude  (claude)", "pantheon  (tmux)"])
+    }
     func testAHostThatNeverAnsweredIsNotRetried() {
         answers = ["has-session": ProcessResult(status: 255, output: "ssh: Could not resolve hostname studoi")]
         XCTAssertThrowsError(try remote().attach(host: "studoi", name: "work")) {

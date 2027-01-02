@@ -20,7 +20,7 @@ func promptForChoice(_ choices: [String], notes: [String] = [], question: String
     if let refusal = promptRefusal(input: input) {
         throw VitalsError("\(refusal). Pass the answer to \"\(question)\" in the command. Choices: " + choices.joined(separator: ", "))
     }
-    let list = choices.enumerated().map { "  \($0.offset + 1)  \($0.element)" + (notes.isEmpty ? "" : notes[$0.offset]) }.joined(separator: "\n")
+    let list = choices.enumerated().map { "  \($0.offset + 1)  \($0.element)" + (notes.isEmpty || notes[$0.offset].isEmpty ? "" : terminalColor(notes[$0.offset], 90, fd: STDERR_FILENO)) }.joined(separator: "\n")
     let answer = try readAnswer("\n\(list)\n\n\(question) Number or name, Enter to cancel: ", input: input)
     if let match = choices.firstIndex(where: { $0.lowercased() == answer.lowercased() }) { return match }
     guard let number = Int(answer), (1...choices.count).contains(number) else {

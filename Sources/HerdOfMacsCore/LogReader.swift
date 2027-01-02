@@ -62,7 +62,7 @@ struct LogReader {
         switch level { case .ERR: color = 31; case .WARN: color = 33; case .INFO: color = 32; case .DEBUG: color = 35 }
         var parts = [paint(padded(level.rawValue, 5), color)]
         if let time = fields["time"] { parts.insert(paint(safe("\(time)"), 90), at: 0) }
-        if let job = fields["job"] { parts.append(paint(padded(safe("\(job)"), 11), 1)) }
+        if let job = fields["job"] { parts.append(paint(padded(safe("\(job)"), 11), 90)) }
         if let message = fields["message"] { parts.append(indented("\(message)")) }
         for (name, value) in fields.sorted(by: { $0.key < $1.key }) where !["time", "level", "job", "message", "issues", "error"].contains(name) {
             parts.append(paint(safe(name), 36) + "=" + indented("\(value)"))
