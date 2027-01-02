@@ -285,9 +285,10 @@ struct Sessions {
     func list() -> BotReply {
         let sessions = rows()
         guard !sessions.isEmpty else { return BotReply(text: "No agent sessions running.") }
-        return BotReply(blocks: [.formatted([.text("Agent sessions (name | created epoch | folder | exited | agent | worktree):")] + sessions.flatMap { row -> [ReportBlock.Span] in
-            let fields = row.components(separatedBy: "|"), folder = fields[2..<(fields.count - 3)].joined(separator: "|")
-            return [.text("\n"), .code(fields[0]), .text("|\(fields[1])|"), .code(folder), .text("|" + fields.suffix(3).joined(separator: "|"))]
+        return BotReply(blocks: [.table([["Session", "Agent", "Started", "State", "Worktree", "Folder"]] + sessions.map { row in
+            let fields = row.components(separatedBy: "|"), folder = fields[2..<(fields.count - 3)].joined(separator: "|"), end = Array(fields.suffix(3))
+            let started = Double(fields[1]).map { Monitor.ago(now().timeIntervalSince1970 - $0) } ?? "unknown"
+            return [fields[0], end[1], started, end[0] == "1" ? "exited" : "running", end[2] == "1" ? "yes" : "no", abbreviated(folder)]
         })])
     }
     func directories() throws -> BotReply {

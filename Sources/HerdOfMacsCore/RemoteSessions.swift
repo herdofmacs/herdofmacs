@@ -111,8 +111,8 @@ struct RemoteSessions {
             return own.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let found = try sessions(host)
-        return found.isEmpty ? "No tmux sessions on \(host)." : "tmux sessions on \(host), where herd is not installed (name | agent):\n"
-            + found.map { "\($0.session)|\($0.agent)" }.joined(separator: "\n")
+        return found.isEmpty ? "No tmux sessions on \(host)." : "tmux sessions on \(host), where herd is not installed:\n"
+            + ReportBlock.table([["Session", "Agent"]] + found.map { [$0.session, $0.agent.isEmpty ? "none" : $0.agent] }).plain
     }
 
     /// Without a host, a name means this machine. Without both, asks which machine once another is known.

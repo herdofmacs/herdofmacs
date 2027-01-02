@@ -511,8 +511,10 @@ final class SessionAndInstallTests: TemporaryTest {
         }
         let dispatcher = CommandDispatcher(paths: paths, settings: try Settings.parse(""), runner: runner)
         let list = try await dispatcher.reply(ParsedCommand("/list_sessions"), ack: { _ in })
-        XCTAssertTrue(list.text.hasSuffix("\nshared-claude|1|/a|b|0|claude|0"), list.text)
-        XCTAssertTrue(list.blocks[0].html.hasSuffix("\n<code>shared-claude</code>|1|<code>/a|b</code>|0|claude|0"), list.blocks[0].html)
+        let rows = list.blocks[0].plain.components(separatedBy: "\n")
+        XCTAssertEqual(rows.count, 21, "The user's own session is not listed")
+        XCTAssertTrue(rows[0].hasPrefix("Session        Agent   Started"), rows[0])
+        XCTAssertNotNil(rows[20].range(of: #"^shared-claude  claude  \d+ days ago  running  no        /a\|b$"#, options: .regularExpression), rows[20])
         let first = try await dispatcher.reply(ParsedCommand("/kill_session"), ack: { _ in })
         XCTAssertTrue(first.text.contains("Page 1 of 3"))
         XCTAssertEqual(first.buttons.count, 9)
