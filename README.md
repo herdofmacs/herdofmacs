@@ -1281,7 +1281,8 @@ or a Linux host that does not have `herd`.
 - Without `--machine` and a name, `herd` first asks which machine, once it knows another.
   With only a name, it opens that session on this Mac.
 - Without a name, `herd` lists the sessions there and asks for one. Sessions that
-  `herd` started come first, then all other tmux sessions, each group by name.
+  `herd` started come first, then all other tmux sessions, marked `(tmux)`,
+  each group by name.
 - A session that does not exist is an error. `connect session` never creates one.
 - Other terminals attached to the same session stay attached.
 
