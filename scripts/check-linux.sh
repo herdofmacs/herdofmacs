@@ -31,7 +31,7 @@ expect "Created $HOME/.config/herdofmacs/config.yaml" herd check config --repair
 expect "Configuration is valid" herd check config
 expect "No agent sessions running." herd list sessions
 expect "Started claude session demo" herd new session --agent claude --name demo "$HOME/project"
-expect "demo-claude|" herd list sessions
+expect "demo-claude  claude  " herd list sessions
 expect "stub agent --name demo --rc demo" tmux capture-pane -p -t demo-claude
 expect "Ended demo." herd kill session demo
 expect "No agent sessions running." herd list sessions
